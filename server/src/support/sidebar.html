@@ -1,0 +1,432 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tangent for {{NAME}}</title>
+<style>
+  :root { --bg: #ffffff; --panel: #f7f7f8; --text: #1b1c1f; --muted: #6b6f76; --border: #e3e4e8; --accent: #5b5fc7; --danger: #c43d3d; }
+  @media (prefers-color-scheme: dark) { :root { --bg: #18191b; --panel: #222326; --text: #e8e9ec; --muted: #9a9ea6; --border: #303236; --accent: #8a8ef0; --danger: #f07878; } }
+  * { box-sizing: border-box; }
+  body { margin: 0; padding: 12px; font: 13px/1.45 -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", sans-serif; background: var(--bg); color: var(--text); }
+  h1 { font-size: 13px; font-weight: 600; margin: 0 0 2px; }
+  .muted { color: var(--muted); font-size: 12px; }
+  .card { border: 1px solid var(--border); border-radius: 8px; padding: 10px; margin: 10px 0; background: var(--panel); }
+  .issue { display: flex; gap: 8px; align-items: flex-start; padding: 6px 0; border-top: 1px solid var(--border); }
+  .issue:first-child { border-top: 0; }
+  .issue .id { font-weight: 600; white-space: nowrap; }
+  .issue .grow { flex: 1; min-width: 0; }
+  .tabs { display: flex; gap: 4px; margin: 10px 0 6px; }
+  .tabs button { flex: 1; }
+  button { font: inherit; border: 1px solid var(--border); background: var(--bg); color: var(--text); border-radius: 6px; padding: 5px 9px; cursor: pointer; }
+  button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+  button.on { border-color: var(--accent); color: var(--accent); }
+  button.link { border: 0; background: none; color: var(--muted); padding: 0 2px; }
+  button:disabled { opacity: 0.55; cursor: default; }
+  label { display: block; margin: 8px 0 3px; font-size: 12px; color: var(--muted); }
+  input[type=text], input[type=password], textarea, select { width: 100%; font: inherit; color: var(--text); background: var(--bg); border: 1px solid var(--border); border-radius: 6px; padding: 5px 7px; }
+  textarea { min-height: 70px; resize: vertical; }
+  .row { display: flex; gap: 6px; }
+  .row > * { flex: 1; }
+  .check { display: flex; gap: 6px; align-items: center; margin-top: 8px; color: var(--text); font-size: 13px; }
+  .error { color: var(--danger); margin: 6px 0; }
+  .ok { color: var(--accent); margin: 6px 0; }
+  a { color: var(--text); text-decoration: none; }
+  a:hover { text-decoration: underline; }
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<header>
+  <h1 id="subject">Tangent</h1>
+  <div class="muted" id="requester"></div>
+</header>
+
+<section id="signin" class="card" hidden>
+  <strong>Sign in to Tangent</strong>
+  <p class="muted">Issues you file here are created in your name. This sidebar stays signed in for 8 hours.</p>
+  <div id="signin-email">
+    <label for="email">Work email</label>
+    <input id="email" type="text" placeholder="you@company.com" autocomplete="email">
+    <div style="margin-top:8px"><button class="primary" id="send-code">Sign in with email</button></div>
+  </div>
+  <div id="signin-code" hidden>
+    <label for="code">Sign-in code</label>
+    <input id="code" type="text" inputmode="numeric" placeholder="6-digit code from the email" autocomplete="one-time-code">
+    <div style="margin-top:8px"><button class="primary" id="verify-code">Continue</button> <button class="link" id="code-back">Use another email</button></div>
+  </div>
+  <div id="signin-key" hidden>
+    <label for="key">Personal API key</label>
+    <input id="key" type="password" placeholder="From Tangent › Settings › Account › API keys" autocomplete="off">
+    <div style="margin-top:8px"><button class="primary" id="save-key">Sign in</button></div>
+    <p class="muted">The key is used once to sign this sidebar in and isn't kept.</p>
+  </div>
+  <div id="signin-msg"></div>
+  <div style="margin-top:6px"><button class="link" id="use-key">Use an API key instead</button></div>
+</section>
+
+<main id="main" hidden>
+  <section class="card">
+    <div class="muted" style="margin-bottom:4px">Linked issues</div>
+    <div id="linked"></div>
+  </section>
+
+  <div class="tabs">
+    <button id="tab-create" class="on">Create</button>
+    <button id="tab-link">Link</button>
+    <button id="tab-draft" hidden>Draft with AI</button>
+  </div>
+  <div id="msg"></div>
+
+  <section id="pane-create">
+    <label for="template" id="template-label" hidden>Template</label>
+    <select id="template" hidden></select>
+    <label for="team">Team</label>
+    <select id="team"></select>
+    <label for="title">Title</label>
+    <input id="title" type="text" placeholder="Issue title">
+    <label for="description">Description</label>
+    <textarea id="description" placeholder="Add a description…"></textarea>
+    <div class="row">
+      <div><label for="priority">Priority</label>
+        <select id="priority"><option value="">No priority</option><option value="1">Urgent</option><option value="2">High</option><option value="3">Medium</option><option value="4">Low</option></select></div>
+      <div><label for="assignee">Assignee</label><select id="assignee"><option value="">Unassigned</option></select></div>
+    </div>
+    <label for="labels">Labels</label>
+    <select id="labels" multiple size="3"></select>
+    <label class="check"><input id="include" type="checkbox"> Include the {{NOUN}} message</label>
+    <div style="margin-top:10px"><button class="primary" id="create">Create issue</button></div>
+  </section>
+
+  <section id="pane-link" hidden>
+    <label for="q">Find an issue</label>
+    <input id="q" type="text" placeholder="Search by identifier or title">
+    <div id="results" class="card" hidden></div>
+    <label>Copy into the issue as a comment</label>
+    <label class="check"><input type="radio" name="import" value="none" checked> Nothing</label>
+    <label class="check"><input type="radio" name="import" value="all"> The whole {{NOUN}}</label>
+    <label class="check"><input type="radio" name="import" value="selected"> Messages I pick</label>
+    <div id="messages" hidden></div>
+  </section>
+
+  <section id="pane-draft" hidden>
+    <label for="instructions">Instructions (optional)</label>
+    <textarea id="instructions" placeholder="For example: the export bug belongs to the Data team"></textarea>
+    <div style="margin-top:8px"><button class="primary" id="draft">Draft issues</button></div>
+    <div id="drafts"></div>
+  </section>
+</main>
+
+<script>
+(function () {
+  "use strict";
+  var provider = "{{PROVIDER}}";
+  var params = new URLSearchParams(location.search);
+  var ticket = params.get("ticket") || params.get("conversation") || "";
+  // The ticket context the help desk signed for this ticket (`support/sidebar.rs`).
+  var context = params.get("ctx") || "";
+  var state = { data: null };
+  var $ = function (id) { return document.getElementById(id); };
+  /* origin-check:start */
+  // Only the help desk's own sites may message this page.
+  var ORIGINS = {{ORIGINS}};
+  function allowedOrigin(origin, patterns) {
+    var o = String(origin || "").toLowerCase();
+    return (patterns || ORIGINS).some(function (p) {
+      p = String(p).toLowerCase();
+      var star = p.indexOf("://*.");
+      if (star < 0) return o === p;
+      var scheme = p.slice(0, star + 3), rest = p.slice(star + 5);
+      if (o.indexOf(scheme) !== 0 || o.length <= scheme.length + rest.length + 1) return false;
+      var host = o.slice(scheme.length);
+      if (host.slice(-(rest.length + 1)) !== "." + rest) return false;
+      return /^[a-z0-9.-]+$/.test(host.slice(0, host.length - rest.length - 1));
+    });
+  }
+  /* origin-check:end */
+  // A short-lived sidebar token, never the personal API key.
+  var STORE = "tangent.sidebar." + provider;
+  try { localStorage.removeItem("tangent.key"); } catch (e) {}
+  function token() {
+    try {
+      var t = JSON.parse(localStorage.getItem(STORE) || "null");
+      if (t && t.token && Date.parse(t.expires_at) > Date.now()) return t.token;
+    } catch (e) {}
+    return "";
+  }
+  function forget() { try { localStorage.removeItem(STORE); } catch (e) {} }
+  function el(tag, text, cls) { var e = document.createElement(tag); if (text != null) e.textContent = text; if (cls) e.className = cls; return e; }
+  function say(text, bad) { var m = $("msg"); m.textContent = text || ""; m.className = bad ? "error" : "ok"; }
+  function api(method, path, body, auth) {
+    var headers = { "Authorization": "Bearer " + (auth || token()), "Content-Type": "application/json" };
+    if (context) headers["X-Tangent-Context"] = context;
+    return fetch("/api/support/" + provider + path, {
+      method: method,
+      headers: headers,
+      body: body ? JSON.stringify(body) : undefined
+    }).then(function (r) {
+      if (r.status === 204) return {};
+      return r.json().then(function (j) {
+        if (!r.ok) { if (r.status === 401) { forget(); showSignin(); } throw new Error((j.error && j.error.message) || ("HTTP " + r.status)); }
+        return j;
+      });
+    });
+  }
+  function showSignin() { $("signin").hidden = false; $("main").hidden = true; }
+
+  function renderLinked(list) {
+    var box = $("linked"); box.textContent = "";
+    if (!list.length) { box.appendChild(el("div", "No issues linked yet.", "muted")); return; }
+    list.forEach(function (i) {
+      var row = el("div", null, "issue");
+      row.appendChild(el("span", i.identifier, "id"));
+      var mid = el("div", null, "grow");
+      var a = el("a", i.title); a.href = i.url; a.target = "_blank"; a.rel = "noopener"; mid.appendChild(a);
+      mid.appendChild(el("div", (i.state ? i.state.name : "No status") + " · " + (i.assignee || "Unassigned"), "muted"));
+      row.appendChild(mid);
+      var un = el("button", "Unlink", "link");
+      un.onclick = function () { api("DELETE", "/tickets/" + encodeURIComponent(ticket) + "/links/" + encodeURIComponent(i.id)).then(load).catch(function (e) { say(e.message, true); }); };
+      row.appendChild(un);
+      box.appendChild(row);
+    });
+  }
+
+  function fill(select, items, label, value, keep) {
+    if (!keep) select.textContent = "";
+    items.forEach(function (it) { var o = el("option", label(it)); o.value = value(it); select.appendChild(o); });
+  }
+
+  function render(d) {
+    state.data = d;
+    var t = d.ticket;
+    $("subject").textContent = t ? t.subject : (d.name + " " + d.noun + " " + ticket);
+    $("requester").textContent = t ? [t.requester.name || t.requester.email, t.company.name].filter(Boolean).join(" · ") : (d.ticket_error || "");
+    renderLinked(d.linked);
+    var f = d.form;
+    var team = $("team").value;
+    fill($("team"), f.teams, function (x) { return x.name + " (" + x.key + ")"; }, function (x) { return x.id; });
+    if (team) $("team").value = team;
+    fill($("assignee"), f.people, function (x) { return x.name; }, function (x) { return x.id; }, true);
+    fill($("labels"), f.labels, function (x) { return x.name; }, function (x) { return x.id; });
+    if (f.templates.length) {
+      $("template").hidden = $("template-label").hidden = false;
+      fill($("template"), [{ id: "", name: "No template" }].concat(f.templates), function (x) { return x.name; }, function (x) { return x.id; });
+    }
+    $("tab-draft").hidden = !f.ai_drafting;
+    var box = $("messages"); box.textContent = "";
+    (t ? t.messages : []).forEach(function (m) {
+      var l = el("label", null, "check"); var c = el("input"); c.type = "checkbox"; c.value = m.id; l.appendChild(c);
+      l.appendChild(document.createTextNode(m.author + ": " + m.body.slice(0, 80))); box.appendChild(l);
+    });
+  }
+
+  function load() {
+    if (!ticket) { say("Open this from a " + "{{NOUN}}" + ".", true); return; }
+    $("signin").hidden = true; $("main").hidden = false;
+    return api("GET", "/tickets/" + encodeURIComponent(ticket)).then(render).catch(function (e) { say(e.message, true); });
+  }
+  var firstTab = params.get("mode") === "link" ? "link" : "create";
+
+  function tab(name) {
+    ["create", "link", "draft"].forEach(function (n) { $("pane-" + n).hidden = n !== name; $("tab-" + n).className = n === name ? "on" : ""; });
+    say("");
+  }
+  $("tab-create").onclick = function () { tab("create"); };
+  $("tab-link").onclick = function () { tab("link"); };
+  $("tab-draft").onclick = function () { tab("draft"); };
+
+  $("template").onchange = function () {
+    var t = (state.data.form.templates || []).filter(function (x) { return x.id === $("template").value; })[0];
+    if (!t) return;
+    if (t.team_id) $("team").value = t.team_id;
+    if (t.title && !$("title").value) $("title").value = t.title;
+    var f = t.fields || {};
+    if (f.priority != null) $("priority").value = String(f.priority);
+    if (f.assignee_id) $("assignee").value = f.assignee_id;
+  };
+
+  function createWith(body) {
+    return api("POST", "/tickets/" + encodeURIComponent(ticket) + "/issues", body).then(function (r) {
+      say("Created " + r.issue.identifier);
+      $("title").value = ""; $("description").value = ""; $("include").checked = false;
+      load();
+    }).catch(function (e) { say(e.message, true); });
+  }
+  $("create").onclick = function () {
+    var labels = Array.prototype.filter.call($("labels").options, function (o) { return o.selected; }).map(function (o) { return o.value; });
+    createWith({
+      team_id: $("team").value, title: $("title").value, description: $("description").value,
+      priority: $("priority").value ? Number($("priority").value) : null, assignee_id: $("assignee").value || null,
+      label_ids: labels, template_id: $("template").value || null, include_message: $("include").checked
+    });
+  };
+
+  var timer = null;
+  $("q").oninput = function () {
+    clearTimeout(timer);
+    timer = setTimeout(function () {
+      var q = $("q").value.trim(); var box = $("results");
+      if (!q) { box.hidden = true; return; }
+      api("GET", "/search?q=" + encodeURIComponent(q)).then(function (r) {
+        box.textContent = ""; box.hidden = false;
+        if (!r.issues.length) box.appendChild(el("div", "No matching issues.", "muted"));
+        r.issues.forEach(function (i) {
+          var row = el("div", null, "issue"); row.appendChild(el("span", i.identifier, "id"));
+          var mid = el("div", null, "grow"); mid.appendChild(el("div", i.title)); mid.appendChild(el("div", (i.state ? i.state.name : "") + " · " + (i.assignee || "Unassigned"), "muted")); row.appendChild(mid);
+          var b = el("button", "Link"); b.onclick = function () { linkTo(i.id); }; row.appendChild(b);
+          box.appendChild(row);
+        });
+      }).catch(function (e) { say(e.message, true); });
+    }, 200);
+  };
+  Array.prototype.forEach.call(document.getElementsByName("import"), function (r) { r.onchange = function () { $("messages").hidden = r.value !== "selected" || !r.checked; }; });
+  function linkTo(issue) {
+    var mode = document.querySelector("input[name=import]:checked").value;
+    var ids = Array.prototype.filter.call($("messages").querySelectorAll("input"), function (c) { return c.checked; }).map(function (c) { return c.value; });
+    api("POST", "/tickets/" + encodeURIComponent(ticket) + "/links", { issue: issue, import: mode, message_ids: ids })
+      .then(function (r) { say("Linked " + r.issue.identifier); load(); })
+      .catch(function (e) { say(e.message, true); });
+  }
+
+  function draftBody(d) { return { team_id: d.team_id, title: d.title, description: d.description, priority: d.priority, template_id: d.template_id, customer_request: d.customer_request }; }
+  $("draft").onclick = function () {
+    say("Drafting…");
+    api("POST", "/tickets/" + encodeURIComponent(ticket) + "/draft", { instructions: $("instructions").value, team_id: $("team").value || null }).then(function (r) {
+      say(r.drafts.length + (r.drafts.length === 1 ? " draft" : " drafts"));
+      var box = $("drafts"); box.textContent = "";
+      var made = {};
+      function createOne(i, b) {
+        if (made[i]) return Promise.resolve();
+        return api("POST", "/tickets/" + encodeURIComponent(ticket) + "/issues", draftBody(r.drafts[i])).then(function (x) {
+          made[i] = x.issue.identifier; b.disabled = true; b.textContent = "Created " + x.issue.identifier;
+          return x.issue.identifier;
+        });
+      }
+      var buttons = [];
+      r.drafts.forEach(function (d, i) {
+        var c = el("div", null, "card draft");
+        c.appendChild(el("strong", d.title));
+        c.appendChild(el("div", (d.team_key || "") + (d.customer_request ? " · Customer request: " + d.customer_request : ""), "muted"));
+        c.appendChild(el("p", d.description));
+        var b = el("button", "Create", "primary");
+        b.onclick = function () { createOne(i, b).then(function (id) { if (id) say("Created " + id); load(); }).catch(function (e) { say(e.message, true); }); };
+        buttons.push(b);
+        c.appendChild(b); box.appendChild(c);
+      });
+      if (r.drafts.length > 1) {
+        var all = el("button", "Create all", "primary"); all.id = "create-all";
+        all.onclick = function () {
+          var ids = [];
+          r.drafts.reduce(function (p, d, i) { return p.then(function () { return createOne(i, buttons[i]).then(function (id) { if (id) ids.push(id); }); }); }, Promise.resolve())
+            .then(function () { all.disabled = true; say("Created " + ids.join(", ")); load(); })
+            .catch(function (e) { say(e.message, true); });
+        };
+        box.appendChild(all);
+      }
+    }).catch(function (e) { say(e.message, true); });
+  };
+
+  // Signing in: an emailed code (or, as a fallback, a personal key) is exchanged once for a
+  // sidebar token; the page keeps only the token, and the emailed sign-in ends there.
+  function sayIn(text, bad) { var m = $("signin-msg"); m.textContent = text || ""; m.className = bad ? "error" : "muted"; }
+  function plainPost(path, body) {
+    return fetch(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }).then(function (r) {
+      return r.json().catch(function () { return {}; }).then(function (j) {
+        if (!r.ok) throw new Error((j.error && (j.error.message || j.error)) || j.message || ("HTTP " + r.status));
+        return j;
+      });
+    });
+  }
+  function keep(r) {
+    try { localStorage.setItem(STORE, JSON.stringify({ token: r.token, expires_at: r.expires_at })); } catch (e) {}
+    sayIn(""); load(); tab(firstTab);
+  }
+  $("send-code").onclick = function () {
+    var email = $("email").value.trim();
+    if (!email) return;
+    plainPost("/api/auth/email/start", { email: email }).then(function () {
+      $("signin-email").hidden = true; $("signin-code").hidden = false;
+      sayIn("We sent a sign-in code to " + email + ".");
+      $("code").focus();
+    }).catch(function (e) { sayIn(e.message, true); });
+  };
+  $("verify-code").onclick = function () {
+    var email = $("email").value.trim(), code = $("code").value.trim();
+    if (!code) return;
+    plainPost("/api/auth/email/verify", { email: email, code: code }).then(function (j) {
+      $("code").value = "";
+      // When the exchange fails, end the email sign-in rather than leave it valid.
+      return api("POST", "/sidebar/session", { "consume": true }, j.token).catch(function (e) {
+        return api("DELETE", "/sidebar/session", null, j.token).catch(function () {}).then(function () { throw e; });
+      });
+    }).then(keep).catch(function (e) { sayIn(e.message, true); });
+  };
+  $("code-back").onclick = function () { $("signin-code").hidden = true; $("signin-email").hidden = false; sayIn(""); };
+  $("use-key").onclick = function () { var k = $("signin-key").hidden; $("signin-key").hidden = !k; $("signin-email").hidden = k; $("signin-code").hidden = true; $("use-key").textContent = k ? "Sign in with email instead" : "Use an API key instead"; };
+  $("save-key").onclick = function () {
+    var k = $("key").value.trim(); $("key").value = "";
+    if (!k) return;
+    api("POST", "/sidebar/session", null, k).then(keep).catch(function (e) { showSignin(); sayIn(e.message, true); });
+  };
+
+  function start() { if (token()) { load(); tab(firstTab); } else showSignin(); }
+  // Nothing to show until the help desk names one conversation.
+  function idle(text) {
+    if (!token()) return showSignin();
+    $("signin").hidden = true; $("main").hidden = true;
+    $("subject").textContent = "Tangent"; $("requester").textContent = text;
+  }
+  if (provider === "front" && !ticket) {
+    // Front loads the page as a sidebar plugin: its plugin SDK says which conversation is open,
+    // and every change of it. Front signs nothing, so the server lets a Front call through only
+    // for a Front teammate (by email) with access to the conversation's inbox.
+    var fs = document.createElement("script");
+    fs.src = "https://dl.frontapp.com/libs/plugin-sdk-1.8.1.min.js";
+    fs.onload = function () {
+      if (!window.Front || !window.Front.contextUpdates) return start();
+      window.Front.contextUpdates.subscribe(function (ctx) {
+        if (ctx && ctx.type === "singleConversation" && ctx.conversation) {
+          var id = String(ctx.conversation.id || "");
+          if (id && id !== ticket) { ticket = id; start(); }
+        } else {
+          ticket = "";
+          idle("Select one conversation to file or link issues.");
+        }
+      });
+    };
+    fs.onerror = function () { start(); };
+    document.head.appendChild(fs);
+  } else if (provider === "zendesk" && params.get("app_guid") && !ticket) {
+    // Zendesk loads the app with ?origin=…&app_guid=…: the Apps framework names the ticket,
+    // and its request proxy signs the ticket context with the app's secure `app_secret`
+    // setting, which the browser never sees. (Not yet run inside a live Zendesk.)
+    var s = document.createElement("script");
+    s.src = "https://static.zdassets.com/zendesk_app_framework_sdk/2.0/zaf_sdk.min.js";
+    s.onload = function () {
+      var client = window.ZAFClient && window.ZAFClient.init();
+      if (!client) return start();
+      client.invoke("resize", { width: "100%", height: "560px" });
+      client.get("ticket.id").then(function (d) {
+        ticket = String(d["ticket.id"] || "");
+        return client.request({
+          url: location.origin + "/api/support/zendesk/sidebar/context", type: "POST", secure: true, dataType: "json",
+          jwt: { algorithm: "HS256", secret_key: "{" + "{setting.app_secret}}", expiry: 1800, claims: { iss: "zendesk", ticket: ticket } }
+        });
+      }).then(function (r) { context = (r && r.context) || ""; start(); }, function () { start(); });
+    };
+    document.head.appendChild(s);
+  } else {
+    // A host page may pass the ticket and its signed context with
+    // postMessage({tangentTicket, tangentContext}); only the help desk's own sites are heard.
+    window.addEventListener("message", function (e) {
+      if (!allowedOrigin(e.origin) || !e.data || !e.data.tangentTicket) return;
+      ticket = String(e.data.tangentTicket);
+      if (e.data.tangentContext) context = String(e.data.tangentContext);
+      start();
+    });
+    start();
+  }
+})();
+</script>
+</body>
+</html>

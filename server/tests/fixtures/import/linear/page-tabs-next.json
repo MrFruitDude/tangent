@@ -1,0 +1,92 @@
+{
+ "data": {
+  "customViews": {
+   "nodes": [
+    {
+     "id": "t-project",
+     "name": "Priority fixes",
+     "description": "Urgent and high priority issues",
+     "filterData": {
+      "priority": {
+       "in": [
+        1,
+        2
+       ]
+      }
+     },
+     "projectFilterData": null,
+     "modelName": "Issue",
+     "team": null,
+     "shared": true,
+     "organizationViewPreferences": {
+      "preferences": {
+       "layout": "list",
+       "issueGrouping": "status"
+      }
+     }
+    },
+    {
+     "id": "t-initiative",
+     "name": "Active launches",
+     "description": null,
+     "filterData": {},
+     "projectFilterData": {
+      "status": {
+       "type": {
+        "eq": "started"
+       }
+      }
+     },
+     "modelName": "Project",
+     "team": null,
+     "shared": true,
+     "organizationViewPreferences": {
+      "preferences": {
+       "projectGrouping": "none"
+      }
+     }
+    },
+    {
+     "id": "t-pin",
+     "name": "Planned releases",
+     "description": null,
+     "filterData": {},
+     "projectFilterData": {
+      "status": {
+       "type": {
+        "eq": "planned"
+       }
+      }
+     },
+     "modelName": "Project",
+     "team": null,
+     "shared": true,
+     "organizationViewPreferences": {
+      "preferences": {
+       "projectGrouping": "none"
+      }
+     }
+    },
+    {
+     "id": "t-unknown",
+     "name": "Unsupported filter",
+     "description": null,
+     "filterData": {
+      "badField": {
+       "eq": true
+      }
+     },
+     "projectFilterData": null,
+     "modelName": "Issue",
+     "team": null,
+     "shared": true,
+     "organizationViewPreferences": null
+    }
+   ],
+   "pageInfo": {
+    "hasNextPage": false,
+    "endCursor": null
+   }
+  }
+ }
+}

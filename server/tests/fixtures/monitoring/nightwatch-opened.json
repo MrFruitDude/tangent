@@ -1,0 +1,16 @@
+{
+  "event": "issue.opened",
+  "webhook_id": "wh_01",
+  "payload": {
+    "issue": {
+      "id": "01JNW0000000000000000000AB",
+      "number": "#123",
+      "title": "Slow query on /reports (2.4s)",
+      "type": "performance",
+      "url": "https://nightwatch.laravel.com/acme/apps/reports/issues/123"
+    },
+    "application": {
+      "name": "reports"
+    }
+  }
+}

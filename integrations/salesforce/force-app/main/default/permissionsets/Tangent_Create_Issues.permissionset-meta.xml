@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<PermissionSet xmlns="http://soap.sforce.com/2006/04/metadata">
+    <classAccesses>
+        <apexClass>TangentCaseController</apexClass>
+        <enabled>true</enabled>
+    </classAccesses>
+    <customPermissions>
+        <enabled>true</enabled>
+        <name>Tangent_Create</name>
+    </customPermissions>
+    <customPermissions>
+        <enabled>true</enabled>
+        <name>Tangent_Link</name>
+    </customPermissions>
+    <description>Create Tangent issues from templates and link issues and projects to cases.</description>
+    <hasActivationRequired>false</hasActivationRequired>
+    <label>Tangent Create Issues</label>
+</PermissionSet>

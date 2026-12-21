@@ -1,0 +1,229 @@
+{
+ "issues": [
+  {
+   "id": "10000",
+   "key": "ENG-1",
+   "self": "{BASE}/rest/api/2/issue/10000",
+   "fields": {
+    "project": {
+     "id": "10000",
+     "key": "ENG",
+     "name": "Engineering"
+    },
+    "labels": [],
+    "components": [],
+    "attachment": [],
+    "comment": {
+     "comments": [],
+     "total": 0
+    },
+    "issuelinks": [],
+    "resolution": null,
+    "duedate": "2027-01-15",
+    "assignee": null,
+    "reporter": {
+     "accountId": "5b10ac8d82e05b22cc7d4ef5",
+     "displayName": "Ada Admin",
+     "emailAddress": "ada@example.com",
+     "active": true
+    },
+    "priority": {
+     "name": "Medium"
+    },
+    "timeoriginalestimate": null,
+    "customfield_10016": null,
+    "parent": null,
+    "description": "Everything about *sync*.",
+    "summary": "Sync engine",
+    "issuetype": {
+     "name": "Epic"
+    },
+    "status": {
+     "name": "In Progress",
+     "statusCategory": {
+      "key": "indeterminate",
+      "name": "In Progress"
+     }
+    },
+    "created": "2026-10-01T09:00:00.000+0000",
+    "updated": "2026-11-20T09:00:00.000+0000"
+   }
+  },
+  {
+   "id": "10001",
+   "key": "ENG-2",
+   "self": "{BASE}/rest/api/2/issue/10001",
+   "fields": {
+    "project": {
+     "id": "10000",
+     "key": "ENG",
+     "name": "Engineering"
+    },
+    "labels": [
+     "backend"
+    ],
+    "components": [
+     {
+      "name": "API"
+     }
+    ],
+    "attachment": [
+     {
+      "id": "30001",
+      "filename": "log.txt",
+      "mimeType": "text/plain",
+      "size": 34,
+      "content": "{BASE}/secure/attachment/30001/log.txt"
+     }
+    ],
+    "comment": {
+     "total": 1,
+     "comments": [
+      {
+       "id": "20001",
+       "author": {
+        "accountId": "5b10a2844c20165700ede21g",
+        "displayName": "Bob Builder",
+        "emailAddress": "bob@example.com",
+        "active": true
+       },
+       "body": "Repro: see [the log|https://example.com/log]",
+       "created": "2026-11-02T08:30:00.000+0000"
+      }
+     ]
+    },
+    "issuelinks": [
+     {
+      "id": "40001",
+      "type": {
+       "name": "Blocks",
+       "inward": "is blocked by",
+       "outward": "blocks"
+      },
+      "outwardIssue": {
+       "id": "10002",
+       "key": "ENG-3"
+      }
+     }
+    ],
+    "resolution": null,
+    "duedate": "2026-12-20",
+    "assignee": {
+     "accountId": "5b10ac8d82e05b22cc7d4ef5",
+     "displayName": "Ada Admin",
+     "emailAddress": "ada@example.com",
+     "active": true
+    },
+    "reporter": {
+     "accountId": "5b10a2844c20165700ede21g",
+     "displayName": "Bob Builder",
+     "emailAddress": "bob@example.com",
+     "active": true
+    },
+    "priority": {
+     "name": "High"
+    },
+    "timeoriginalestimate": null,
+    "customfield_10016": 3.0,
+    "parent": {
+     "id": "10000",
+     "key": "ENG-1",
+     "fields": {
+      "issuetype": {
+       "name": "Epic"
+      }
+     }
+    },
+    "description": "h2. Why\nRequests *fail* on flaky networks.\n* back off\n* give up after {{5}} tries",
+    "summary": "Add retry to sync",
+    "issuetype": {
+     "name": "Story"
+    },
+    "status": {
+     "name": "In Progress",
+     "statusCategory": {
+      "key": "indeterminate",
+      "name": "In Progress"
+     }
+    },
+    "created": "2026-11-01T10:00:00.000+0100",
+    "updated": "2026-11-20T10:00:00.000+0100"
+   }
+  },
+  {
+   "id": "10002",
+   "key": "ENG-3",
+   "self": "{BASE}/rest/api/2/issue/10002",
+   "fields": {
+    "project": {
+     "id": "10000",
+     "key": "ENG",
+     "name": "Engineering"
+    },
+    "labels": [],
+    "components": [],
+    "attachment": [],
+    "comment": {
+     "comments": [],
+     "total": 0
+    },
+    "issuelinks": [
+     {
+      "id": "40001",
+      "type": {
+       "name": "Blocks",
+       "inward": "is blocked by",
+       "outward": "blocks"
+      },
+      "inwardIssue": {
+       "id": "10001",
+       "key": "ENG-2"
+      }
+     }
+    ],
+    "resolution": {
+     "name": "Done"
+    },
+    "duedate": null,
+    "assignee": {
+     "accountId": "557058:f58131cb-b67d-43c7-b30d-6b58d40bd077",
+     "displayName": "Carl Contractor",
+     "active": true
+    },
+    "reporter": {
+     "accountId": "557058:f58131cb-b67d-43c7-b30d-6b58d40bd077",
+     "displayName": "Carl Contractor",
+     "active": true
+    },
+    "priority": {
+     "name": "Highest"
+    },
+    "timeoriginalestimate": null,
+    "customfield_10016": null,
+    "parent": null,
+    "description": null,
+    "summary": "Crash on launch",
+    "issuetype": {
+     "name": "Bug"
+    },
+    "status": {
+     "name": "Done",
+     "statusCategory": {
+      "key": "done",
+      "name": "Done"
+     }
+    },
+    "created": "2026-11-03T12:00:00.000+0000",
+    "updated": "2026-11-25T12:00:00.000+0000"
+   }
+  }
+ ],
+ "names": {
+  "summary": "Summary",
+  "customfield_10016": "Story Points",
+  "customfield_10014": "Epic Link",
+  "timeoriginalestimate": "Original Estimate"
+ },
+ "nextPageToken": "CAEaAggD",
+ "isLast": false
+}

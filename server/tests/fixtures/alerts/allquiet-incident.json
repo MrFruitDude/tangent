@@ -1,0 +1,14 @@
+{
+  "id": "6f1d2c3b-4a59-4e8d-b7c6-1a2b3c4d5e6f",
+  "status": "Open",
+  "severity": "Critical",
+  "url": "https://allquiet.app/incidents/6f1d2c3b-4a59-4e8d-b7c6-1a2b3c4d5e6f",
+  "allowedIntents": ["Resolved", "Investigated", "Escalated", "Commented"],
+  "attributes": [
+    {"name": "Title", "value": "Queue consumer lag above 10k"},
+    {"name": "Severity", "value": "Critical"},
+    {"name": "Status", "value": "Open"},
+    {"name": "Service", "value": "billing-worker"},
+    {"name": "Source", "value": "Datadog monitor 55120"}
+  ]
+}

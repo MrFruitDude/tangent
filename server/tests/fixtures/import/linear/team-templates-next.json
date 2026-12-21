@@ -1,0 +1,83 @@
+{
+ "data": {
+  "team": {
+   "templates": {
+    "nodes": [
+     {
+      "id": "it-1",
+      "name": "API regression",
+      "type": "issue",
+      "description": "For a regression in a public endpoint",
+      "team": {
+       "id": "t-plat"
+      },
+      "hasFormFields": false,
+      "templateData": "{\"title\": \"Investigate rate limit regression\", \"description\": \"Reproduction steps\", \"priority\": 2, \"teamId\": \"t-plat\", \"labelIds\": [\"l-feature\", \"l-api\"], \"stateId\": \"s-queued\", \"projectId\": \"pr-1\", \"projectMilestoneId\": \"ms-1\", \"estimate\": 3, \"children\": [{\"title\": \"Add a regression test\", \"priority\": 3, \"labelIds\": [\"l-api\"]}]}",
+      "content": null,
+      "sortOrder": 10,
+      "icon": null
+     },
+     {
+      "id": "dt-1",
+      "name": "Decision record",
+      "type": "document",
+      "description": null,
+      "team": {
+       "id": "t-plat"
+      },
+      "hasFormFields": false,
+      "templateData": {
+       "title": "Engineering decision"
+      },
+      "content": "## Context\n\n## Options\n\n## Decision",
+      "sortOrder": 10,
+      "icon": null
+     },
+     {
+      "id": "it-invalid",
+      "name": "Unsupported intake",
+      "type": "issue",
+      "description": null,
+      "team": {
+       "id": "t-plat"
+      },
+      "hasFormFields": true,
+      "templateData": {
+       "formFields": [
+        {
+         "id": "bad",
+         "type": "unknown",
+         "label": "Unsupported"
+        }
+       ]
+      },
+      "content": null,
+      "sortOrder": 10,
+      "icon": null
+     },
+     {
+      "id": "it-former",
+      "name": "Former assignee",
+      "type": "issue",
+      "description": null,
+      "team": {
+       "id": "t-plat"
+      },
+      "hasFormFields": false,
+      "templateData": {
+       "title": "Hand off",
+       "assigneeId": "u-gus"
+      },
+      "content": null,
+      "sortOrder": 10,
+      "icon": null
+     }
+    ],
+    "pageInfo": {
+     "hasNextPage": false,
+     "endCursor": null
+    }
+   }
+  }
+ }
+}

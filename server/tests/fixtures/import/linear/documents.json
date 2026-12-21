@@ -1,0 +1,39 @@
+{
+ "data": {
+  "documents": {
+   "nodes": [
+    {
+     "id": "d-1",
+     "title": "Rate limit design",
+     "content": "## Buckets\nOne per key.\n![diagram]({BASE}/uploads/abc/shot.png)",
+     "project": {
+      "id": "pr-1"
+     },
+     "initiative": null,
+     "comments": {
+      "nodes": [
+       {
+        "id": "dc-1",
+        "body": "Should buckets refill per second?",
+        "createdAt": "2026-11-20T09:00:00.000Z",
+        "user": {
+         "id": "u-gus"
+        },
+        "parent": null
+       }
+      ],
+      "pageInfo": {
+       "hasNextPage": true,
+       "endCursor": "document-comments-cursor"
+      }
+     },
+     "documentContentId": "content-1"
+    }
+   ],
+   "pageInfo": {
+    "hasNextPage": true,
+    "endCursor": "documents-next-cursor"
+   }
+  }
+ }
+}

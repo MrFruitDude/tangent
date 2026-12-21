@@ -1,0 +1,7 @@
+{
+  "workspace_id": "abc123", "workspace_region": "us",
+  "admin": {"type": "admin", "id": "814", "name": "Maya Member", "email": "maya@example.com"},
+  "conversation": {"type": "conversation", "id": "215", "state": "open"},
+  "contact": {"type": "user", "id": "c1", "email": "lee@initech.io"},
+  "context": {"conversation_id": 215, "location": "conversation"}
+}

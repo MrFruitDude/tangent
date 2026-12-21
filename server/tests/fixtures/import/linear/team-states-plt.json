@@ -1,0 +1,54 @@
+{
+ "data": {
+  "team": {
+   "states": {
+    "nodes": [
+     {
+      "id": "s-intake",
+      "name": "Intake",
+      "type": "triage",
+      "color": "#f77e43",
+      "position": 1,
+      "description": null
+     },
+     {
+      "id": "s-later",
+      "name": "Later",
+      "type": "backlog",
+      "color": "#82818c",
+      "position": 1,
+      "description": null
+     },
+     {
+      "id": "s-ready",
+      "name": "Ready to build",
+      "type": "unstarted",
+      "color": "#38a1ba",
+      "position": 2.5,
+      "description": "Approved for the next cycle."
+     },
+     {
+      "id": "s-queued",
+      "name": "Todo",
+      "type": "unstarted",
+      "color": "#c1c3cc",
+      "position": 1,
+      "description": null
+     },
+     {
+      "id": "plt-started",
+      "name": "In Progress",
+      "type": "started",
+      "color": "#eab405",
+      "position": 1,
+      "description": null
+     }
+    ],
+    "pageInfo": {
+     "hasNextPage": true,
+     "endCursor": "status-next-cursor"
+    }
+   }
+  }
+ }
+}

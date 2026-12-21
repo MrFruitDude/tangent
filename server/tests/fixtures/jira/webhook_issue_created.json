@@ -1,0 +1,8 @@
+{
+  "timestamp": 1765271520000,
+  "webhookEvent": "jira:issue_created",
+  "issue_event_type_name": "issue_created",
+  "user": {"self": "https://acme.atlassian.net/rest/api/2/user?accountId=acc-sam", "accountId": "acc-sam", "displayName": "Sam Jira", "active": true},
+  "issue": {"id": "10001", "key": "ENG-1", "self": "https://acme.atlassian.net/rest/api/2/issue/10001",
+    "fields": {"summary": "Checkout fails for EU cards", "description": "Customers in *Austria* see a 502 on pay.", "project": {"key": "ENG"}, "issuetype": {"name": "Task"}}}
+}

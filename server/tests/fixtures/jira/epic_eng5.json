@@ -1,0 +1,19 @@
+{
+  "id": "10005",
+  "key": "ENG-5",
+  "fields": {
+    "summary": "EU payments overhaul",
+    "description": {"type": "doc", "version": 1, "content": [{"type": "paragraph", "content": [{"type": "text", "text": "Everything for SEPA and local cards."}]}]},
+    "issuetype": {"id": "10000", "name": "Epic", "subtask": false, "hierarchyLevel": 1},
+    "project": {"id": "10000", "key": "ENG", "name": "Engineering"},
+    "status": {"id": "3", "name": "In Progress", "statusCategory": {"key": "indeterminate", "name": "In Progress"}},
+    "resolution": null,
+    "priority": {"id": "1", "name": "Highest"},
+    "assignee": {"accountId": "acc-sam", "displayName": "Sam Jira"},
+    "reporter": {"accountId": "acc-admin", "displayName": "Ada Admin"},
+    "labels": ["payments"],
+    "components": [],
+    "duedate": null,
+    "parent": null
+  }
+}

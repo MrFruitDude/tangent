@@ -1,0 +1,25 @@
+{
+  "ref": "refs/heads/maya/sync-cleanup",
+  "before": "0f9e8d70000000000000000000000000000000000",
+  "after": "c3d4e5f60000000000000000000000000000000000",
+  "repository": { "id": 901, "name": "tangent", "full_name": "tangent-dev/tangent", "private": false, "default_branch": "main" },
+  "pusher": { "name": "maya", "email": "maya@example.com" },
+  "sender": { "login": "maya", "id": 5001 },
+  "installation": { "id": 4100 },
+  "commits": [
+    {
+      "id": "b2c3d4e5f60000000000000000000000000000001",
+      "message": "Fixes TNG-2: drop the double fetch on resume",
+      "timestamp": "2026-12-02T09:00:00Z",
+      "url": "https://github.com/tangent-dev/tangent/commit/b2c3d4e5f60000000000000000000000000000001",
+      "author": { "name": "Maya", "email": "maya@example.com", "username": "maya" }
+    },
+    {
+      "id": "c3d4e5f60000000000000000000000000000000002",
+      "message": "Part of TNG-3, refs TNG-4\n\nskip TNG-1 (only touched in passing)",
+      "timestamp": "2026-12-02T09:05:00Z",
+      "url": "https://github.com/tangent-dev/tangent/commit/c3d4e5f60000000000000000000000000000000002",
+      "author": { "name": "Maya", "email": "maya@example.com", "username": "maya" }
+    }
+  ]
+}

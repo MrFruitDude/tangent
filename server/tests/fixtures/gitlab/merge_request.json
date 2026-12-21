@@ -1,0 +1,36 @@
+{
+  "object_kind": "merge_request",
+  "event_type": "merge_request",
+  "user": { "id": 31, "name": "Maya Member", "username": "maya", "avatar_url": "https://gitlab.example/uploads/maya.png", "email": "[REDACTED]" },
+  "project": {
+    "id": 4100,
+    "name": "tangent",
+    "web_url": "https://gitlab.com/tangent-dev/tangent",
+    "path_with_namespace": "tangent-dev/tangent",
+    "default_branch": "main"
+  },
+  "object_attributes": {
+    "id": 99001,
+    "iid": 7,
+    "title": "Resume sync after sleep",
+    "description": "Keeps the socket alive.",
+    "source_branch": "maya/tng-1-resume-sync",
+    "target_branch": "main",
+    "state": "opened",
+    "draft": false,
+    "work_in_progress": false,
+    "merge_status": "can_be_merged",
+    "detailed_merge_status": "not_approved",
+    "url": "https://gitlab.com/tangent-dev/tangent/-/merge_requests/7",
+    "action": "open",
+    "author_id": 31,
+    "head_pipeline_id": null,
+    "merge_commit_sha": null,
+    "last_commit": { "id": "a1b2c3d4e5f60718293a4b5c6d7e8f9012345678", "message": "Resume sync", "url": "https://gitlab.com/tangent-dev/tangent/-/commit/a1b2c3d4" },
+    "created_at": "2026-12-01T10:00:00Z",
+    "updated_at": "2026-12-01T10:00:00Z"
+  },
+  "labels": [],
+  "reviewers": [],
+  "repository": { "name": "tangent", "url": "git@gitlab.com:tangent-dev/tangent.git", "homepage": "https://gitlab.com/tangent-dev/tangent" }
+}

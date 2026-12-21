@@ -1,0 +1,18 @@
+{
+  "token": "verification-token-unused",
+  "team_id": "T0ACME",
+  "api_app_id": "A0TANGENT",
+  "event": {
+    "type": "link_shared",
+    "channel": "C0ENG",
+    "is_bot_user_member": true,
+    "user": "U0ADA",
+    "message_ts": "1765229300.000500",
+    "unfurl_id": "C0ENG.1765229300.000500.abc",
+    "source": "conversations_history",
+    "links": [{ "domain": "tangent.test", "url": "__URL__" }]
+  },
+  "type": "event_callback",
+  "event_id": "Ev0LINK1",
+  "event_time": 1765229300
+}

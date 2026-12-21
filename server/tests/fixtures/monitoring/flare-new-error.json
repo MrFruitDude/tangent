@@ -1,0 +1,28 @@
+{
+  "type": "NewErrorOccurredNotification",
+  "errorOccurrence": {
+    "id": 555001,
+    "error_id": 4242,
+    "tracking_uuid": "7f1b",
+    "received_at": "2026-12-10T08:00:00Z",
+    "entry_point_value": "https://shop.example.com/cart",
+    "exception_class": "Illuminate\\Database\\QueryException",
+    "exception_message": "SQLSTATE[23000]: Integrity constraint violation",
+    "stage": "production",
+    "error": {
+      "id": 4242,
+      "exception_class": "Illuminate\\Database\\QueryException",
+      "exception_message": "SQLSTATE[23000]: Integrity constraint violation",
+      "stage": "production",
+      "occurrence_count": 12,
+      "latest_occurrence_url_on_flare": "https://flareapp.io/projects/77/errors/4242",
+      "project": {
+        "id": 77,
+        "name": "Shop",
+        "team": {
+          "name": "Acme"
+        }
+      }
+    }
+  }
+}

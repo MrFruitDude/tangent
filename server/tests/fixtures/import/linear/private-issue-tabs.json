@@ -1,0 +1,122 @@
+{
+ "data": {
+  "customViews": {
+   "nodes": [
+    {
+     "id": "owned-issue",
+     "name": "Personal queue",
+     "description": "Only Eve",
+     "owner": {
+      "id": "u-eve"
+     },
+     "team": {
+      "id": "t-web"
+     },
+     "modelName": "Issue",
+     "shared": false,
+     "filterData": {
+      "priority": {
+       "eq": 3
+      }
+     },
+     "viewPreferencesValues": {
+      "layout": "board",
+      "issueGrouping": "priority"
+     }
+    },
+    {
+     "id": "secret-Issue",
+     "name": "Other team",
+     "description": "Only Eve",
+     "owner": {
+      "id": "u-eve"
+     },
+     "team": {
+      "id": "unknown"
+     },
+     "modelName": "Issue",
+     "shared": false,
+     "filterData": {
+      "priority": {
+       "eq": 3
+      }
+     },
+     "viewPreferencesValues": {
+      "layout": "board",
+      "issueGrouping": "priority"
+     }
+    },
+    {
+     "id": "wrong-Issue",
+     "name": "Shared stray",
+     "description": "Only Eve",
+     "owner": {
+      "id": "u-eve"
+     },
+     "team": {
+      "id": "t-web"
+     },
+     "modelName": "Issue",
+     "shared": true,
+     "filterData": {
+      "priority": {
+       "eq": 3
+      }
+     },
+     "viewPreferencesValues": {
+      "layout": "board",
+      "issueGrouping": "priority"
+     }
+    },
+    {
+     "id": "personal-Issue",
+     "name": "Unsupported personal",
+     "description": "Only Eve",
+     "owner": {
+      "id": "u-eve"
+     },
+     "team": {
+      "id": "t-web"
+     },
+     "modelName": "Issue",
+     "shared": false,
+     "filterData": {
+      "canNeverMatch": {
+       "eq": true
+      }
+     },
+     "viewPreferencesValues": {
+      "layout": "board",
+      "issueGrouping": "priority"
+     }
+    },
+    {
+     "id": "guest-owner",
+     "name": "Guest queue",
+     "description": "Only Eve",
+     "owner": {
+      "id": "u-gus"
+     },
+     "team": {
+      "id": "t-web"
+     },
+     "modelName": "Issue",
+     "shared": false,
+     "filterData": {
+      "priority": {
+       "eq": 3
+      }
+     },
+     "viewPreferencesValues": {
+      "layout": "board",
+      "issueGrouping": "priority"
+     }
+    }
+   ],
+   "pageInfo": {
+    "hasNextPage": false,
+    "endCursor": null
+   }
+  }
+ }
+}

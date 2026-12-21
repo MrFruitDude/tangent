@@ -1,0 +1,5 @@
+Summary,Issue key,Issue id,Issue Type,Status,Status Category,Priority,Resolution,Assignee,Assignee Id,Reporter,Reporter Id,Created,Updated,Due Date,Labels,Labels,Component/s,Description,Comment,Attachment,Parent,Custom field (Story Points)
+Checkout redesign,SHOP-1,20000,Epic,In Progress,In Progress,Medium,,,,Ada Admin,acc-ada,01/Oct/26 9:00 AM,20/Nov/26 9:00 AM,,,,,The new checkout.,,,,
+Apple Pay button,SHOP-2,20001,Story,In Review,In Progress,High,,Ada Admin,acc-ada,Gus Guest,acc-gus,02/Nov/26 10:15 AM,21/Nov/26 4:30 PM,24/Dec/26 12:00 AM,payments,frontend,Web,"Show the *Apple Pay* button when available.","03/Nov/26 11:00 AM;acc-gus;Works on Safari only.","04/Nov/26 9:00 AM;acc-gus;mock.png;https://acme.atlassian.net/secure/attachment/50001/mock.png",20000,5
+Card declined copy,SHOP-3,20002,Bug,Done,Done,Low,Done,,,Gus Guest,acc-gus,05/Nov/26 10:00 AM,06/Nov/26 10:00 AM,,copy,,,,,,,
+Test Apple Pay sandbox,SHOP-4,20003,Sub-task,To Do,To Do,Medium,,,,Ada Admin,acc-ada,07/Nov/26 10:00 AM,07/Nov/26 10:00 AM,,,,,,,,20001,

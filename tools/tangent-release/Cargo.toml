@@ -1,0 +1,23 @@
+[package]
+name = "tangent-release"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.89"
+license = "MIT OR Apache-2.0"
+description = "Report releases to a Tangent release pipeline from CI (scans commits for issue keys)"
+
+# A package of its own, so CI builds only this small CLI and not the Tangent server
+# (`cargo install --git … tangent-release`, tools/ci/tangent-release/action.yml). The server
+# package also builds it from this file, for its end-to-end test (server/tests/release_cli.rs).
+[[bin]]
+name = "tangent-release"
+path = "src/main.rs"
+
+[dependencies]
+# The same versions and features as the server's, so both lockfiles resolve alike.
+tokio = { version = "1", features = ["rt", "net", "time"] }
+serde_json = "1"
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "http2"] }
+
+# Standalone: not part of any workspace.
+[workspace]

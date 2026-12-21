@@ -1,0 +1,9 @@
+{
+  "action": "deleted",
+  "installation": {
+    "id": 4100,
+    "account": { "login": "tangent-dev", "id": 77001, "type": "Organization" },
+    "repository_selection": "selected"
+  },
+  "sender": { "login": "maya", "id": 5001 }
+}

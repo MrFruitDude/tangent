@@ -1,0 +1,30 @@
+{
+ "data": {
+  "users": {
+   "nodes": [
+    {
+     "id": "u-eve",
+     "name": "Eve Engineer",
+     "displayName": "eve",
+     "email": "eve@example.com",
+     "admin": true,
+     "owner": true,
+     "guest": false
+    },
+    {
+     "id": "u-gus",
+     "name": "Gus Guest",
+     "displayName": "gus",
+     "email": "gus@example.com",
+     "admin": false,
+     "owner": false,
+     "guest": true
+    }
+   ],
+   "pageInfo": {
+    "hasNextPage": false,
+    "endCursor": null
+   }
+  }
+ }
+}

@@ -1,0 +1,31 @@
+<samlp:Response xmlns:samlp="urn:oasis:names:tc:SAML:2.0:protocol" xmlns:saml="urn:oasis:names:tc:SAML:2.0:assertion" ID="_resp1" Version="2.0" IssueInstant="2027-01-15T10:00:00Z" Destination="https://tangent.example/auth/saml/acs">
+  <saml:Issuer>https://idp.acme.test/saml</saml:Issuer>
+  <samlp:Status><samlp:StatusCode Value="urn:oasis:names:tc:SAML:2.0:status:Success"/></samlp:Status>
+  <saml:Assertion Version="2.0" ID="_assert1" IssueInstant="2027-01-15T10:00:00Z">
+    <saml:Issuer>https://idp.acme.test/saml</saml:Issuer><ds:Signature xmlns:ds="http://www.w3.org/2000/09/xmldsig#">
+    <ds:SignedInfo>
+      <ds:CanonicalizationMethod Algorithm="http://www.w3.org/2001/10/xml-exc-c14n#"/>
+      <ds:SignatureMethod Algorithm="http://www.w3.org/2001/04/xmldsig-more#rsa-sha256"/>
+      <ds:Reference URI="#_assert1"><ds:Transforms><ds:Transform Algorithm="http://www.w3.org/2000/09/xmldsig#enveloped-signature"/><ds:Transform Algorithm="http://www.w3.org/2001/10/xml-exc-c14n#"/></ds:Transforms><ds:DigestMethod Algorithm="http://www.w3.org/2001/04/xmlenc#sha256"/><ds:DigestValue>8aQvDNjCetXUSERZ4MVq+60jNwaDEOZNOIDwy7LdPbY=</ds:DigestValue></ds:Reference>
+    </ds:SignedInfo>
+    <ds:SignatureValue>
+oTZfv9ZrE1FLWpy3zLzXbu8FTEgI+uwObTzwB1LmlHCWEjT+Np+sKEwcxSMlNIOuYjlni4o4QrX4GTikYJ+jUy223BmlJ2HjYB/GXL5pn5rpS5QyRvcjBaNrlIRKhO2aXOaQqY0tapgw51YV92+0XGn9Vn1Kwow64xcDgI9aod1/TKofJ0koj9x9n/9Np8Y/Z9e2wD0+m/JwojfiQNXeHahLS+SjrkaAnbw9bKo+9y3EnjmP1RVPLWekjhM+hMH5ntikXinHKT6yJTxDg2mic3Tw+C7fqNR23lFG54/Bp0SX/J7UPgXFLp1POZHK2Smxt2G5YEhQSfeTl8NZunnjuQ==
+    </ds:SignatureValue>
+    <ds:KeyInfo><ds:X509Data><ds:X509Certificate>MIICrDCCAZQCCQCd5BvlHBrSozANBgkqhkiG9w0BAQsFADAYMRYwFAYDVQQDDA1BY21lIFRlc3QgSWRQMB4XDTI2MTIxMDAzMjk0NFoXDTQ2MTIwNTAzMjk0NFowGDEWMBQGA1UEAwwNQWNtZSBUZXN0IElkUDCCASIwDQYJKoZIhvcNAQEBBQADggEPADCCAQoCggEBAMj5sygkYX5eV87/rPwCAZu3j2eenWgsSLL1iUr915JTNJHMLTkJttNnHKtD94Mgc4W8h0Qhi59ti/zjM0t8yK4PaJXoLDMIh8FJyYWGB+dlaOEGxLPn3uhsHTrqlivJdNeUfDMDuNdLW/6hrVUG9ZS0wuuJMPwFIhBCSzKsyYzfzuxuLs+IPMljJ/FbZdJN1zPbARPrUQf4LVI7+cxM9ehEyP7V1pxaYFu5lUv9dCwoR8duzEyBAdaNGZZVbOLnvBF7ql8bvoobKUwMFuaVs+MOxrzSBCcLBEiQPQabYbRPLlet76Auys2WSNwnxk3peEx9YOKl7N5gc2elw84+IskCAwEAATANBgkqhkiG9w0BAQsFAAOCAQEAUGpopLNSukSTDczyWJuswbMIPSLcY6tDNjNNiN+mbNwSa4u5xFhogSXMW7qN/v6Z5mV0cA6gxJzdv3ZsDOlXcPtd/63juRu4E1MON1b5ybDkk/TprtVwxW0VAqshWoLmO80onFjUWPxvX+Y1S+7FRTDQHUnzOq0BvA7aV9a/vv6Azs5lElLOzsaN3VM45WylmV36KAnY9qgI523YMIbHuWnR4VAr9sTsQxw4R4gzpyJQqWWl4Na94uOcU/J+jqhCGSnWEYLqCoCWPwyynUjbuj23Yv8bEcZbZEcKhW2orkKirPXX+0ykRJSTu7FRZO3n6SDL2mMZaclQgc0+PWLl6g==</ds:X509Certificate></ds:X509Data></ds:KeyInfo>
+  </ds:Signature>
+    <saml:Subject>
+      <saml:NameID Format="urn:oasis:names:tc:SAML:1.1:nameid-format:emailAddress">mallory@acme.test</saml:NameID>
+      <saml:SubjectConfirmation Method="urn:oasis:names:tc:SAML:2.0:cm:bearer"><saml:SubjectConfirmationData NotOnOrAfter="2027-01-15T10:05:00Z" Recipient="https://tangent.example/auth/saml/acs"/></saml:SubjectConfirmation>
+    </saml:Subject>
+    <saml:Conditions NotBefore="2027-01-15T09:59:00Z" NotOnOrAfter="2027-01-15T10:05:00Z">
+      <!-- audience -->
+      <saml:AudienceRestriction><saml:Audience>https://tangent.example/auth/saml/metadata</saml:Audience></saml:AudienceRestriction>
+    </saml:Conditions>
+    <saml:AuthnStatement AuthnInstant="2027-01-15T10:00:00Z" SessionIndex="_assert1-s"><saml:AuthnContext><saml:AuthnContextClassRef>urn:oasis:names:tc:SAML:2.0:ac:classes:PasswordProtectedTransport</saml:AuthnContextClassRef></saml:AuthnContext></saml:AuthnStatement>
+    <saml:AttributeStatement>
+      <saml:Attribute Name="firstName" NameFormat="urn:oasis:names:tc:SAML:2.0:attrname-format:basic"><saml:AttributeValue>Zoë</saml:AttributeValue></saml:Attribute>
+      <saml:Attribute Name="lastName" NameFormat="urn:oasis:names:tc:SAML:2.0:attrname-format:basic"><saml:AttributeValue>Krämer &amp; Co</saml:AttributeValue></saml:Attribute>
+      <saml:Attribute Name="avatarUrl" NameFormat="urn:oasis:names:tc:SAML:2.0:attrname-format:basic"><saml:AttributeValue>https://img.acme.test/zoe.png</saml:AttributeValue></saml:Attribute>
+    </saml:AttributeStatement>
+  </saml:Assertion>
+</samlp:Response>

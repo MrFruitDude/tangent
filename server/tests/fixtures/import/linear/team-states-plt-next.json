@@ -1,0 +1,46 @@
+{
+ "data": {
+  "team": {
+   "states": {
+    "nodes": [
+     {
+      "id": "s-verify",
+      "name": "Verification",
+      "type": "started",
+      "color": "#bd68ed",
+      "position": 4.5,
+      "description": "Waiting for release sign-off."
+     },
+     {
+      "id": "plt-completed",
+      "name": "Done",
+      "type": "completed",
+      "color": "#586ad2",
+      "position": 1,
+      "description": null
+     },
+     {
+      "id": "s-cancel",
+      "name": "Declined",
+      "type": "canceled",
+      "color": "#84848c",
+      "position": 1,
+      "description": null
+     },
+     {
+      "id": "s-duplicate",
+      "name": "Duplicate",
+      "type": "duplicate",
+      "color": "#959599",
+      "position": 2,
+      "description": null
+     }
+    ],
+    "pageInfo": {
+     "hasNextPage": false,
+     "endCursor": null
+    }
+   }
+  }
+ }
+}

@@ -1,0 +1,8 @@
+{
+  "name": "tangent-linear-sdk-check",
+  "private": true,
+  "type": "module",
+  "description": "Drives the official @linear/sdk against a local Tangent server to check Linear API compatibility",
+  "scripts": { "check": "node check.mjs" },
+  "dependencies": { "@linear/sdk": "104.1.0" }
+}

@@ -1,0 +1,30 @@
+{
+ "data": {
+  "project": {
+   "projectUpdates": {
+    "nodes": [
+     {
+      "id": "pu-1",
+      "body": "Kicked off.",
+      "health": "onTrack",
+      "createdAt": "2026-11-13T10:00:00.000Z",
+      "user": {
+       "id": "u-eve"
+      },
+      "comments": {
+       "nodes": [],
+       "pageInfo": {
+        "hasNextPage": false,
+        "endCursor": null
+       }
+      }
+     }
+    ],
+    "pageInfo": {
+     "hasNextPage": false,
+     "endCursor": null
+    }
+   }
+  }
+ }
+}

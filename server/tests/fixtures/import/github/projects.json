@@ -1,0 +1,33 @@
+{
+ "data": {
+  "repository": {
+   "projectsV2": {
+    "nodes": [
+     {
+      "id": "PVT_kwDOA",
+      "title": "Q1 Roadmap",
+      "shortDescription": "What ships in Q1",
+      "closed": false,
+      "items": {
+       "nodes": [
+        {
+         "content": {
+          "number": 1
+         }
+        },
+        {
+         "content": {
+          "number": 3
+         }
+        },
+        {
+         "content": {}
+        }
+       ]
+      }
+     }
+    ]
+   }
+  }
+ }
+}

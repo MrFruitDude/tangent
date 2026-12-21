@@ -1,0 +1,8 @@
+{
+  "U0ADA": { "id": "U0ADA", "team_id": "T0ACME", "name": "ada", "profile": { "real_name": "Ada Admin", "display_name": "Ada", "email": "ada@example.com", "image_72": "https://avatars.slack-edge.com/ada_72.png" } },
+  "U0JO": { "id": "U0JO", "team_id": "T0ACME", "name": "jo", "profile": { "real_name": "Jo Requester", "display_name": "", "email": "jo@outside.example", "image_72": "https://avatars.slack-edge.com/jo_72.png" } },
+  "U0BO": { "id": "U0BO", "team_id": "T0ACME", "name": "bo", "profile": { "real_name": "Bo Builder", "display_name": "Bo", "email": "bo@example.com", "image_72": "https://avatars.slack-edge.com/bo_72.png" } },
+  "U0GUEST": { "id": "U0GUEST", "team_id": "T0ACME", "name": "gus", "is_restricted": true, "profile": { "real_name": "Gus Guest", "display_name": "", "email": "gus@contractor.example", "image_72": "" } },
+  "U0EXT": { "id": "U0EXT", "team_id": "T0PARTNER", "name": "eve", "is_stranger": true, "profile": { "real_name": "Eve Partner", "display_name": "Eve", "email": "eve@partner.example", "image_72": "" } },
+  "U0SAM": { "id": "U0SAM", "team_id": "T0BETA", "name": "sam", "profile": { "real_name": "Sam Beta", "display_name": "Sam", "email": "sam@beta.example", "image_72": "" } }
+}

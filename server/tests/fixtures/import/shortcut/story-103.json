@@ -1,0 +1,19 @@
+{
+ "id": 103,
+ "name": "Update the readme",
+ "story_type": "chore",
+ "workflow_state_id": 500000001,
+ "description": "",
+ "estimate": null,
+ "deadline": null,
+ "labels": [],
+ "owner_ids": [],
+ "requested_by_id": "5f2b1a3c-0000-4000-8000-000000000002",
+ "created_at": "2026-11-03T10:00:00Z",
+ "updated_at": "2026-11-23T10:00:00Z",
+ "archived": true,
+ "epic_id": null,
+ "comments": [],
+ "story_links": [],
+ "app_url": "https://app.shortcut.com/acme/story/103"
+}

@@ -1,0 +1,18 @@
+{
+  "name": "tangent-connect",
+  "displayName": "Tangent Connect",
+  "publisher": "tangent",
+  "description": "Sign in to a self-hosted Tangent workspace from VS Code extensions.",
+  "version": "0.1.0",
+  "license": "(MIT OR Apache-2.0)",
+  "engines": { "vscode": "^1.96.0" },
+  "categories": ["Other"],
+  "extensionKind": ["ui"],
+  "main": "./extension.js",
+  "activationEvents": ["onUri", "onAuthenticationRequest:tangent"],
+  "contributes": {
+    "authentication": [{ "id": "tangent", "label": "Tangent" }],
+    "commands": [{ "command": "tangent.signIn", "title": "Sign In", "category": "Tangent" }]
+  },
+  "scripts": { "test": "node --test test/*.test.js" }
+}

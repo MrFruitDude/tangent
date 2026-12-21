@@ -1,0 +1,9 @@
+{
+ "event": "workflow",
+ "step": "Manager approval",
+ "outcome": "approved",
+ "submissionID": "5264586364403223222",
+ "formTitle": "Vendor onboarding",
+ "actor": "Dana Lee",
+ "note": "Budget fits this quarter."
+}

@@ -1,0 +1,16 @@
+{
+  "event_type": "issue.open.created",
+  "created_at": 1765190000,
+  "dispatched_at": 1765190000,
+  "workspace_id": 123,
+  "payload": {
+    "issue_id": 48812,
+    "type": "open_source",
+    "severity_score": 90,
+    "severity": "critical",
+    "status": "open",
+    "affected_package": "lodash",
+    "cve_id": "CVE-2026-31337",
+    "code_repo_name": "shop-frontend"
+  }
+}

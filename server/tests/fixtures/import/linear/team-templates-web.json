@@ -1,0 +1,48 @@
+{
+ "data": {
+  "team": {
+   "templates": {
+    "nodes": [
+     {
+      "id": "it-web",
+      "name": "Web polish",
+      "type": "issue",
+      "description": null,
+      "team": {
+       "id": "t-web"
+      },
+      "hasFormFields": false,
+      "templateData": {
+       "title": "Check mobile layout",
+       "priority": 4
+      },
+      "content": null,
+      "sortOrder": 10,
+      "icon": null
+     },
+     {
+      "id": "it-wrong-team",
+      "name": "Foreign workflow",
+      "type": "issue",
+      "description": null,
+      "team": {
+       "id": "t-web"
+      },
+      "hasFormFields": false,
+      "templateData": {
+       "title": "Platform status in Web",
+       "stateId": "s-queued"
+      },
+      "content": null,
+      "sortOrder": 20,
+      "icon": null
+     }
+    ],
+    "pageInfo": {
+     "hasNextPage": false,
+     "endCursor": null
+    }
+   }
+  }
+ }
+}

@@ -1,0 +1,10 @@
+<template>
+    <article class="slds-card tangent">
+        <template lwc:if={error}>
+            <div class="slds-p-around_small slds-text-color_error message">{error}</div>
+        </template>
+        <template lwc:if={frameUrl}>
+            <iframe lwc:ref="frame" src={frameUrl} style={frameStyle} title="Tangent" onload={handleFrameLoad}></iframe>
+        </template>
+    </article>
+</template>

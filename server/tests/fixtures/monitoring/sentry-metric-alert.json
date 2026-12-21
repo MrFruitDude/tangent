@@ -1,0 +1,48 @@
+{
+  "action": "critical",
+  "installation": {
+    "uuid": "inst-1"
+  },
+  "actor": {
+    "type": "application",
+    "id": "sentry",
+    "name": "Sentry"
+  },
+  "data": {
+    "description_text": "1000 events in the last 10 minutes",
+    "description_title": "Critical: Error spike in checkout",
+    "web_url": "https://acme.sentry.io/alerts/rules/details/31/",
+    "metric_alert": {
+      "id": "8812",
+      "alert_rule": {
+        "id": "31",
+        "name": "Error spike in checkout",
+        "triggers": [
+          {
+            "label": "critical",
+            "actions": [
+              {
+                "type": "sentry_app",
+                "sentry_app_installation_uuid": "inst-1",
+                "settings": [
+                  {
+                    "name": "team",
+                    "value": "TNG"
+                  },
+                  {
+                    "name": "priority",
+                    "value": "1"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "label": "warning",
+            "actions": []
+          }
+        ]
+      }
+    }
+  }
+}

@@ -1,0 +1,37 @@
+{
+ "data": {
+  "teams": {
+   "nodes": [
+    {
+     "id": "t-plat",
+     "key": "PLT",
+     "name": "Platform",
+     "defaultIssueState": {
+      "id": "s-ready"
+     },
+     "triageEnabled": true,
+     "requirePriorityToLeaveTriage": true,
+     "issueEstimationType": "linear",
+     "issueEstimationExtended": false,
+     "issueEstimationAllowZero": true,
+     "parent": null,
+     "inheritWorkflowStatuses": false,
+     "inheritIssueEstimation": false,
+     "visibility": "public",
+     "timezone": "UTC",
+     "cyclesEnabled": false,
+     "cycleDuration": 2,
+     "cycleStartDay": 1,
+     "cycleCooldownTime": 1,
+     "upcomingCycleCount": 3,
+     "cycleIssueAutoAssignStarted": true,
+     "cycleIssueAutoAssignCompleted": true
+    }
+   ],
+   "pageInfo": {
+    "hasNextPage": true,
+    "endCursor": "teams-next-cursor"
+   }
+  }
+ }
+}

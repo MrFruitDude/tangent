@@ -1,0 +1,62 @@
+{
+ "data": {
+  "customViews": {
+   "nodes": [
+    {
+     "id": "pv-3",
+     "name": "My release checklist",
+     "description": "Only the owner should see My release checklist",
+     "modelName": "Issue",
+     "shared": false,
+     "owner": {
+      "id": "u-eve"
+     },
+     "team": null,
+     "filterData": {
+      "priority": {
+       "in": [
+        1,
+        2,
+        3
+       ]
+      }
+     }
+    },
+    {
+     "id": "pv-4",
+     "name": "Guest notes",
+     "description": "Only the owner should see Guest notes",
+     "modelName": "Issue",
+     "shared": false,
+     "owner": {
+      "id": "u-gus"
+     },
+     "team": null,
+     "filterData": {}
+    },
+    {
+     "id": "pv-5",
+     "name": "Foreign filters",
+     "description": "Only the owner should see Foreign filters",
+     "modelName": "Issue",
+     "shared": false,
+     "owner": {
+      "id": "u-ada"
+     },
+     "team": null,
+     "filterData": {
+      "project": {
+       "id": {
+        "eq": "no-id"
+       }
+      }
+     }
+    }
+   ],
+   "pageInfo": {
+    "hasNextPage": false,
+    "endCursor": null
+   }
+  }
+ }
+}

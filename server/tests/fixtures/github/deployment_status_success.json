@@ -1,0 +1,21 @@
+{
+  "action": "created",
+  "deployment_status": {
+    "id": 660001,
+    "state": "success",
+    "environment": "Preview",
+    "environment_url": "https://tangent-git-maya-tng-1-sync-bootstrap.vercel.app",
+    "target_url": "https://vercel.com/tangent-dev/tangent/abc123",
+    "created_at": "2026-12-01T09:30:00Z"
+  },
+  "deployment": {
+    "id": 650001,
+    "sha": "a1b2c3d",
+    "ref": "maya/tng-1-sync-bootstrap",
+    "environment": "Preview",
+    "creator": { "login": "vercel[bot]", "type": "Bot" }
+  },
+  "repository": { "id": 901, "name": "tangent", "full_name": "tangent-dev/tangent", "private": false },
+  "installation": { "id": 4100 },
+  "sender": { "login": "vercel[bot]", "id": 35613825, "type": "Bot" }
+}

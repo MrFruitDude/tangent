@@ -1,0 +1,70 @@
+{
+ "data": {
+  "customViews": {
+   "nodes": [
+    {
+     "id": "pv-1",
+     "name": "Private escalations",
+     "viewPreferencesValues": {
+      "layout": "board",
+      "issueGrouping": "assignee",
+      "viewOrdering": "priority"
+     },
+     "description": "Only the owner should see Private escalations",
+     "modelName": "Issue",
+     "shared": false,
+     "owner": {
+      "id": "u-ada"
+     },
+     "team": {
+      "id": "t-plat"
+     },
+     "filterData": {
+      "priority": {
+       "in": [
+        1,
+        2
+       ]
+      }
+     }
+    },
+    {
+     "id": "pv-unknown",
+     "name": "Unmapped queue",
+     "description": "Only the owner should see Unmapped queue",
+     "modelName": "Issue",
+     "shared": false,
+     "owner": {
+      "id": "removed"
+     },
+     "team": {
+      "id": "t-plat"
+     },
+     "filterData": {}
+    },
+    {
+     "id": "pv-skipped",
+     "name": "Hidden filter",
+     "description": "Only the owner should see Hidden filter",
+     "modelName": "Issue",
+     "shared": false,
+     "owner": {
+      "id": "u-ada"
+     },
+     "team": {
+      "id": "t-plat"
+     },
+     "filterData": {
+      "unknownField": {
+       "eq": "secret"
+      }
+     }
+    }
+   ],
+   "pageInfo": {
+    "hasNextPage": true,
+    "endCursor": "private-next"
+   }
+  }
+ }
+}

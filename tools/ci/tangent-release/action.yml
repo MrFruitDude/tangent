@@ -1,0 +1,97 @@
+# Tangent release reporter (RLS-17): a composite GitHub Action around the open-source
+# `tangent-release` CLI (tools/tangent-release). It runs one command against your Tangent server
+# with the pipeline's access key (Settings › Releases › the pipeline › Access keys). Personal API
+# keys are refused by the server.
+#
+# Installing the CLI: only the small `tangent-release` package is built (reqwest, tokio and
+# serde_json; never the Tangent server), once per Tangent commit. The installed binary is cached
+# under that commit, so later runs restore it in seconds and build nothing; moving
+# `tangent-ref` to a new commit builds once more.
+#
+# Prebuilt binaries: Tangent publishes none yet. When release assets named
+# `tangent-release-<target>` exist, set `binary-url` to one (for example
+# https://github.com/<owner>/<repo>/releases/download/<tag>/tangent-release-x86_64-unknown-linux-gnu)
+# and the Action downloads it instead of building.
+name: Tangent release
+description: Report a release to a Tangent release pipeline from the commits in this push.
+inputs:
+  server:
+    description: "Your Tangent server address, such as https://tangent.example.com"
+    required: true
+  access_key:
+    description: The pipeline access key (store it as a repository secret, such as TANGENT_RELEASE_KEY)
+    required: true
+  command:
+    description: sync (default), complete or update
+    default: sync
+  name:
+    description: "Release name (default: the short commit SHA)"
+    default: ""
+  version:
+    description: "Release version (default: the short commit SHA on continuous pipelines)"
+    default: ""
+  stage:
+    description: Stage to move the release to (update only)
+    default: ""
+  tangent-repository:
+    description: Where to build the CLI from
+    default: https://github.com/MrFruitDude/tangent
+  tangent-ref:
+    description: Branch, tag or commit of the Tangent sources to build
+    default: main
+  binary-url:
+    description: "A prebuilt tangent-release binary to download instead of building (none are published yet)"
+    default: ""
+runs:
+  using: composite
+  steps:
+    - name: Resolve the Tangent commit
+      id: resolve
+      shell: bash
+      env:
+        REPO: ${{ inputs.tangent-repository }}
+        REF: ${{ inputs.tangent-ref }}
+      run: |
+        sha=$(git ls-remote "$REPO" "$REF" "refs/tags/$REF^{}" 2>/dev/null | tail -1 | cut -f1)
+        echo "sha=${sha:-$REF}" >> "$GITHUB_OUTPUT"
+        echo "root=$HOME/.tangent-release" >> "$GITHUB_OUTPUT"
+    - name: Restore the cached CLI
+      id: cache
+      if: inputs.binary-url == ''
+      uses: actions/cache@v4
+      with:
+        path: ${{ steps.resolve.outputs.root }}
+        key: tangent-release-${{ runner.os }}-${{ runner.arch }}-${{ steps.resolve.outputs.sha }}
+    - name: Install tangent-release
+      shell: bash
+      env:
+        REPO: ${{ inputs.tangent-repository }}
+        SHA: ${{ steps.resolve.outputs.sha }}
+        ROOT: ${{ steps.resolve.outputs.root }}
+        BINARY_URL: ${{ inputs.binary-url }}
+        CACHED: ${{ steps.cache.outputs.cache-hit }}
+      run: |
+        mkdir -p "$ROOT/bin"
+        if [ -n "$BINARY_URL" ]; then
+          curl -fsSL "$BINARY_URL" -o "$ROOT/bin/tangent-release"
+          chmod +x "$ROOT/bin/tangent-release"
+        elif [ "$CACHED" != "true" ] || [ ! -x "$ROOT/bin/tangent-release" ]; then
+          # The tangent-release package only: the server's own crates are never compiled.
+          cargo install --locked --git "$REPO" --rev "$SHA" --root "$ROOT" tangent-release
+        fi
+        echo "$ROOT/bin" >> "$GITHUB_PATH"
+    - name: Report the release
+      shell: bash
+      env:
+        TANGENT_URL: ${{ inputs.server }}
+        TANGENT_RELEASE_KEY: ${{ inputs.access_key }}
+        INPUT_COMMAND: ${{ inputs.command }}
+        INPUT_NAME: ${{ inputs.name }}
+        INPUT_VERSION: ${{ inputs.version }}
+        INPUT_STAGE: ${{ inputs.stage }}
+      run: |
+        args=("$INPUT_COMMAND")
+        [ -n "$INPUT_NAME" ] && args+=(--name "$INPUT_NAME")
+        [ -n "$INPUT_VERSION" ] && args+=(--version "$INPUT_VERSION")
+        [ -n "$INPUT_STAGE" ] && args+=(--stage "$INPUT_STAGE")
+        tangent-release "${args[@]}"

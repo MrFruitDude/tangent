@@ -1,0 +1,26 @@
+{
+ "id": 102,
+ "name": "Crash when offline",
+ "story_type": "bug",
+ "workflow_state_id": 500000003,
+ "description": "",
+ "estimate": 1,
+ "deadline": null,
+ "labels": [],
+ "owner_ids": [],
+ "requested_by_id": "5f2b1a3c-0000-4000-8000-000000000002",
+ "created_at": "2026-11-03T10:00:00Z",
+ "updated_at": "2026-11-23T10:00:00Z",
+ "archived": false,
+ "epic_id": null,
+ "comments": [],
+ "story_links": [
+  {
+   "id": 301,
+   "subject_id": 101,
+   "object_id": 102,
+   "verb": "blocks"
+  }
+ ],
+ "app_url": "https://app.shortcut.com/acme/story/102"
+}

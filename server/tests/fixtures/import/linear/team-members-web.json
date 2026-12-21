@@ -1,0 +1,17 @@
+{
+ "data": {
+  "team": {
+   "members": {
+    "nodes": [
+     {
+      "id": "u-gus"
+     }
+    ],
+    "pageInfo": {
+     "hasNextPage": false,
+     "endCursor": null
+    }
+   }
+  }
+ }
+}

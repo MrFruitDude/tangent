@@ -1,0 +1,31 @@
+{
+  "eventId": "a4cb511e-1c2f-4b1e-9a51-6c9f0d3e0001",
+  "eventType": "FORM_RESPONSE",
+  "createdAt": "2026-12-08T10:00:05.123Z",
+  "data": {
+    "responseId": "2wgx4n",
+    "submissionId": "2wgx4n",
+    "respondentId": "dwQKYm",
+    "formId": "VwbNEw",
+    "formName": "Bug report",
+    "createdAt": "2026-12-08T10:00:05.000Z",
+    "submissionPdfUrl": "https://api.tally.so/forms/VwbNEw/submissions/2wgx4n/pdf?accessToken=x&signature=y",
+    "submissionPreviewUrl": "https://tally.so/forms/VwbNEw/submissions/2wgx4n/preview?accessToken=x&signature=y",
+    "fields": [
+      { "key": "question_mJOg1J", "label": "Summary", "type": "INPUT_TEXT", "value": "Export button does nothing on Safari" },
+      { "key": "question_3EKz4n", "label": "Email", "type": "INPUT_EMAIL", "value": "pat@customer.test" },
+      { "key": "question_nW1QRZ", "label": "Steps", "type": "TEXTAREA", "value": "Open a view, press Export, nothing downloads." },
+      { "key": "question_wQ2Kb0", "label": "Severity", "type": "MULTIPLE_CHOICE", "value": ["opt-2"],
+        "options": [{ "id": "opt-1", "text": "Low" }, { "id": "opt-2", "text": "Blocking" }] },
+      { "key": "question_x1", "label": "Browsers", "type": "CHECKBOXES", "value": ["b-1", "b-3"],
+        "options": [{ "id": "b-1", "text": "Safari" }, { "id": "b-2", "text": "Chrome" }, { "id": "b-3", "text": "Firefox" }] },
+      { "key": "question_x1_b-1", "label": "Browsers (Safari)", "type": "CHECKBOXES", "value": true },
+      { "key": "question_x1_b-2", "label": "Browsers (Chrome)", "type": "CHECKBOXES", "value": false },
+      { "key": "question_r1", "label": "How bad", "type": "RATING", "value": 4 },
+      { "key": "question_f1", "label": "Screenshot", "type": "FILE_UPLOAD",
+        "value": [{ "id": "f1", "name": "export.png", "url": "https://storage.tally.test/export.png", "mimeType": "image/png", "size": 52000 }] },
+      { "key": "question_m1", "label": "Experience", "type": "MATRIX", "value": { "row-1": ["col-2"] },
+        "rows": [{ "id": "row-1", "text": "Support" }], "columns": [{ "id": "col-1", "text": "Bad" }, { "id": "col-2", "text": "Good" }] }
+    ]
+  }
+}

@@ -1,0 +1,21 @@
+<samlp:Response xmlns:samlp="urn:oasis:names:tc:SAML:2.0:protocol" xmlns:saml="urn:oasis:names:tc:SAML:2.0:assertion" ID="_resp4" Version="2.0" IssueInstant="2027-01-15T10:00:00Z" Destination="https://tangent.example/auth/saml/acs">
+  <saml:Issuer>https://idp.acme.test/saml</saml:Issuer>
+  <samlp:Status><samlp:StatusCode Value="urn:oasis:names:tc:SAML:2.0:status:Success"/></samlp:Status>
+  <saml:Assertion Version="2.0" ID="_assert4" IssueInstant="2027-01-15T10:00:00Z">
+    <saml:Issuer>https://idp.acme.test/saml</saml:Issuer>
+    <saml:Subject>
+      <saml:NameID Format="urn:oasis:names:tc:SAML:1.1:nameid-format:emailAddress">zoe@acme.test</saml:NameID>
+      <saml:SubjectConfirmation Method="urn:oasis:names:tc:SAML:2.0:cm:bearer"><saml:SubjectConfirmationData NotOnOrAfter="2027-01-15T10:05:00Z" Recipient="https://tangent.example/auth/saml/acs"/></saml:SubjectConfirmation>
+    </saml:Subject>
+    <saml:Conditions NotBefore="2027-01-15T09:59:00Z" NotOnOrAfter="2027-01-15T10:05:00Z">
+      <!-- audience -->
+      <saml:AudienceRestriction><saml:Audience>https://tangent.example/auth/saml/metadata</saml:Audience></saml:AudienceRestriction>
+    </saml:Conditions>
+    <saml:AuthnStatement AuthnInstant="2027-01-15T10:00:00Z" SessionIndex="_assert4-s"><saml:AuthnContext><saml:AuthnContextClassRef>urn:oasis:names:tc:SAML:2.0:ac:classes:PasswordProtectedTransport</saml:AuthnContextClassRef></saml:AuthnContext></saml:AuthnStatement>
+    <saml:AttributeStatement>
+      <saml:Attribute Name="firstName" NameFormat="urn:oasis:names:tc:SAML:2.0:attrname-format:basic"><saml:AttributeValue>Zoë</saml:AttributeValue></saml:Attribute>
+      <saml:Attribute Name="lastName" NameFormat="urn:oasis:names:tc:SAML:2.0:attrname-format:basic"><saml:AttributeValue>Krämer &amp; Co</saml:AttributeValue></saml:Attribute>
+      <saml:Attribute Name="avatarUrl" NameFormat="urn:oasis:names:tc:SAML:2.0:attrname-format:basic"><saml:AttributeValue>https://img.acme.test/zoe.png</saml:AttributeValue></saml:Attribute>
+    </saml:AttributeStatement>
+  </saml:Assertion>
+</samlp:Response>

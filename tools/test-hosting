@@ -1,0 +1,49 @@
+#!/usr/bin/env bash
+# Exercise the actual Compose configuration in an isolated disposable project.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+project="tangent-test-$(date +%s)-$$"
+compose() {
+  env -i HOME="$HOME" PATH="$PATH" DOCKER_HOST="${DOCKER_HOST:-}" TANGENT_PORT=0 \
+    docker compose --env-file /dev/null -p "$project" "$@"
+}
+original=$project
+cleanup() {
+  if [[ $project != "$original" ]]; then compose down -v --rmi local; fi
+  project=$original
+  compose down -v --rmi local
+}
+trap cleanup EXIT
+compose up --build -d --wait --wait-timeout 90
+url="http://$(compose port server 7878)"
+curl -fsS "$url/api/health" >/dev/null
+test "$(curl -s -o /dev/null -w '%{http_code}' "$url/api/me")" = 401
+compose exec -T server sh -ec '
+  test "$(id -u)" = 10001
+  test "$(stat -c %a /data/instance.env)" = 600
+  grep -q "^TANGENT_DB_KEY=." /data/instance.env
+  test -s /data/tangent.db
+  ! head -c 16 /data/tangent.db | grep -q "SQLite format"
+'
+token=$(compose exec -T server sed -n 's/^TANGENT_TOKEN=//p' /data/instance.env)
+test -n "$token"
+me() {
+  printf 'Authorization: Bearer %s\n' "$token" | curl -fsS -H @- "http://$(compose port server 7878)/api/me"
+}
+owner=$(me)
+test -n "$owner"
+compose up --force-recreate -d --wait --wait-timeout 90
+test "$(me)" = "$owner"
+if compose logs server | grep -F -f <(printf '%s\n' "$token") >/dev/null; then
+  echo "Admin credential in server logs" >&2
+  exit 1
+fi
+# Restore a cold copy to a fresh volume, including the key, without writing secrets to disk.
+compose stop server
+project="$original-restore"
+compose build server
+(project=$original; compose run --rm -T --no-deps --entrypoint tar server -C /data -cf - .) |
+  compose run --rm -T --no-deps --entrypoint tar server -C /data -xf -
+compose up -d --wait --wait-timeout 90
+test "$(me)" = "$owner"
+echo 'Health, authentication, encrypted volume, recreation and restore passed.'

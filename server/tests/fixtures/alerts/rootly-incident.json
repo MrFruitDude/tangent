@@ -1,0 +1,24 @@
+{
+  "event": {"id": "8c1f5d2e-3b4a-4f6e-9d1c-2a3b4c5d6e7f", "type": "incident.resolved", "issued_at": "2026-12-08T11:05:00.000Z"},
+  "data": {
+    "id": "f2d7a9b0-1c3e-4d5f-8a9b-0c1d2e3f4a5b",
+    "sequential_id": 342,
+    "title": "Checkout API 5xx spike",
+    "slug": "checkout-api-5xx-spike",
+    "kind": "normal",
+    "private": false,
+    "summary": "A bad deploy exhausted the DB pool.",
+    "status": "resolved",
+    "url": "https://rootly.com/account/incidents/342-checkout-api-5xx-spike",
+    "short_url": "https://rtly.io/i/342",
+    "severity": {"data": {"attributes": {"name": "SEV1", "slug": "sev1"}}},
+    "started_at": "2026-12-08T10:01:00.000Z",
+    "resolved_at": "2026-12-08T11:04:00.000Z",
+    "action_items": [
+      {"id": "ai-1001", "incident_id": "f2d7a9b0-1c3e-4d5f-8a9b-0c1d2e3f4a5b", "summary": "Cap the DB pool per pod", "description": "Each pod opened 200 connections; cap at 40 and alert at 80%.", "kind": "task", "priority": "high", "status": "open", "due_date": "2026-12-15", "created_at": "2026-12-08T10:40:00.000Z", "updated_at": "2026-12-08T10:40:00.000Z"},
+      {"id": "ai-1002", "incident_id": "f2d7a9b0-1c3e-4d5f-8a9b-0c1d2e3f4a5b", "summary": "Add a canary step to deploys", "description": null, "kind": "follow_up", "priority": "medium", "status": "in_progress", "due_date": null, "created_at": "2026-12-08T10:45:00.000Z", "updated_at": "2026-12-08T10:45:00.000Z"}
+    ],
+    "created_at": "2026-12-08T10:01:00.000Z",
+    "updated_at": "2026-12-08T11:04:00.000Z"
+  }
+}

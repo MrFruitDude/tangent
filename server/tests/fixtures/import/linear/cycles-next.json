@@ -1,0 +1,27 @@
+{
+ "data": {
+  "team": {
+   "cycles": {
+    "nodes": [
+     {
+      "id": "c-0",
+      "number": 9,
+      "name": "Warmup",
+      "startsAt": "2026-10-05T00:00:00.000Z",
+      "endsAt": "2026-10-19T00:00:00.000Z",
+      "description": null,
+      "completedAt": "2026-10-19T00:00:00.000Z",
+      "archivedAt": null,
+      "scopeHistory": [],
+      "completedScopeHistory": [],
+      "inProgressScopeHistory": []
+     }
+    ],
+    "pageInfo": {
+     "hasNextPage": false,
+     "endCursor": null
+    }
+   }
+  }
+ }
+}

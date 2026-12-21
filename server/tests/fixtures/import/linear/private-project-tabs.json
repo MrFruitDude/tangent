@@ -1,0 +1,106 @@
+{
+ "data": {
+  "customViews": {
+   "nodes": [
+    {
+     "id": "owned-project",
+     "name": "Personal plans",
+     "description": "Only Eve",
+     "owner": {
+      "id": "u-eve"
+     },
+     "team": {
+      "id": "t-web"
+     },
+     "modelName": "Project",
+     "shared": false,
+     "projectFilterData": {
+      "status": {
+       "type": {
+        "eq": "planned"
+       }
+      }
+     },
+     "viewPreferencesValues": {
+      "projectLayout": "board",
+      "projectGrouping": "statusType"
+     }
+    },
+    {
+     "id": "secret-Project",
+     "name": "Other team",
+     "description": "Only Eve",
+     "owner": {
+      "id": "u-eve"
+     },
+     "team": {
+      "id": "unknown"
+     },
+     "modelName": "Project",
+     "shared": false,
+     "projectFilterData": {
+      "status": {
+       "type": {
+        "eq": "planned"
+       }
+      }
+     },
+     "viewPreferencesValues": {
+      "projectLayout": "board",
+      "projectGrouping": "statusType"
+     }
+    },
+    {
+     "id": "wrong-Project",
+     "name": "Shared stray",
+     "description": "Only Eve",
+     "owner": {
+      "id": "u-eve"
+     },
+     "team": {
+      "id": "t-web"
+     },
+     "modelName": "Project",
+     "shared": true,
+     "projectFilterData": {
+      "status": {
+       "type": {
+        "eq": "planned"
+       }
+      }
+     },
+     "viewPreferencesValues": {
+      "projectLayout": "board",
+      "projectGrouping": "statusType"
+     }
+    },
+    {
+     "id": "personal-Project",
+     "name": "Unsupported personal",
+     "description": "Only Eve",
+     "owner": {
+      "id": "u-eve"
+     },
+     "team": {
+      "id": "t-web"
+     },
+     "modelName": "Project",
+     "shared": false,
+     "projectFilterData": {
+      "canNeverMatch": {
+       "eq": true
+      }
+     },
+     "viewPreferencesValues": {
+      "projectLayout": "board",
+      "projectGrouping": "statusType"
+     }
+    }
+   ],
+   "pageInfo": {
+    "hasNextPage": false,
+    "endCursor": null
+   }
+  }
+ }
+}

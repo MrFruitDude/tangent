@@ -1,0 +1,13 @@
+{
+  "name": "tangent-figma-plugin",
+  "version": "1.0.0",
+  "description": "Figma plugin for Tangent: file issues from selected frames, sections and pages, and list, link, edit and filter the issues linked to a design.",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "scripts": {
+    "test": "node --test test/",
+    "build": "bun build.mjs"
+  },
+  "engines": { "node": ">=23.6" }
+}

@@ -1,0 +1,23 @@
+{
+ "data": {
+  "projectUpdate": {
+   "comments": {
+    "nodes": [
+     {
+      "id": "puc-1",
+      "body": "Which keys are in staging?",
+      "createdAt": "2026-11-27T12:00:00.000Z",
+      "user": {
+       "id": "u-eve"
+      },
+      "parent": null
+     }
+    ],
+    "pageInfo": {
+     "hasNextPage": false,
+     "endCursor": null
+    }
+   }
+  }
+ }
+}

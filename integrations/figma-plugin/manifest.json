@@ -1,0 +1,14 @@
+{
+  "name": "Tangent",
+  "id": "tangent-issues",
+  "api": "1.0.0",
+  "editorType": ["figma"],
+  "main": "dist/code.js",
+  "ui": "dist/ui.html",
+  "documentAccess": "dynamic-page",
+  "enablePrivatePluginApi": true,
+  "networkAccess": {
+    "allowedDomains": ["*"],
+    "reasoning": "Tangent is self-hosted: the plugin calls the Tangent server address you enter in its settings."
+  }
+}

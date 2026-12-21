@@ -1,0 +1,76 @@
+{
+ "data": {
+  "customViews": {
+   "nodes": [
+    {
+     "id": "v-launch-work",
+     "name": "Launch work",
+     "shared": true,
+     "team": null,
+     "modelName": "Issue",
+     "filterData": {
+      "or": [
+       {
+        "labels": {
+         "some": {
+          "id": {
+           "eq": "l-feature"
+          }
+         }
+        }
+       },
+       {
+        "project": {
+         "id": {
+          "eq": "pr-web"
+         }
+        }
+       }
+      ]
+     }
+    },
+    {
+     "id": "v-personal",
+     "name": "Personal",
+     "shared": false,
+     "team": null,
+     "modelName": "Issue",
+     "filterData": {}
+    },
+    {
+     "id": "v-hidden-team",
+     "name": "Hidden team",
+     "shared": true,
+     "team": {
+      "id": "other"
+     },
+     "modelName": "Issue",
+     "filterData": {}
+    },
+    {
+     "id": "v-client-queue",
+     "name": "Client queue",
+     "shared": true,
+     "team": null,
+     "modelName": "Issue",
+     "filterData": {
+      "team": {
+       "id": {
+        "eq": "t-web"
+       }
+      },
+      "state": {
+       "id": {
+        "eq": "s-todo"
+       }
+      }
+     }
+    }
+   ],
+   "pageInfo": {
+    "hasNextPage": true,
+    "endCursor": "workspace-next"
+   }
+  }
+ }
+}

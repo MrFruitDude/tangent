@@ -1,0 +1,434 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tangent for Salesforce</title>
+<style>
+  :root { --bg: #ffffff; --panel: #f7f7f8; --hover: #f0f0f3; --text: #1b1c1f; --muted: #6b6f76; --faint: #9a9ea6; --border: #e3e4e8; --accent: #5b5fc7; --danger: #c43d3d; }
+  * { box-sizing: border-box; }
+  body { margin: 0; padding: 12px 14px; font: 13px/1.45 -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", sans-serif; background: var(--bg); color: var(--text); }
+  header { display: flex; align-items: center; gap: 8px; }
+  header .mark { width: 18px; height: 18px; border-radius: 5px; background: var(--accent); color: #fff; display: grid; place-items: center; font-weight: 700; font-size: 11px; }
+  header h1 { font-size: 13px; font-weight: 600; margin: 0; flex: 1; }
+  .muted { color: var(--muted); font-size: 12px; }
+  .section { margin-top: 12px; }
+  .section h2 { font-size: 11px; font-weight: 600; letter-spacing: .02em; text-transform: uppercase; color: var(--faint); margin: 0 0 4px; }
+  .row { display: flex; gap: 8px; align-items: center; padding: 6px 8px; border-radius: 6px; }
+  .row:hover { background: var(--hover); }
+  .row .id { color: var(--muted); white-space: nowrap; font-variant-numeric: tabular-nums; }
+  .row .title { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .row .meta { color: var(--muted); font-size: 12px; white-space: nowrap; display: flex; gap: 6px; align-items: center; }
+  .dot { width: 9px; height: 9px; border-radius: 50%; border: 2px solid currentColor; display: inline-block; }
+  .dot.done { background: currentColor; }
+  .pri { display: inline-flex; gap: 1px; align-items: flex-end; height: 11px; }
+  .pri i { width: 3px; background: var(--faint); border-radius: 1px; }
+  .pri i.on { background: var(--text); }
+  .pri.urgent { background: #e5484d; color: #fff; border-radius: 3px; width: 13px; height: 13px; align-items: center; justify-content: center; font-size: 10px; font-weight: 700; font-style: normal; }
+  .empty { color: var(--muted); padding: 6px 8px; }
+  .actions { display: flex; gap: 6px; margin-top: 12px; }
+  button { font: inherit; border: 1px solid var(--border); background: var(--bg); color: var(--text); border-radius: 6px; padding: 5px 10px; cursor: pointer; }
+  button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+  button.icon { border: 0; background: none; color: var(--faint); padding: 0 4px; font-size: 15px; line-height: 1; }
+  button.icon:hover { color: var(--text); }
+  button:disabled { opacity: .55; cursor: default; }
+  button.link { border: 0; background: none; color: var(--accent); padding: 0; font-size: 12px; }
+  .card { border: 1px solid var(--border); border-radius: 8px; padding: 10px 12px; margin-top: 12px; background: var(--panel); }
+  label { display: block; margin: 8px 0 3px; font-size: 12px; color: var(--muted); }
+  input[type=text], textarea, select { width: 100%; font: inherit; color: var(--text); background: var(--bg); border: 1px solid var(--border); border-radius: 6px; padding: 5px 7px; }
+  textarea { min-height: 64px; resize: vertical; }
+  .check { display: flex; gap: 6px; align-items: center; margin-top: 8px; font-size: 13px; color: var(--text); }
+  .error { color: var(--danger); margin-top: 8px; }
+  .ok { color: var(--accent); margin-top: 8px; }
+  .note { margin-top: 12px; padding-top: 8px; border-top: 1px solid var(--border); }
+  a { color: inherit; text-decoration: none; }
+  a:hover { text-decoration: underline; }
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<header>
+  <div class="mark">T</div>
+  <h1 id="heading">Tangent</h1>
+  <button class="icon" id="refresh" title="Refresh the case from Salesforce" hidden>↻</button>
+  <button class="icon" id="open-settings" title="Settings" hidden>⚙︎</button>
+</header>
+<div class="muted" id="case-line"></div>
+<div id="waiting" class="muted" style="margin-top:12px">Waiting for the case from Salesforce…</div>
+<div id="fatal" class="error" hidden></div>
+
+<main id="main" hidden>
+  <div class="section">
+    <h2>Linked issues</h2>
+    <div id="issues"></div>
+  </div>
+  <div class="section" id="projects-section" hidden>
+    <h2>Linked projects</h2>
+    <div id="projects"></div>
+  </div>
+  <div class="actions">
+    <button class="primary" id="show-create" hidden>Create issue</button>
+    <button id="show-link">Link issue or project</button>
+  </div>
+
+  <section class="card" id="create" hidden>
+    <strong>Create issue</strong>
+    <label for="template">Template</label>
+    <select id="template"></select>
+    <div id="team-field" hidden>
+      <label for="team">Team</label>
+      <select id="team"></select>
+    </div>
+    <label for="title">Title</label>
+    <input id="title" type="text" placeholder="Issue title">
+    <label for="description">Description</label>
+    <textarea id="description" placeholder="Add a description…"></textarea>
+    <label class="check"><input type="checkbox" id="include"> Include case description</label>
+    <div class="actions"><button class="primary" id="do-create">Create issue</button><button id="cancel-create">Cancel</button></div>
+  </section>
+
+  <section class="card" id="link" hidden>
+    <strong id="link-heading">Link issue or project</strong>
+    <input id="q" type="text" placeholder="Search by ID or title" style="margin-top:8px">
+    <div class="muted" id="restricted" hidden style="margin-top:6px">Search shows only issues created from or linked to Salesforce.</div>
+    <div id="results" style="margin-top:6px"></div>
+    <div class="actions"><button id="cancel-link">Close</button></div>
+  </section>
+
+  <section class="card" id="settings" hidden>
+    <strong>Tangent settings</strong>
+    <label class="check"><input type="checkbox" id="s-restrict"> Restrict issue visibility</label>
+    <div class="muted">Search in this component finds only issues created from or linked to Salesforce.</div>
+    <label class="check"><input type="checkbox" id="s-note"> Internal note when a linked issue is completed or canceled</label>
+    <label class="check"><input type="checkbox" id="s-reopen-completed"> Reopen the case when the issue is completed</label>
+    <label class="check"><input type="checkbox" id="s-reopen-canceled"> Reopen the case when the issue is canceled</label>
+    <label for="s-status">Reopen to status</label>
+    <select id="s-status"></select>
+    <div class="actions"><button id="close-settings">Done</button></div>
+  </section>
+
+  <section class="card" id="signin" hidden>
+    <strong>Sign in to Tangent</strong>
+    <div class="muted" style="margin-top:4px">Use the email of your Tangent account. Until you sign in, you file as Salesforce, in public teams only.</div>
+    <div id="signin-email">
+      <label for="email">Email</label>
+      <input id="email" type="text" autocomplete="email">
+      <div class="actions"><button class="primary" id="send-code">Send code</button><button id="cancel-signin">Cancel</button></div>
+    </div>
+    <div id="signin-code" hidden>
+      <label for="code">Code from the email</label>
+      <input id="code" type="text" inputmode="numeric" autocomplete="one-time-code">
+      <div class="actions"><button class="primary" id="verify-code">Sign in</button><button id="code-back">Use another email</button></div>
+    </div>
+    <div id="signin-msg" class="muted"></div>
+  </section>
+
+  <div id="msg"></div>
+  <div class="muted note"><span id="who"></span> <button class="link" id="show-signin" hidden>Sign in to Tangent</button><button class="link" id="sign-out" hidden>Sign out</button></div>
+</main>
+
+<script>
+(() => {
+  const ORIGINS = {{ORIGINS}};
+  const $ = (id) => document.getElementById(id);
+  const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  // The case id may come in the address; the signed context only ever by postMessage from the
+  // Salesforce page (an address can end up in logs, history and referrers).
+  const params = new URLSearchParams(location.search);
+  let caseId = params.get('case') || '';
+  let context = '';
+  let data = null;
+  let parentOrigin = null;
+  let opened = false;
+  // The Tangent sign-in made in this component (a Salesforce sidebar token), per browser.
+  const STORE = 'tangent-salesforce-session';
+  function session() {
+    try {
+      const s = JSON.parse(localStorage.getItem(STORE) || 'null');
+      if (s && s.token && (!s.expires_at || Date.parse(s.expires_at) > Date.now())) return s.token;
+    } catch (e) {}
+    return '';
+  }
+  function forget() { try { localStorage.removeItem(STORE); } catch (e) {} }
+
+  function allowedOrigin(origin) {
+    const o = String(origin || '').toLowerCase();
+    return ORIGINS.some((p) => {
+      p = p.toLowerCase();
+      const i = p.indexOf('://*.');
+      if (i < 0) return o === p;
+      const scheme = p.slice(0, i), rest = p.slice(i + 5);
+      if (!o.startsWith(scheme + '://')) return false;
+      const host = o.slice(scheme.length + 3);
+      if (!host.endsWith('.' + rest)) return false;
+      const sub = host.slice(0, host.length - rest.length - 1);
+      return sub.length > 0 && /^[a-z0-9.-]+$/.test(sub);
+    });
+  }
+
+  function tellParent(msg) {
+    if (window.parent === window) return;
+    window.parent.postMessage(msg, parentOrigin || '*');
+  }
+  function resize() { tellParent({ tangentHeight: Math.ceil(document.documentElement.scrollHeight) + 2 }); }
+  new ResizeObserver(resize).observe(document.body);
+
+  window.addEventListener('message', (e) => {
+    if (!allowedOrigin(e.origin) || !e.data || typeof e.data !== 'object') return;
+    if (e.data.tangentContext && e.data.tangentCase) {
+      parentOrigin = e.origin;
+      caseId = String(e.data.tangentCase);
+      context = String(e.data.tangentContext);
+      load();
+    }
+  });
+
+  async function api(method, path, body) {
+    const headers = { 'Content-Type': 'application/json', 'X-Tangent-Context': context };
+    const token = session();
+    if (token) headers['Authorization'] = 'Bearer ' + token;
+    const res = await fetch(path, { method, headers, body: body ? JSON.stringify(body) : undefined });
+    const text = await res.text();
+    const json = text ? JSON.parse(text) : null;
+    if (!res.ok) {
+      const m = (json && json.error && json.error.message) || ('HTTP ' + res.status);
+      if (res.status === 403 && /expired/.test(m)) tellParent({ tangentNeedsContext: true });
+      throw new Error(m);
+    }
+    return json;
+  }
+  const base = () => '/api/salesforce/cases/' + encodeURIComponent(caseId);
+
+  function priority(p) {
+    if (p === 1) return '<span class="pri urgent" title="Urgent">!</span>';
+    const on = { 2: 3, 3: 2, 4: 1 }[p] || 0;
+    const t = { 2: 'High', 3: 'Medium', 4: 'Low' }[p] || 'No priority';
+    return '<span class="pri" title="' + t + '">' + [5, 8, 11].map((h, i) => '<i style="height:' + h + 'px" class="' + (i < on ? 'on' : '') + '"></i>').join('') + '</span>';
+  }
+  function status(s) {
+    if (!s) return '';
+    const color = s.color || '#9a9ea6';
+    const done = s.type === 'completed' || s.type === 'canceled';
+    return '<span class="dot' + (done ? ' done' : '') + '" style="color:' + esc(color) + '"></span>' + esc(s.name);
+  }
+
+  function render() {
+    const d = data;
+    $('waiting').hidden = true;
+    $('main').hidden = false;
+    const c = d.case;
+    $('heading').textContent = c ? (c.subject || 'Case') : 'Tangent';
+    $('case-line').textContent = c ? ['Case ' + (c.number || c.id), c.status, c.priority && (c.priority + ' priority'), c.account].filter(Boolean).join(' · ') : (d.case_error || '');
+    $('issues').innerHTML = d.linked.length ? d.linked.map((i) =>
+      '<div class="row" data-issue="' + esc(i.identifier) + '">' + priority(i.priority) +
+      '<span class="id">' + esc(i.identifier) + '</span><a class="title" href="' + esc(i.url) + '" target="_blank" rel="noopener">' + esc(i.title) + '</a>' +
+      '<span class="meta">' + status(i.state) + (i.assignee ? ' · ' + esc(i.assignee) : '') + '</span>' +
+      (d.can.unlink ? '<button class="icon" title="Remove link" data-unlink="' + esc(i.identifier) + '">×</button>' : '') + '</div>').join('')
+      : '<div class="empty">No issues linked to this case yet.</div>';
+    $('projects-section').hidden = !d.projects.length;
+    $('projects').innerHTML = d.projects.map((p) =>
+      '<div class="row"><span class="id">◔</span><a class="title" href="' + esc(p.url) + '" target="_blank" rel="noopener">' + esc(p.name) + '</a><span class="meta">' + esc(p.status || '') + '</span>' +
+      (d.can.unlink ? '<button class="icon" title="Remove link" data-unlink-project="' + esc(p.id) + '">×</button>' : '') + '</div>').join('');
+    $('show-create').hidden = !d.can.create_issue;
+    $('show-link').textContent = d.can.link_project ? 'Link issue or project' : 'Link issue';
+    $('link-heading').textContent = $('show-link').textContent;
+    $('open-settings').hidden = !d.can.configure;
+    $('restricted').hidden = !d.restrict_search;
+    const u = d.user || {};
+    $('who').textContent = (u.tangent ? 'Signed in to Tangent as ' + (u.email || u.name) : 'Not signed in to Tangent: you file as Salesforce, in public teams only') + ' · ' + d.permission_set + ' ·';
+    $('show-signin').hidden = !!u.tangent;
+    $('sign-out').hidden = !u.tangent;
+    $('refresh').hidden = false;
+    if (!$('email').value && u.email) $('email').value = u.email;
+    const templates = (d.form.templates || []);
+    const keep = $('template').value;
+    $('template').innerHTML = '<option value="">Choose a template…</option>' + templates.map((t) => '<option value="' + esc(t.id) + '" data-team="' + esc(t.team_id || '') + '">' + esc(t.name) + '</option>').join('');
+    $('template').value = keep;
+    $('team').innerHTML = (d.form.teams || []).map((t) => '<option value="' + esc(t.id) + '">' + esc(t.name) + ' (' + esc(t.key) + ')</option>').join('');
+    teamField();
+    resize();
+  }
+
+  function teamField() {
+    const opt = $('template').selectedOptions[0];
+    $('team-field').hidden = !opt || !opt.value || !!opt.dataset.team;
+  }
+
+  function message(text, ok) { $('msg').className = ok ? 'ok' : 'error'; $('msg').textContent = text || ''; resize(); }
+
+  // The first load reads the case from Salesforce; polls reuse the server's last read.
+  async function load(fresh) {
+    if (!caseId || !context) return;
+    try {
+      const first = !opened;
+      opened = true;
+      data = await api('GET', base() + (fresh || first ? '?fresh=1' : ''));
+      $('fatal').hidden = true;
+      render();
+    } catch (e) {
+      $('waiting').hidden = true;
+      $('fatal').hidden = false;
+      $('fatal').textContent = e.message;
+      // Signed in as someone else: offer to sign out.
+      $('main').hidden = !/someone other than/.test(e.message);
+      if (!$('main').hidden) { $('sign-out').hidden = false; $('show-signin').hidden = true; }
+      resize();
+    }
+  }
+
+  function show(which) {
+    for (const id of ['create', 'link', 'settings', 'signin']) $(id).hidden = id !== which;
+    message('');
+    resize();
+  }
+
+  $('show-create').onclick = () => show('create');
+  $('show-link').onclick = () => { show('link'); $('q').focus(); };
+  $('cancel-create').onclick = () => show(null);
+  $('cancel-link').onclick = () => show(null);
+  $('template').onchange = () => {
+    teamField();
+    const t = (data.form.templates || []).find((x) => x.id === $('template').value);
+    if (t && !$('title').value && t.title) $('title').value = t.title;
+  };
+
+  $('do-create').onclick = async () => {
+    const template = $('template').value;
+    if (!template) return message('Pick a template: issues created from Salesforce start from one.');
+    if (!$('title').value.trim()) return message('Add a title.');
+    $('do-create').disabled = true;
+    try {
+      const body = { template_id: template, title: $('title').value, description: $('description').value, include_case_description: $('include').checked };
+      if (!$('team-field').hidden) body.team_id = $('team').value;
+      const r = await api('POST', base() + '/issues', body);
+      $('title').value = ''; $('description').value = ''; $('include').checked = false; $('template').value = '';
+      show(null);
+      message('Created ' + r.issue.identifier, true);
+      await load();
+    } catch (e) { message(e.message); } finally { $('do-create').disabled = false; }
+  };
+
+  let timer = null;
+  $('q').oninput = () => {
+    clearTimeout(timer);
+    timer = setTimeout(async () => {
+      const q = $('q').value.trim();
+      if (!q) { $('results').innerHTML = ''; resize(); return; }
+      try {
+        const r = await api('GET', base() + '/search?q=' + encodeURIComponent(q));
+        const issues = r.issues.map((i) => '<div class="row"><span class="id">' + esc(i.identifier) + '</span><span class="title">' + esc(i.title) + '</span><span class="meta">' + status(i.state) + '</span><button data-link-issue="' + esc(i.identifier) + '">Link</button></div>');
+        const projects = (r.projects || []).map((p) => '<div class="row"><span class="id">◔</span><span class="title">' + esc(p.name) + '</span><span class="meta">Project</span><button data-link-project="' + esc(p.id) + '">Link</button></div>');
+        $('results').innerHTML = issues.concat(projects).join('') || '<div class="empty">No matching issues' + (data.can.link_project ? ' or projects' : '') + '.</div>';
+        resize();
+      } catch (e) { message(e.message); }
+    }, 200);
+  };
+
+  document.body.addEventListener('click', async (e) => {
+    const t = e.target.closest('button');
+    if (!t) return;
+    try {
+      if (t.dataset.linkIssue) {
+        const r = await api('POST', base() + '/links', { issue: t.dataset.linkIssue });
+        message('Linked ' + r.issue.identifier, true);
+      } else if (t.dataset.linkProject) {
+        const r = await api('POST', base() + '/projects', { project: t.dataset.linkProject });
+        message('Linked ' + r.project.name, true);
+      } else if (t.dataset.unlink) {
+        await api('DELETE', base() + '/links/' + encodeURIComponent(t.dataset.unlink));
+        message('Removed ' + t.dataset.unlink, true);
+      } else if (t.dataset.unlinkProject) {
+        await api('DELETE', base() + '/projects/' + encodeURIComponent(t.dataset.unlinkProject));
+        message('Removed the project link', true);
+      } else return;
+      await load();
+    } catch (err) { message(err.message); }
+  });
+
+  async function loadSettings() {
+    const s = await api('GET', base() + '/config');
+    $('s-restrict').checked = s.restrict_search;
+    $('s-note').checked = s.note_on_closed;
+    $('s-reopen-completed').checked = s.reopen_on_completed;
+    $('s-reopen-canceled').checked = s.reopen_on_canceled;
+    const statuses = s.case_statuses.length ? s.case_statuses : [s.reopen_status];
+    $('s-status').innerHTML = statuses.map((x) => '<option>' + esc(x) + '</option>').join('');
+    $('s-status').value = s.reopen_status;
+  }
+  async function saveSetting(patch) {
+    try { await api('PUT', base() + '/config', patch); message('Saved', true); await loadSettings(); await load(); } catch (e) { message(e.message); }
+  }
+  $('open-settings').onclick = async () => { show('settings'); try { await loadSettings(); } catch (e) { message(e.message); } };
+  $('close-settings').onclick = () => show(null);
+  $('s-restrict').onchange = (e) => saveSetting({ restrict_search: e.target.checked });
+  $('s-note').onchange = (e) => saveSetting({ note_on_closed: e.target.checked });
+  $('s-reopen-completed').onchange = (e) => saveSetting({ reopen_on_completed: e.target.checked });
+  $('s-reopen-canceled').onchange = (e) => saveSetting({ reopen_on_canceled: e.target.checked });
+  $('s-status').onchange = (e) => saveSetting({ reopen_status: e.target.value });
+
+  // Signing in: an emailed code, exchanged once for a Salesforce sidebar token that this
+  // component keeps; the emailed sign-in ends there.
+  function sayIn(text, bad) { const m = $('signin-msg'); m.textContent = text || ''; m.className = bad ? 'error' : 'muted'; resize(); }
+  async function plainPost(path, body, token) {
+    const headers = { 'Content-Type': 'application/json' };
+    if (token) headers['Authorization'] = 'Bearer ' + token;
+    const r = await fetch(path, { method: 'POST', headers, body: JSON.stringify(body) });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error((j.error && (j.error.message || j.error)) || j.message || ('HTTP ' + r.status));
+    return j;
+  }
+  $('show-signin').onclick = () => { show('signin'); $('signin-email').hidden = false; $('signin-code').hidden = true; sayIn(''); $('email').focus(); };
+  $('cancel-signin').onclick = () => show(null);
+  $('code-back').onclick = () => { $('signin-code').hidden = true; $('signin-email').hidden = false; sayIn(''); };
+  $('send-code').onclick = async () => {
+    const email = $('email').value.trim();
+    if (!email) return;
+    try {
+      await plainPost('/api/auth/email/start', { email });
+      $('signin-email').hidden = true; $('signin-code').hidden = false;
+      sayIn('We sent a sign-in code to ' + email + '.');
+      $('code').focus();
+    } catch (e) { sayIn(e.message, true); }
+  };
+  $('verify-code').onclick = async () => {
+    const email = $('email').value.trim(), code = $('code').value.trim();
+    if (!code) return;
+    try {
+      const j = await plainPost('/api/auth/email/verify', { email, code });
+      $('code').value = '';
+      let r;
+      try {
+        r = await plainPost('/api/support/salesforce/sidebar/session', { consume: true }, j.token);
+      } catch (e) {
+        // When the exchange fails, end the email sign-in rather than leave it valid.
+        await fetch('/api/support/salesforce/sidebar/session', { method: 'DELETE', headers: { 'Authorization': 'Bearer ' + j.token } }).catch(() => {});
+        throw e;
+      }
+      try { localStorage.setItem(STORE, JSON.stringify({ token: r.token, expires_at: r.expires_at })); } catch (e) {}
+      show(null);
+      message('Signed in to Tangent', true);
+      await load();
+    } catch (e) { sayIn(e.message, true); }
+  };
+  $('sign-out').onclick = async () => {
+    const t = session();
+    forget();
+    if (t) await fetch('/api/support/salesforce/sidebar/session', { method: 'DELETE', headers: { 'Authorization': 'Bearer ' + t } }).catch(() => {});
+    $('fatal').hidden = true;
+    message('Signed out of Tangent', true);
+    await load();
+  };
+  $('refresh').onclick = () => load(true);
+
+  // Status and priority stay current: read again every 15 seconds and when the tab comes back.
+  // These reads come from Tangent; the case is read from Salesforce again only every few minutes.
+  setInterval(() => { if (!document.hidden && data) load(); }, 15000);
+  document.addEventListener('visibilitychange', () => { if (!document.hidden && data) load(); });
+
+  window.tangentSalesforce = { allowedOrigin, reload: load, state: () => data };
+  tellParent({ tangentReady: true });
+  load();
+})();
+</script>
+</body>
+</html>

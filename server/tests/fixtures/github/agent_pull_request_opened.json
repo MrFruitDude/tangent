@@ -1,0 +1,25 @@
+{
+  "action": "opened",
+  "number": 100,
+  "pull_request": {
+    "id": 990100,
+    "number": 100,
+    "html_url": "https://github.com/acme/app/pull/100",
+    "state": "open",
+    "draft": false,
+    "merged": false,
+    "merged_at": null,
+    "closed_at": null,
+    "updated_at": "2026-12-08T10:00:00Z",
+    "title": "TNG-1 Agent change",
+    "body": "Fixes TNG-1.\n\nOpened by a coding agent from its Tangent session.",
+    "user": { "login": "coding-agent[bot]", "id": 7100, "type": "Bot" },
+    "head": { "ref": "agent/tng-1-agent-change", "sha": "c0ffee1" },
+    "base": { "ref": "main", "sha": "0a1b2c3" },
+    "requested_reviewers": [],
+    "requested_teams": []
+  },
+  "repository": { "id": 9100, "name": "app", "full_name": "acme/app", "private": true, "default_branch": "main" },
+  "installation": { "id": 4200 },
+  "sender": { "login": "coding-agent[bot]", "id": 7100, "type": "Bot" }
+}

@@ -1,0 +1,214 @@
+{
+ "data": {
+  "customViews": {
+   "nodes": [
+    {
+     "id": "pv-release-schedule",
+     "name": "Release schedule",
+     "description": "Shared project view",
+     "shared": true,
+     "team": null,
+     "modelName": "Project",
+     "projectFilterData": {
+      "status": {
+       "type": {
+        "eq": "started"
+       }
+      },
+      "initiatives": {
+       "some": {
+        "id": {
+         "eq": "in-1"
+        }
+       }
+      },
+      "priority": {
+       "in": [
+        1,
+        2
+       ]
+      }
+     },
+     "organizationViewPreferences": {
+      "preferences": {
+       "projectLayout": "timeline",
+       "projectGrouping": "none",
+       "projectZoomLevel": "quarter",
+       "showCompletedProjects": "none",
+       "projectViewOrdering": "priority"
+      }
+     },
+     "filterData": {}
+    },
+    {
+     "id": "pv-client-planning",
+     "name": "Client planning",
+     "description": "Shared project view",
+     "shared": true,
+     "team": null,
+     "modelName": "Project",
+     "projectFilterData": {
+      "accessibleTeams": {
+       "some": {
+        "id": {
+         "eq": "t-web"
+        }
+       }
+      },
+      "targetDate": {
+       "null": true
+      }
+     },
+     "organizationViewPreferences": {
+      "preferences": {
+       "projectLayout": "board",
+       "projectGrouping": "statusType",
+       "projectViewOrdering": "updatedAt"
+      }
+     },
+     "filterData": {}
+    },
+    {
+     "id": "pv-completed-launches",
+     "name": "Completed launches",
+     "description": "Shared project view",
+     "shared": true,
+     "team": null,
+     "modelName": "Project",
+     "projectFilterData": {
+      "state": {
+       "eq": "completed"
+      }
+     },
+     "organizationViewPreferences": {
+      "preferences": {
+       "projectLayout": "list",
+       "projectGrouping": "team"
+      }
+     },
+     "filterData": {}
+    },
+    {
+     "id": "pv-my-high-priorities",
+     "name": "My high priorities",
+     "description": "Shared project view",
+     "shared": true,
+     "team": null,
+     "modelName": "Project",
+     "projectFilterData": {
+      "lead": {
+       "id": {
+        "eq": "u-ada"
+       }
+      },
+      "priority": {
+       "eq": 2
+      }
+     },
+     "organizationViewPreferences": {
+      "preferences": {
+       "projectLayout": "list",
+       "projectGrouping": "lead",
+       "projectViewOrdering": "createdAt"
+      }
+     },
+     "filterData": {}
+    },
+    {
+     "id": "pv-foreign-team",
+     "name": "Foreign team",
+     "description": "Shared project view",
+     "shared": true,
+     "team": null,
+     "modelName": "Project",
+     "projectFilterData": {
+      "accessibleTeams": {
+       "some": {
+        "id": {
+         "in": [
+          "t-plat",
+          "absent"
+         ]
+        }
+       }
+      }
+     },
+     "organizationViewPreferences": {
+      "preferences": {
+       "projectLayout": "list",
+       "projectGrouping": "none"
+      }
+     },
+     "filterData": {}
+    },
+    {
+     "id": "pv-mixed-predicates",
+     "name": "Mixed predicates",
+     "description": "Shared project view",
+     "shared": true,
+     "team": null,
+     "modelName": "Project",
+     "projectFilterData": {
+      "or": [
+       {
+        "priority": {
+         "eq": 2
+        }
+       },
+       {
+        "state": {
+         "eq": "planned"
+        }
+       }
+      ]
+     },
+     "organizationViewPreferences": {
+      "preferences": {
+       "projectLayout": "list",
+       "projectGrouping": "none"
+      }
+     },
+     "filterData": {}
+    },
+    {
+     "id": "pv-private-planning",
+     "name": "Private planning",
+     "description": "Shared project view",
+     "shared": false,
+     "team": null,
+     "modelName": "Project",
+     "projectFilterData": {},
+     "organizationViewPreferences": {
+      "preferences": {
+       "projectLayout": "list",
+       "projectGrouping": "none"
+      }
+     },
+     "filterData": {}
+    },
+    {
+     "id": "pv-hidden-planning",
+     "name": "Hidden planning",
+     "description": "Shared project view",
+     "shared": true,
+     "team": {
+      "id": "t-web"
+     },
+     "modelName": "Project",
+     "projectFilterData": {},
+     "organizationViewPreferences": {
+      "preferences": {
+       "projectLayout": "list",
+       "projectGrouping": "none"
+      }
+     },
+     "filterData": {}
+    }
+   ],
+   "pageInfo": {
+    "hasNextPage": false,
+    "endCursor": null
+   }
+  }
+ }
+}

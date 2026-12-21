@@ -1,0 +1,18 @@
+{
+  "token": "verification-token-unused",
+  "team_id": "T0ACME",
+  "api_app_id": "A0TANGENT",
+  "event": {
+    "type": "message",
+    "channel": "C0SUPPORT",
+    "user": "U0JO",
+    "text": "It also happens with <https://shop.example/store-credit|store credit>.",
+    "ts": "1765229100.000300",
+    "thread_ts": "1765229000.000200",
+    "event_ts": "1765229100.000300",
+    "channel_type": "channel"
+  },
+  "type": "event_callback",
+  "event_id": "Ev0REPLY1",
+  "event_time": 1765229100
+}

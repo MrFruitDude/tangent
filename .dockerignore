@@ -1,0 +1,22 @@
+# Only build inputs. Local databases, uploads, credentials and evidence never travel to a builder.
+**
+!server/
+server/*
+!server/Cargo.toml
+!server/Cargo.lock
+!server/src/
+!server/compat/
+!server/runner/
+!docs/
+docs/*
+!docs/integrations/
+docs/integrations/*
+!docs/integrations/catalog.json
+!docs/integrations/directory.json
+!apple/
+apple/*
+!apple/Shared/
+apple/Shared/*
+!apple/Shared/Resources/
+apple/Shared/Resources/*
+!apple/Shared/Resources/Fonts/

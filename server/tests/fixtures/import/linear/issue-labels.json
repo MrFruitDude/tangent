@@ -1,0 +1,19 @@
+{
+ "data": {
+  "issue": {
+   "labels": {
+    "nodes": [
+     {
+      "id": "l-feature",
+      "name": "Feature",
+      "color": "#BB87FC"
+     }
+    ],
+    "pageInfo": {
+     "hasNextPage": false,
+     "endCursor": null
+    }
+   }
+  }
+ }
+}

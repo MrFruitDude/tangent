@@ -1,0 +1,5130 @@
+{
+ "about": "Every third-party product in the integration directory, with the test that proves it. mode: client (the vendor calls Tangent's API, MCP or inbound address) or connector (Tangent runs code for the vendor, e.g. an inbound adapter). via: how it connects. needs: API features it depends on. test: the scenario in server/tests/directory/ (module::fn) that proves it; null until a package builds the row. status: have when that test passes. server/tests/directory/manifest.rs checks this file against the suite.",
+ "rows": [
+  {
+   "id": "DIR-001",
+   "name": "Codex",
+   "mode": "client",
+   "via": "agent-app",
+   "needs": [
+    "API-10",
+    "API-27",
+    "API-28",
+    "API-29",
+    "API-30",
+    "API-31"
+   ],
+   "test": "agents::dir_001_codex_works_and_reports_back",
+   "status": "have"
+  },
+  {
+   "id": "DIR-002",
+   "name": "Cursor",
+   "mode": "client",
+   "via": "agent-app",
+   "needs": [
+    "API-10",
+    "API-27",
+    "API-28",
+    "API-29",
+    "API-30",
+    "API-31"
+   ],
+   "test": "agents::dir_002_cursor_hosted_agent_produces_a_pr",
+   "status": "have"
+  },
+  {
+   "id": "DIR-003",
+   "name": "GitHub Copilot",
+   "mode": "client",
+   "via": "agent-app",
+   "needs": [
+    "API-10",
+    "API-27",
+    "API-28",
+    "API-29",
+    "API-30",
+    "API-31"
+   ],
+   "test": "agents::dir_003_copilot_assigned_opens_a_pr",
+   "status": "have"
+  },
+  {
+   "id": "DIR-004",
+   "name": "Factory",
+   "mode": "client",
+   "via": "agent-app",
+   "needs": [
+    "API-10",
+    "API-27",
+    "API-28",
+    "API-29",
+    "API-30",
+    "API-31"
+   ],
+   "test": "agents::dir_004_factory_droids_work_backlog_items",
+   "status": "have"
+  },
+  {
+   "id": "DIR-005",
+   "name": "Sentry Agent",
+   "mode": "client",
+   "via": "agent-app",
+   "needs": [
+    "API-10",
+    "API-27",
+    "API-28",
+    "API-29",
+    "API-30",
+    "API-31",
+    "API-24"
+   ],
+   "test": "agents_task::dir_005_sentry_seer_finds_the_root_cause_and_fixes_it",
+   "status": "have"
+  },
+  {
+   "id": "DIR-006",
+   "name": "Devin",
+   "mode": "client",
+   "via": "agent-app",
+   "needs": [
+    "API-10",
+    "API-27",
+    "API-28",
+    "API-29",
+    "API-30",
+    "API-31"
+   ],
+   "test": "agents::dir_006_devin_carries_to_a_tested_pr",
+   "status": "have"
+  },
+  {
+   "id": "DIR-007",
+   "name": "ChatPRD",
+   "mode": "client",
+   "via": "agent-app",
+   "needs": [
+    "API-10",
+    "API-27",
+    "API-28",
+    "API-29",
+    "API-30",
+    "API-31"
+   ],
+   "test": "agents_task::dir_007_chatprd_drafts_the_spec_and_sub_issues",
+   "status": "have"
+  },
+  {
+   "id": "DIR-008",
+   "name": "Cyrus",
+   "mode": "client",
+   "via": "agent-app-poll",
+   "needs": [
+    "API-10",
+    "API-27",
+    "API-28",
+    "API-29",
+    "API-30",
+    "API-31"
+   ],
+   "test": "agents::dir_008_cyrus_self_hosted_runner_polls",
+   "status": "have"
+  },
+  {
+   "id": "DIR-009",
+   "name": "cto.new",
+   "mode": "client",
+   "via": "agent-app",
+   "needs": [
+    "API-10",
+    "API-27",
+    "API-28",
+    "API-29",
+    "API-30",
+    "API-31"
+   ],
+   "test": "agents::dir_009_cto_new_picks_up_issues_itself",
+   "status": "have"
+  },
+  {
+   "id": "DIR-010",
+   "name": "Ponte Digital",
+   "mode": "client",
+   "via": "agent-app",
+   "needs": [
+    "API-10",
+    "API-27",
+    "API-28",
+    "API-29",
+    "API-30",
+    "API-31"
+   ],
+   "test": "agents::dir_010_ponte_digital_pairs_with_a_developer",
+   "status": "have"
+  },
+  {
+   "id": "DIR-011",
+   "name": "Inference Bureau",
+   "mode": "client",
+   "via": "agent-app",
+   "needs": [
+    "API-10",
+    "API-27",
+    "API-28",
+    "API-29",
+    "API-30",
+    "API-31"
+   ],
+   "test": "agents::dir_011_inference_bureau_reviews_and_works",
+   "status": "have"
+  },
+  {
+   "id": "DIR-012",
+   "name": "Inspect",
+   "mode": "client",
+   "via": "agent-app",
+   "needs": [
+    "API-10",
+    "API-27",
+    "API-28",
+    "API-29",
+    "API-30",
+    "API-31"
+   ],
+   "test": "agents::dir_012_inspect_converts_an_issue_into_a_pr",
+   "status": "have"
+  },
+  {
+   "id": "DIR-013",
+   "name": "Minds",
+   "mode": "client",
+   "via": "agent-app",
+   "needs": [
+    "API-10",
+    "API-27",
+    "API-28",
+    "API-29",
+    "API-30",
+    "API-31"
+   ],
+   "test": "agents_task::dir_013_minds_runs_an_audience_study_on_request",
+   "status": "have"
+  },
+  {
+   "id": "DIR-014",
+   "name": "Boxes.dev",
+   "mode": "client",
+   "via": "agent-app",
+   "needs": [
+    "API-10",
+    "API-27",
+    "API-28",
+    "API-29",
+    "API-30",
+    "API-31"
+   ],
+   "test": "agents::dir_014_boxes_runs_on_a_hosted_dev_machine",
+   "status": "have"
+  },
+  {
+   "id": "DIR-015",
+   "name": "Comma",
+   "mode": "client",
+   "via": "agent-app-poll",
+   "needs": [
+    "API-10",
+    "API-27",
+    "API-28",
+    "API-29",
+    "API-30",
+    "API-31"
+   ],
+   "test": "agents::dir_015_comma_local_subscription_or_hosted_worker",
+   "status": "have"
+  },
+  {
+   "id": "DIR-016",
+   "name": "Sanity Content Agent",
+   "mode": "client",
+   "via": "agent-app",
+   "needs": [
+    "API-10",
+    "API-27",
+    "API-28",
+    "API-29",
+    "API-30",
+    "API-31"
+   ],
+   "test": "agents_task::dir_016_sanity_drafts_and_publishes_on_confirmation",
+   "status": "have"
+  },
+  {
+   "id": "DIR-017",
+   "name": "TerraLab",
+   "mode": "client",
+   "via": "agent-app",
+   "needs": [
+    "API-10",
+    "API-27",
+    "API-28",
+    "API-29",
+    "API-30",
+    "API-31",
+    "API-22",
+    "API-23"
+   ],
+   "test": "agents_task::dir_017_terralab_answers_with_location_data",
+   "status": "have"
+  },
+  {
+   "id": "DIR-018",
+   "name": "Coco by Cotera",
+   "mode": "client",
+   "via": "agent-app",
+   "needs": [
+    "API-10",
+    "API-27",
+    "API-28",
+    "API-29",
+    "API-30",
+    "API-31"
+   ],
+   "test": "agents_task::dir_018_coco_runs_tools_and_summarizes",
+   "status": "have"
+  },
+  {
+   "id": "DIR-019",
+   "name": "ThriveOnDev",
+   "mode": "client",
+   "via": "agent-app",
+   "needs": [
+    "API-10",
+    "API-27",
+    "API-28",
+    "API-29",
+    "API-30",
+    "API-31"
+   ],
+   "test": "agents::dir_019_thriveondev_reviewed_prs",
+   "status": "have"
+  },
+  {
+   "id": "DIR-020",
+   "name": "SpecStream",
+   "mode": "client",
+   "via": "agent-app",
+   "needs": [
+    "API-10",
+    "API-27",
+    "API-28",
+    "API-29",
+    "API-30",
+    "API-31"
+   ],
+   "test": "agents_task::dir_020_specstream_quotes_then_runs_once",
+   "status": "have"
+  },
+  {
+   "id": "DIR-021",
+   "name": "Sinatra",
+   "mode": "client",
+   "via": "agent-app",
+   "needs": [
+    "API-10",
+    "API-27",
+    "API-28",
+    "API-29",
+    "API-30",
+    "API-31"
+   ],
+   "test": "agents::dir_021_sinatra_drafts_prs",
+   "status": "have"
+  },
+  {
+   "id": "DIR-022",
+   "name": "Merlin",
+   "mode": "client",
+   "via": "agent-app",
+   "needs": [
+    "API-10",
+    "API-27",
+    "API-28",
+    "API-29",
+    "API-30",
+    "API-31"
+   ],
+   "test": "agents::dir_022_merlin_on_the_teams_own_computers",
+   "status": "have"
+  },
+  {
+   "id": "DIR-023",
+   "name": "Camber",
+   "mode": "client",
+   "via": "agent-app",
+   "needs": [
+    "API-10",
+    "API-27",
+    "API-28",
+    "API-29",
+    "API-30",
+    "API-31"
+   ],
+   "test": "agents_task::dir_023_camber_runs_analysis_in_approved_teams",
+   "status": "have"
+  },
+  {
+   "id": "DIR-024",
+   "name": "POD Benchmark",
+   "mode": "client",
+   "via": "agent-app",
+   "needs": [
+    "API-10",
+    "API-27",
+    "API-28",
+    "API-29",
+    "API-30",
+    "API-31",
+    "API-07"
+   ],
+   "test": "agents_task::dir_024_pod_benchmark_compares_supplier_prices",
+   "status": "have"
+  },
+  {
+   "id": "DIR-025",
+   "name": "Pixelesq",
+   "mode": "client",
+   "via": "agent-app",
+   "needs": [
+    "API-10",
+    "API-27",
+    "API-28",
+    "API-29",
+    "API-30",
+    "API-31",
+    "API-24"
+   ],
+   "test": "agents_task::dir_025_pixelesq_builds_a_preview_and_iterates",
+   "status": "have"
+  },
+  {
+   "id": "DIR-026",
+   "name": "TierZero",
+   "mode": "client",
+   "via": "agent-app",
+   "needs": [
+    "API-10",
+    "API-27",
+    "API-28",
+    "API-29",
+    "API-30",
+    "API-31"
+   ],
+   "test": "agents_task::dir_026_tierzero_debugs_by_runbook",
+   "status": "have"
+  },
+  {
+   "id": "DIR-027",
+   "name": "Reflag",
+   "mode": "client",
+   "via": "agent-app",
+   "needs": [
+    "API-10",
+    "API-27",
+    "API-28",
+    "API-29",
+    "API-30",
+    "API-31"
+   ],
+   "test": "agents_task::dir_027_reflag_creates_and_maintains_flags",
+   "status": "have"
+  },
+  {
+   "id": "DIR-028",
+   "name": "Stilla",
+   "mode": "client",
+   "via": "agent-app",
+   "needs": [
+    "API-10",
+    "API-27",
+    "API-28",
+    "API-29",
+    "API-30",
+    "API-31"
+   ],
+   "test": "agents_task::dir_028_stilla_brings_meeting_context_and_drafts_code",
+   "status": "have"
+  },
+  {
+   "id": "DIR-029",
+   "name": "Panaptico",
+   "mode": "client",
+   "via": "agent-app",
+   "needs": [
+    "API-10",
+    "API-27",
+    "API-28",
+    "API-29",
+    "API-30",
+    "API-31",
+    "API-02"
+   ],
+   "test": "agents_task::dir_029_panaptico_changes_infrastructure_and_records_it",
+   "status": "have"
+  },
+  {
+   "id": "DIR-030",
+   "name": "Tembo",
+   "mode": "client",
+   "via": "agent-app",
+   "needs": [
+    "API-10",
+    "API-27",
+    "API-28",
+    "API-29",
+    "API-30",
+    "API-31"
+   ],
+   "test": "agents::dir_030_tembo_routes_to_the_preferred_agent",
+   "status": "have"
+  },
+  {
+   "id": "DIR-031",
+   "name": "Larridin",
+   "mode": "client",
+   "via": "oauth-confidential",
+   "needs": [
+    "API-02",
+    "API-06",
+    "API-09",
+    "API-19",
+    "API-20"
+   ],
+   "test": "analytics::dir_031_larridin_productivity",
+   "status": "have"
+  },
+  {
+   "id": "DIR-032",
+   "name": "Solo",
+   "mode": "client",
+   "via": "agent-app",
+   "needs": [
+    "API-10",
+    "API-27",
+    "API-28",
+    "API-29",
+    "API-30",
+    "API-31"
+   ],
+   "test": "agents_task::dir_032_solo_answers_codebase_questions",
+   "status": "have"
+  },
+  {
+   "id": "DIR-033",
+   "name": "Warp",
+   "mode": "client",
+   "via": "agent-app",
+   "needs": [
+    "API-10",
+    "API-27",
+    "API-28",
+    "API-29",
+    "API-30",
+    "API-31"
+   ],
+   "test": "agents::dir_033_warp_agents_from_a_mention",
+   "status": "have"
+  },
+  {
+   "id": "DIR-034",
+   "name": "CellCog",
+   "mode": "client",
+   "via": "agent-app",
+   "needs": [
+    "API-10",
+    "API-27",
+    "API-28",
+    "API-29",
+    "API-30",
+    "API-31"
+   ],
+   "test": "agents_task::dir_034_cellcog_delivers_artifacts_as_links",
+   "status": "have"
+  },
+  {
+   "id": "DIR-035",
+   "name": "Superconductor",
+   "mode": "client",
+   "via": "agent-app",
+   "needs": [
+    "API-10",
+    "API-27",
+    "API-28",
+    "API-29",
+    "API-30",
+    "API-31"
+   ],
+   "test": "agents::dir_035_superconductor_preview_to_review",
+   "status": "have"
+  },
+  {
+   "id": "DIR-036",
+   "name": "Testifly",
+   "mode": "client",
+   "via": "agent-app+webhook",
+   "needs": [
+    "API-10",
+    "API-27",
+    "API-28",
+    "API-29",
+    "API-30",
+    "API-31",
+    "API-12",
+    "API-14"
+   ],
+   "test": "agents_task::dir_036_testifly_tests_issues_ready_for_review",
+   "status": "have"
+  },
+  {
+   "id": "DIR-037",
+   "name": "Dash0",
+   "mode": "client",
+   "via": "agent-app",
+   "needs": [
+    "API-10",
+    "API-27",
+    "API-28",
+    "API-29",
+    "API-30",
+    "API-31",
+    "API-09"
+   ],
+   "test": "agents_task::dir_037_dash0_answers_health_questions_read_only",
+   "status": "have"
+  },
+  {
+   "id": "DIR-038",
+   "name": "Kadmo",
+   "mode": "client",
+   "via": "agent-app",
+   "needs": [
+    "API-10",
+    "API-27",
+    "API-28",
+    "API-29",
+    "API-30",
+    "API-31"
+   ],
+   "test": "agents::dir_038_kadmo_claude_code_or_codex",
+   "status": "have"
+  },
+  {
+   "id": "DIR-039",
+   "name": "Jellyfish Agent",
+   "mode": "client",
+   "via": "agent-app+webhook",
+   "needs": [
+    "API-10",
+    "API-27",
+    "API-28",
+    "API-29",
+    "API-30",
+    "API-31",
+    "API-12",
+    "API-14"
+   ],
+   "test": "agents_task::dir_039_jellyfish_gathers_developer_experience_feedback",
+   "status": "have"
+  },
+  {
+   "id": "DIR-040",
+   "name": "Replicas",
+   "mode": "client",
+   "via": "agent-app",
+   "needs": [
+    "API-10",
+    "API-27",
+    "API-28",
+    "API-29",
+    "API-30",
+    "API-31"
+   ],
+   "test": "agents::dir_040_replicas_resolve_assigned_issues",
+   "status": "have"
+  },
+  {
+   "id": "DIR-041",
+   "name": "Blocks",
+   "mode": "client",
+   "via": "agent-app",
+   "needs": [
+    "API-10",
+    "API-27",
+    "API-28",
+    "API-29",
+    "API-30",
+    "API-31"
+   ],
+   "test": "agents::dir_041_blocks_automates_delivery",
+   "status": "have"
+  },
+  {
+   "id": "DIR-042",
+   "name": "Cursor MCP",
+   "mode": "client",
+   "via": "mcp",
+   "needs": [
+    "API-03",
+    "API-32"
+   ],
+   "test": "mcp_editors::dir_042_cursor_works_an_issue_from_the_editor",
+   "status": "have"
+  },
+  {
+   "id": "DIR-043",
+   "name": "ChatGPT",
+   "mode": "client",
+   "via": "oauth+mcp",
+   "needs": [
+    "API-32",
+    "API-33"
+   ],
+   "test": "mcp_oauth_clients::dir_043_chatgpt_deep_research",
+   "status": "have"
+  },
+  {
+   "id": "DIR-044",
+   "name": "Claude",
+   "mode": "client",
+   "via": "oauth+mcp",
+   "needs": [
+    "API-32",
+    "API-33"
+   ],
+   "test": "mcp_oauth_clients::dir_044_claude_reads_and_acts",
+   "status": "have"
+  },
+  {
+   "id": "DIR-045",
+   "name": "v0 MCP connector",
+   "mode": "client",
+   "via": "oauth+mcp",
+   "needs": [
+    "API-32",
+    "API-33",
+    "API-24"
+   ],
+   "test": "mcp_oauth_clients::dir_045_v0_pulls_issue_context",
+   "status": "have"
+  },
+  {
+   "id": "DIR-046",
+   "name": "Windsurf",
+   "mode": "client",
+   "via": "mcp",
+   "needs": [
+    "API-03",
+    "API-32"
+   ],
+   "test": "mcp_editors::dir_046_windsurf_files_into_a_project",
+   "status": "have"
+  },
+  {
+   "id": "DIR-047",
+   "name": "Replit",
+   "mode": "client",
+   "via": "oauth-pkce",
+   "needs": [
+    "API-02",
+    "API-06",
+    "API-07"
+   ],
+   "test": "mcp_oauth_clients::dir_047_replit_app_and_automation",
+   "status": "have"
+  },
+  {
+   "id": "DIR-048",
+   "name": "Dust",
+   "mode": "client",
+   "via": "api-key",
+   "needs": [
+    "API-02",
+    "API-03",
+    "API-19",
+    "API-20"
+   ],
+   "test": "mcp_oauth_clients::dir_048_dust_syncs_issue_data",
+   "status": "have"
+  },
+  {
+   "id": "DIR-049",
+   "name": "Google ADK",
+   "mode": "client",
+   "via": "mcp",
+   "needs": [
+    "API-03",
+    "API-32"
+   ],
+   "test": "mcp_agents::dir_049_google_adk_agent_over_mcp",
+   "status": "have"
+  },
+  {
+   "id": "DIR-050",
+   "name": "CleanSlate",
+   "mode": "client",
+   "via": "oauth-confidential",
+   "needs": [
+    "API-02",
+    "API-06"
+   ],
+   "test": "mcp_agents::dir_050_cleanslate_agents",
+   "status": "have"
+  },
+  {
+   "id": "DIR-051",
+   "name": "Otter.ai",
+   "mode": "client",
+   "via": "oauth+agent",
+   "needs": [
+    "API-06",
+    "API-09"
+   ],
+   "test": "meetings::dir_051_otter_notes_to_the_agent",
+   "status": "have"
+  },
+  {
+   "id": "DIR-052",
+   "name": "Lovable MCP",
+   "mode": "client",
+   "via": "oauth+mcp",
+   "needs": [
+    "API-32",
+    "API-33",
+    "API-24"
+   ],
+   "test": "mcp_oauth_clients::dir_052_lovable_mcp_session_hands_back_the_app",
+   "status": "have"
+  },
+  {
+   "id": "DIR-053",
+   "name": "Hookshot Proteges",
+   "mode": "client",
+   "via": "oauth-confidential+webhook",
+   "needs": [
+    "API-02",
+    "API-06",
+    "API-07",
+    "API-10",
+    "API-12",
+    "API-14"
+   ],
+   "test": "mcp_agents::dir_053_hookshot_proteges",
+   "status": "have"
+  },
+  {
+   "id": "DIR-054",
+   "name": "Bond",
+   "mode": "client",
+   "via": "oauth-confidential",
+   "needs": [
+    "API-02",
+    "API-06",
+    "API-19"
+   ],
+   "test": "personal::dir_054_bond_ranks_and_closes",
+   "status": "have"
+  },
+  {
+   "id": "DIR-055",
+   "name": "Tusk",
+   "mode": "client",
+   "via": "oauth-app+github-pr-link",
+   "needs": [
+    "API-02",
+    "API-06",
+    "API-24"
+   ],
+   "test": "code_review::dir_055_tusk_unit_tests_from_issue_context",
+   "status": "have"
+  },
+  {
+   "id": "DIR-056",
+   "name": "Spellar AI",
+   "mode": "client",
+   "via": "oauth",
+   "needs": [
+    "API-02",
+    "API-06",
+    "API-24"
+   ],
+   "test": "meetings::dir_056_spellar_pushes_action_items",
+   "status": "have"
+  },
+  {
+   "id": "DIR-057",
+   "name": "Agno",
+   "mode": "client",
+   "via": "api-key",
+   "needs": [
+    "API-02",
+    "API-03",
+    "API-19"
+   ],
+   "test": "mcp_agents::dir_057_agno_linear_tools",
+   "status": "have"
+  },
+  {
+   "id": "DIR-058",
+   "name": "Producta",
+   "mode": "client",
+   "via": "agent-app",
+   "needs": [
+    "API-10",
+    "API-27",
+    "API-28",
+    "API-29",
+    "API-30",
+    "API-31"
+   ],
+   "test": "agents::dir_058_producta_attempts_and_retries",
+   "status": "have"
+  },
+  {
+   "id": "DIR-059",
+   "name": "Fellow",
+   "mode": "client",
+   "via": "oauth",
+   "needs": [
+    "API-02",
+    "API-06",
+    "API-19",
+    "API-24"
+   ],
+   "test": "meetings::dir_059_fellow_agenda_and_notes",
+   "status": "have"
+  },
+  {
+   "id": "DIR-060",
+   "name": "Postman Agent Mode",
+   "mode": "client",
+   "via": "mcp",
+   "needs": [
+    "API-32"
+   ],
+   "test": "mcp_agents::dir_060_postman_agent_mode_over_oauth_mcp",
+   "status": "have"
+  },
+  {
+   "id": "DIR-061",
+   "name": "type.com",
+   "mode": "client",
+   "via": "oauth-confidential+webhook",
+   "needs": [
+    "API-02",
+    "API-06",
+    "API-12",
+    "API-14",
+    "API-24"
+   ],
+   "test": "mcp_agents::dir_061_type_automations",
+   "status": "have"
+  },
+  {
+   "id": "DIR-062",
+   "name": "Qodo",
+   "mode": "client",
+   "via": "oauth-app+github-pr-link",
+   "needs": [
+    "API-02",
+    "API-06",
+    "API-24"
+   ],
+   "test": "code_review::dir_062_qodo_reviews_against_issue_requirements",
+   "status": "have"
+  },
+  {
+   "id": "DIR-063",
+   "name": "Clark",
+   "mode": "client",
+   "via": "oauth-pkce",
+   "needs": [
+    "API-02",
+    "API-06",
+    "API-09"
+   ],
+   "test": "mcp_oauth_clients::dir_063_clark_reads_and_files",
+   "status": "have"
+  },
+  {
+   "id": "DIR-064",
+   "name": "Systemprompt.io",
+   "mode": "client",
+   "via": "oauth+mcp",
+   "needs": [
+    "API-32",
+    "API-33"
+   ],
+   "test": "mcp_oauth_clients::dir_064_systemprompt_voice_commands",
+   "status": "have"
+  },
+  {
+   "id": "DIR-065",
+   "name": "Gemini Enterprise",
+   "mode": "client",
+   "via": "oauth+mcp",
+   "needs": [
+    "API-32",
+    "API-33"
+   ],
+   "test": "mcp_oauth_clients::dir_065_gemini_enterprise",
+   "status": "have"
+  },
+  {
+   "id": "DIR-066",
+   "name": "Kraftful",
+   "mode": "client",
+   "via": "oauth",
+   "needs": [
+    "API-02",
+    "API-06",
+    "API-24"
+   ],
+   "test": "meetings::dir_066_kraftful_feedback_into_issues",
+   "status": "have"
+  },
+  {
+   "id": "DIR-067",
+   "name": "Codex MCP",
+   "mode": "client",
+   "via": "mcp",
+   "needs": [
+    "API-03",
+    "API-32"
+   ],
+   "test": "mcp_editors::dir_067_codex_closes_the_loop",
+   "status": "have"
+  },
+  {
+   "id": "DIR-068",
+   "name": "Reclaim.ai",
+   "mode": "client",
+   "via": "oauth-confidential+webhook",
+   "needs": [
+    "API-02",
+    "API-06",
+    "API-12",
+    "API-14"
+   ],
+   "test": "personal::dir_068_reclaim_schedules_issues",
+   "status": "have"
+  },
+  {
+   "id": "DIR-069",
+   "name": "Rize AI Time Tracker",
+   "mode": "client",
+   "via": "oauth-confidential",
+   "needs": [
+    "API-02",
+    "API-06",
+    "API-24",
+    "API-25"
+   ],
+   "test": "personal::dir_069_rize_attributes_sessions",
+   "status": "have"
+  },
+  {
+   "id": "DIR-070",
+   "name": "Attio Agents",
+   "mode": "client",
+   "via": "oauth+mcp",
+   "needs": [
+    "API-32",
+    "API-33",
+    "API-09"
+   ],
+   "test": "mcp_oauth_clients::dir_070_attio_agents",
+   "status": "have"
+  },
+  {
+   "id": "DIR-071",
+   "name": "Myeline",
+   "mode": "connector",
+   "via": "mcp-connector",
+   "needs": [],
+   "test": "mcp_connectors::dir_071_myeline_stages_issue_facts_and_returns_approved_sources",
+   "status": "have"
+  },
+  {
+   "id": "DIR-072",
+   "name": "Visual Studio Code MCP",
+   "mode": "client",
+   "via": "mcp",
+   "needs": [
+    "API-03",
+    "API-32"
+   ],
+   "test": "mcp_editors::dir_072_vscode_agent_mode",
+   "status": "have"
+  },
+  {
+   "id": "DIR-073",
+   "name": "APX",
+   "mode": "client",
+   "via": "mcp",
+   "needs": [
+    "API-32"
+   ],
+   "test": "alert_clients::dir_073_apx_agents",
+   "status": "have"
+  },
+  {
+   "id": "DIR-074",
+   "name": "Alkemi",
+   "mode": "client",
+   "via": "oauth-confidential",
+   "needs": [
+    "API-02",
+    "API-06",
+    "API-09",
+    "API-19",
+    "API-20"
+   ],
+   "test": "analytics::dir_074_alkemi_progress_insights",
+   "status": "have"
+  },
+  {
+   "id": "DIR-075",
+   "name": "Notion Custom Agents",
+   "mode": "client",
+   "via": "oauth+mcp",
+   "needs": [
+    "API-32",
+    "API-33"
+   ],
+   "test": "mcp_oauth_clients::dir_075_notion_custom_agents",
+   "status": "have"
+  },
+  {
+   "id": "DIR-076",
+   "name": "Super",
+   "mode": "client",
+   "via": "oauth+webhook",
+   "needs": [
+    "API-02",
+    "API-06",
+    "API-12",
+    "API-14",
+    "API-20"
+   ],
+   "test": "mcp_oauth_clients::dir_076_super_indexes_with_permissions",
+   "status": "have"
+  },
+  {
+   "id": "DIR-077",
+   "name": "Figma Make",
+   "mode": "client",
+   "via": "oauth+mcp",
+   "needs": [
+    "API-32",
+    "API-33",
+    "API-24"
+   ],
+   "test": "mcp_oauth_clients::dir_077_figma_make",
+   "status": "have"
+  },
+  {
+   "id": "DIR-078",
+   "name": "CubeLV",
+   "mode": "client",
+   "via": "mcp",
+   "needs": [
+    "API-06",
+    "API-32"
+   ],
+   "test": "automation::dir_078_cubelv_agents_over_mcp",
+   "status": "have"
+  },
+  {
+   "id": "DIR-079",
+   "name": "Lovable",
+   "mode": "client",
+   "via": "oauth+mcp",
+   "needs": [
+    "API-32",
+    "API-33"
+   ],
+   "test": "mcp_oauth_clients::dir_079_lovable_builds_from_issues",
+   "status": "have"
+  },
+  {
+   "id": "DIR-080",
+   "name": "Graph",
+   "mode": "client",
+   "via": "oauth-pkce",
+   "needs": [
+    "API-02",
+    "API-06",
+    "API-19"
+   ],
+   "test": "mcp_oauth_clients::dir_080_graph_engineering_insights",
+   "status": "have"
+  },
+  {
+   "id": "DIR-081",
+   "name": "Segwise",
+   "mode": "connector",
+   "via": "mcp-connector",
+   "needs": [],
+   "test": "mcp_connectors::dir_081_segwise_analyses_creatives_and_generates_ads_through_the_agent",
+   "status": "have"
+  },
+  {
+   "id": "DIR-082",
+   "name": "Builder.io MCP Server",
+   "mode": "client",
+   "via": "oauth+mcp",
+   "needs": [
+    "API-32",
+    "API-33"
+   ],
+   "test": "mcp_oauth_clients::dir_082_builder_io",
+   "status": "have"
+  },
+  {
+   "id": "DIR-083",
+   "name": "Zed",
+   "mode": "client",
+   "via": "mcp",
+   "needs": [
+    "API-03",
+    "API-32"
+   ],
+   "test": "mcp_editors::dir_083_zed_reads_and_replies",
+   "status": "have"
+  },
+  {
+   "id": "DIR-084",
+   "name": "CodeRabbit",
+   "mode": "client",
+   "via": "oauth-app+github-pr-link",
+   "needs": [
+    "API-02",
+    "API-06",
+    "API-09",
+    "API-20",
+    "API-24"
+   ],
+   "test": "code_review::dir_084_coderabbit_checks_prs_against_linked_issues",
+   "status": "have"
+  },
+  {
+   "id": "DIR-085",
+   "name": "11.ai",
+   "mode": "client",
+   "via": "oauth+mcp",
+   "needs": [
+    "API-32",
+    "API-33"
+   ],
+   "test": "mcp_oauth_clients::dir_085_eleven_ai_voice",
+   "status": "have"
+  },
+  {
+   "id": "DIR-086",
+   "name": "ContextStream",
+   "mode": "client",
+   "via": "oauth-confidential",
+   "needs": [
+    "API-02",
+    "API-06",
+    "API-09",
+    "API-19",
+    "API-20"
+   ],
+   "test": "mcp_agents::dir_086_contextstream_reads_context",
+   "status": "have"
+  },
+  {
+   "id": "DIR-087",
+   "name": "Reforge Insights",
+   "mode": "client",
+   "via": "oauth",
+   "needs": [
+    "API-02",
+    "API-06",
+    "API-24"
+   ],
+   "test": "meetings::dir_087_reforge_insights_themes",
+   "status": "have"
+  },
+  {
+   "id": "DIR-088",
+   "name": "Fivetran",
+   "mode": "client",
+   "via": "oauth",
+   "needs": [
+    "API-02",
+    "API-06",
+    "API-09",
+    "API-19",
+    "API-20"
+   ],
+   "test": "data_export::dir_088_fivetran_replicates_into_a_warehouse",
+   "status": "have"
+  },
+  {
+   "id": "DIR-089",
+   "name": "Retool",
+   "mode": "client",
+   "via": "api-key",
+   "needs": [
+    "API-02",
+    "API-03",
+    "API-06",
+    "API-19",
+    "API-20"
+   ],
+   "test": "automation::dir_089_retool_graphql_resource",
+   "status": "have"
+  },
+  {
+   "id": "DIR-090",
+   "name": "Span",
+   "mode": "client",
+   "via": "oauth-confidential",
+   "needs": [
+    "API-02",
+    "API-06",
+    "API-09",
+    "API-19",
+    "API-20"
+   ],
+   "test": "analytics::dir_090_span_engineering_impact",
+   "status": "have"
+  },
+  {
+   "id": "DIR-091",
+   "name": "Jellyfish",
+   "mode": "client",
+   "via": "oauth-confidential",
+   "needs": [
+    "API-02",
+    "API-06",
+    "API-09",
+    "API-19",
+    "API-20"
+   ],
+   "test": "analytics::dir_091_jellyfish_productivity_and_ai",
+   "status": "have"
+  },
+  {
+   "id": "DIR-092",
+   "name": "minware",
+   "mode": "client",
+   "via": "oauth-confidential",
+   "needs": [
+    "API-02",
+    "API-06",
+    "API-09",
+    "API-19",
+    "API-20"
+   ],
+   "test": "analytics::dir_092_minware_ai_efficiency",
+   "status": "have"
+  },
+  {
+   "id": "DIR-093",
+   "name": "Linage",
+   "mode": "client",
+   "via": "oauth-pkce",
+   "needs": [
+    "API-02",
+    "API-06",
+    "API-09",
+    "API-19",
+    "API-20"
+   ],
+   "test": "analytics::dir_093_linage_cycle_narrative",
+   "status": "have"
+  },
+  {
+   "id": "DIR-094",
+   "name": "Basedash",
+   "mode": "client",
+   "via": "oauth-confidential",
+   "needs": [
+    "API-02",
+    "API-06",
+    "API-09",
+    "API-19",
+    "API-20"
+   ],
+   "test": "analytics::dir_094_basedash_questions_and_charts",
+   "status": "have"
+  },
+  {
+   "id": "DIR-095",
+   "name": "TrackingTime",
+   "mode": "client",
+   "via": "oauth-confidential",
+   "needs": [
+    "API-02",
+    "API-06"
+   ],
+   "test": "personal::dir_095_trackingtime_logs_comment",
+   "status": "have"
+  },
+  {
+   "id": "DIR-096",
+   "name": "NEXT",
+   "mode": "client",
+   "via": "oauth",
+   "needs": [
+    "API-02",
+    "API-06",
+    "API-24",
+    "API-25"
+   ],
+   "test": "meetings::dir_096_next_interview_highlights",
+   "status": "have"
+  },
+  {
+   "id": "DIR-097",
+   "name": "Teamplify",
+   "mode": "client",
+   "via": "oauth-pkce",
+   "needs": [
+    "API-02",
+    "API-06",
+    "API-09",
+    "API-19",
+    "API-20"
+   ],
+   "test": "analytics::dir_097_teamplify_collaboration",
+   "status": "have"
+  },
+  {
+   "id": "DIR-098",
+   "name": "Cycle Report",
+   "mode": "client",
+   "via": "oauth-confidential+webhook",
+   "needs": [
+    "API-02",
+    "API-06",
+    "API-09",
+    "API-19",
+    "API-20",
+    "API-12",
+    "API-14"
+   ],
+   "test": "analytics::dir_098_cycle_report_client_sign_off",
+   "status": "have"
+  },
+  {
+   "id": "DIR-099",
+   "name": "Everhour",
+   "mode": "client",
+   "via": "oauth-confidential+webhook",
+   "needs": [
+    "API-02",
+    "API-06",
+    "API-12",
+    "API-24",
+    "API-25"
+   ],
+   "test": "personal::dir_099_everhour_time_and_budget",
+   "status": "have"
+  },
+  {
+   "id": "DIR-100",
+   "name": "Mixpanel MCP",
+   "mode": "connector",
+   "via": "mcp-connector",
+   "needs": [],
+   "test": "mcp_connectors::dir_100_mixpanel_answers_product_analytics_questions_in_the_agent",
+   "status": "have"
+  },
+  {
+   "id": "DIR-101",
+   "name": "Weave",
+   "mode": "client",
+   "via": "oauth-confidential",
+   "needs": [
+    "API-02",
+    "API-06",
+    "API-09",
+    "API-19",
+    "API-20"
+   ],
+   "test": "analytics::dir_101_weave_issues_to_code",
+   "status": "have"
+  },
+  {
+   "id": "DIR-102",
+   "name": "Screenful",
+   "mode": "client",
+   "via": "oauth-confidential",
+   "needs": [
+    "API-02",
+    "API-06",
+    "API-09",
+    "API-19",
+    "API-20"
+   ],
+   "test": "analytics::dir_102_screenful_charts_and_scheduled_reports",
+   "status": "have"
+  },
+  {
+   "id": "DIR-103",
+   "name": "Secoda",
+   "mode": "client",
+   "via": "oauth-app-install+webhook",
+   "needs": [
+    "API-02",
+    "API-06",
+    "API-10",
+    "API-12",
+    "API-24"
+   ],
+   "test": "sync_apps::dir_103_secoda_data_requests",
+   "status": "have"
+  },
+  {
+   "id": "DIR-104",
+   "name": "Multitudes",
+   "mode": "client",
+   "via": "oauth-pkce",
+   "needs": [
+    "API-02",
+    "API-06",
+    "API-09",
+    "API-19",
+    "API-20"
+   ],
+   "test": "analytics::dir_104_multitudes_work_types",
+   "status": "have"
+  },
+  {
+   "id": "DIR-105",
+   "name": "TMetric",
+   "mode": "client",
+   "via": "oauth-pkce",
+   "needs": [
+    "API-02",
+    "API-06",
+    "API-24"
+   ],
+   "test": "personal::dir_105_tmetric_one_click_timer",
+   "status": "have"
+  },
+  {
+   "id": "DIR-106",
+   "name": "DoubleLoop",
+   "mode": "client",
+   "via": "oauth-confidential+webhook",
+   "needs": [
+    "API-02",
+    "API-06",
+    "API-09",
+    "API-19",
+    "API-20",
+    "API-12",
+    "API-14"
+   ],
+   "test": "analytics::dir_106_doubleloop_strategy_map",
+   "status": "have"
+  },
+  {
+   "id": "DIR-107",
+   "name": "One Horizon",
+   "mode": "client",
+   "via": "oauth-confidential",
+   "needs": [
+    "API-02",
+    "API-06",
+    "API-09",
+    "API-19",
+    "API-20"
+   ],
+   "test": "analytics::dir_107_one_horizon_daily_recap",
+   "status": "have"
+  },
+  {
+   "id": "DIR-108",
+   "name": "DoneThat",
+   "mode": "client",
+   "via": "oauth-pkce",
+   "needs": [
+    "API-02",
+    "API-06",
+    "API-24"
+   ],
+   "test": "personal::dir_108_donethat_running_totals",
+   "status": "have"
+  },
+  {
+   "id": "DIR-109",
+   "name": "Time Sync for Clockify",
+   "mode": "connector",
+   "via": "clockify-api",
+   "needs": [
+    "API-24",
+    "API-25"
+   ],
+   "test": "personal::dir_109_clockify_hours_on_issues",
+   "status": "have"
+  },
+  {
+   "id": "DIR-110",
+   "name": "Hill Charts by Curious Lab",
+   "mode": "client",
+   "via": "oauth-confidential",
+   "needs": [
+    "API-02",
+    "API-06",
+    "API-09",
+    "API-19",
+    "API-20"
+   ],
+   "test": "analytics::dir_110_curious_lab_hill_charts",
+   "status": "have"
+  },
+  {
+   "id": "DIR-111",
+   "name": "Stepflo",
+   "mode": "client",
+   "via": "oauth-pkce",
+   "needs": [
+    "API-02",
+    "API-06",
+    "API-09"
+   ],
+   "test": "alert_clients::dir_111_stepflo_flow_fixes",
+   "status": "have"
+  },
+  {
+   "id": "DIR-112",
+   "name": "Timely",
+   "mode": "client",
+   "via": "oauth-confidential",
+   "needs": [
+    "API-02",
+    "API-06",
+    "API-24"
+   ],
+   "test": "personal::dir_112_timely_logs_hours",
+   "status": "have"
+  },
+  {
+   "id": "DIR-113",
+   "name": "Swarmia",
+   "mode": "client",
+   "via": "oauth-confidential+webhook",
+   "needs": [
+    "API-02",
+    "API-06",
+    "API-09",
+    "API-19",
+    "API-20",
+    "API-12",
+    "API-14"
+   ],
+   "test": "analytics::dir_113_swarmia_tracker_and_github",
+   "status": "have"
+  },
+  {
+   "id": "DIR-114",
+   "name": "Hill Charts by Routific",
+   "mode": "client",
+   "via": "oauth-pkce",
+   "needs": [
+    "API-02",
+    "API-06",
+    "API-09",
+    "API-19",
+    "API-20"
+   ],
+   "test": "analytics::dir_114_routific_shape_up_hill_chart",
+   "status": "have"
+  },
+  {
+   "id": "DIR-115",
+   "name": "Tiiiime",
+   "mode": "client",
+   "via": "api-key",
+   "needs": [
+    "API-02",
+    "API-03"
+   ],
+   "test": "personal::dir_115_tiiiime_menu_bar_timer",
+   "status": "have"
+  },
+  {
+   "id": "DIR-116",
+   "name": "Polymer",
+   "mode": "client",
+   "via": "oauth-pkce",
+   "needs": [
+    "API-02",
+    "API-06",
+    "API-09",
+    "API-19",
+    "API-20"
+   ],
+   "test": "analytics::dir_116_polymer_dashboards",
+   "status": "have"
+  },
+  {
+   "id": "DIR-117",
+   "name": "Survicate",
+   "mode": "connector",
+   "via": "inbound",
+   "needs": [],
+   "test": "intake::dir_117_survicate",
+   "status": "have"
+  },
+  {
+   "id": "DIR-118",
+   "name": "Beamtrace",
+   "mode": "client",
+   "via": "api-key+webhook",
+   "needs": [
+    "API-02",
+    "API-03",
+    "API-12",
+    "API-14"
+   ],
+   "test": "alert_clients::dir_118_beamtrace_synced_fixes",
+   "status": "have"
+  },
+  {
+   "id": "DIR-119",
+   "name": "Phase",
+   "mode": "client",
+   "via": "oauth-pkce",
+   "needs": [
+    "API-02",
+    "API-06",
+    "API-19"
+   ],
+   "test": "personal::dir_119_phase_energy_schedule",
+   "status": "have"
+  },
+  {
+   "id": "DIR-120",
+   "name": "Create issues via email",
+   "mode": "connector",
+   "via": "email",
+   "needs": [],
+   "test": "intake::dir_120_email_addresses",
+   "status": "have"
+  },
+  {
+   "id": "DIR-121",
+   "name": "Raycast",
+   "mode": "client",
+   "via": "oauth-pkce",
+   "needs": [
+    "API-02",
+    "API-06",
+    "API-07",
+    "API-09",
+    "API-19"
+   ],
+   "test": "personal::dir_121_raycast_launcher",
+   "status": "have"
+  },
+  {
+   "id": "DIR-122",
+   "name": "IFTTT",
+   "mode": "client",
+   "via": "oauth-confidential",
+   "needs": [
+    "API-02",
+    "API-06",
+    "API-19"
+   ],
+   "test": "automation::dir_122_ifttt_polling_applets",
+   "status": "have"
+  },
+  {
+   "id": "DIR-123",
+   "name": "NEXUPIRA",
+   "mode": "client",
+   "via": "oauth-confidential",
+   "needs": [
+    "API-02",
+    "API-06",
+    "API-07"
+   ],
+   "test": "mcp_agents::dir_123_nexupira_per_user_oauth",
+   "status": "have"
+  },
+  {
+   "id": "DIR-124",
+   "name": "Vindaris",
+   "mode": "client",
+   "via": "oauth+rest-hook",
+   "needs": [
+    "API-02",
+    "API-06",
+    "API-12",
+    "API-24"
+   ],
+   "test": "sync_apps::dir_124_vindaris_goals_and_issues",
+   "status": "have"
+  },
+  {
+   "id": "DIR-125",
+   "name": "LineGuard",
+   "mode": "client",
+   "via": "oauth-app-install+webhook",
+   "needs": [
+    "API-02",
+    "API-06",
+    "API-10",
+    "API-12",
+    "API-14"
+   ],
+   "test": "bots::dir_125_lineguard_reverts_and_explains",
+   "status": "have"
+  },
+  {
+   "id": "DIR-126",
+   "name": "AdaptlyPost",
+   "mode": "client",
+   "via": "webhook",
+   "needs": [
+    "API-12",
+    "API-14",
+    "API-03"
+   ],
+   "test": "announce::dir_126_social_post_drafts",
+   "status": "have"
+  },
+  {
+   "id": "DIR-127",
+   "name": "AgentTeams",
+   "mode": "client",
+   "via": "oauth-pkce+rest-hook",
+   "needs": [
+    "API-02",
+    "API-06",
+    "API-12",
+    "API-14",
+    "API-24"
+   ],
+   "test": "automation::dir_127_agentteams_ai_employee",
+   "status": "have"
+  },
+  {
+   "id": "DIR-128",
+   "name": "Unito",
+   "mode": "client",
+   "via": "oauth-app-install+webhook",
+   "needs": [
+    "API-02",
+    "API-06",
+    "API-10",
+    "API-12",
+    "API-14",
+    "API-24"
+   ],
+   "test": "sync_apps::dir_128_unito_two_way_sync",
+   "status": "have"
+  },
+  {
+   "id": "DIR-129",
+   "name": "Shipam",
+   "mode": "client",
+   "via": "webhook+mcp",
+   "needs": [
+    "API-12",
+    "API-14",
+    "API-32"
+   ],
+   "test": "announce::dir_129_launch_pages",
+   "status": "have"
+  },
+  {
+   "id": "DIR-130",
+   "name": "Supernormal",
+   "mode": "client",
+   "via": "oauth",
+   "needs": [
+    "API-02",
+    "API-06",
+    "API-24"
+   ],
+   "test": "meetings::dir_130_supernormal_meeting_to_issues",
+   "status": "have"
+  },
+  {
+   "id": "DIR-131",
+   "name": "Fillout",
+   "mode": "connector",
+   "via": "inbound",
+   "needs": [],
+   "test": "intake::dir_131_fillout",
+   "status": "have"
+  },
+  {
+   "id": "DIR-132",
+   "name": "Argorant",
+   "mode": "client",
+   "via": "oauth-pkce",
+   "needs": [
+    "API-02",
+    "API-06",
+    "API-09"
+   ],
+   "test": "clients::dir_132_outreach_replies",
+   "status": "have"
+  },
+  {
+   "id": "DIR-133",
+   "name": "Tactiq",
+   "mode": "client",
+   "via": "api-key",
+   "needs": [
+    "API-02",
+    "API-03",
+    "API-24"
+   ],
+   "test": "meetings::dir_133_tactiq_detailed_issue_from_transcript",
+   "status": "have"
+  },
+  {
+   "id": "DIR-134",
+   "name": "viaSocket",
+   "mode": "client",
+   "via": "oauth-confidential+rest-hook",
+   "needs": [
+    "API-02",
+    "API-06",
+    "API-12",
+    "API-14"
+   ],
+   "test": "automation::dir_134_viasocket_projects_and_issues",
+   "status": "have"
+  },
+  {
+   "id": "DIR-135",
+   "name": "Training Enquiry Intake",
+   "mode": "connector",
+   "via": "inbound",
+   "needs": [],
+   "test": "intake::dir_135_course_enquiry",
+   "status": "have"
+  },
+  {
+   "id": "DIR-136",
+   "name": "Trigger.dev",
+   "mode": "client",
+   "via": "api-key+webhook",
+   "needs": [
+    "API-02",
+    "API-03",
+    "API-12",
+    "API-14",
+    "API-16"
+   ],
+   "test": "automation::dir_136_trigger_dev_background_jobs",
+   "status": "have"
+  },
+  {
+   "id": "DIR-137",
+   "name": "Jotform",
+   "mode": "connector",
+   "via": "inbound",
+   "needs": [],
+   "test": "intake::dir_137_jotform",
+   "status": "have"
+  },
+  {
+   "id": "DIR-138",
+   "name": "Pendium",
+   "mode": "client",
+   "via": "api-key",
+   "needs": [
+    "API-02",
+    "API-03"
+   ],
+   "test": "alert_clients::dir_138_pendium_visibility_gaps",
+   "status": "have"
+  },
+  {
+   "id": "DIR-139",
+   "name": "Harvest",
+   "mode": "client",
+   "via": "oauth-confidential",
+   "needs": [
+    "API-02",
+    "API-06",
+    "API-24",
+    "API-25"
+   ],
+   "test": "personal::dir_139_harvest_time_entries",
+   "status": "have"
+  },
+  {
+   "id": "DIR-140",
+   "name": "Align",
+   "mode": "client",
+   "via": "oauth",
+   "needs": [
+    "API-02",
+    "API-06",
+    "API-24"
+   ],
+   "test": "meetings::dir_140_align_standups_and_planning",
+   "status": "have"
+  },
+  {
+   "id": "DIR-141",
+   "name": "Integrately",
+   "mode": "client",
+   "via": "oauth-confidential+rest-hook",
+   "needs": [
+    "API-02",
+    "API-06",
+    "API-12",
+    "API-14"
+   ],
+   "test": "automation::dir_141_integrately_create_search_update",
+   "status": "have"
+  },
+  {
+   "id": "DIR-142",
+   "name": "Capybara",
+   "mode": "client",
+   "via": "oauth+rest-hook",
+   "needs": [
+    "API-02",
+    "API-06",
+    "API-12",
+    "API-24"
+   ],
+   "test": "sync_apps::dir_142_capybara_mirrors_jira_tasks",
+   "status": "have"
+  },
+  {
+   "id": "DIR-143",
+   "name": "Monkedo",
+   "mode": "client",
+   "via": "api-key+rest-hook",
+   "needs": [
+    "API-02",
+    "API-03",
+    "API-12",
+    "API-14"
+   ],
+   "test": "automation::dir_143_monkedo_routes_apps_into_the_tracker",
+   "status": "have"
+  },
+  {
+   "id": "DIR-144",
+   "name": "Tally",
+   "mode": "connector",
+   "via": "inbound",
+   "needs": [],
+   "test": "intake::dir_144_tally",
+   "status": "have"
+  },
+  {
+   "id": "DIR-145",
+   "name": "Required",
+   "mode": "client",
+   "via": "oauth-app-install+webhook",
+   "needs": [
+    "API-02",
+    "API-06",
+    "API-10",
+    "API-12",
+    "API-14"
+   ],
+   "test": "bots::dir_145_required_blocks_state_changes",
+   "status": "have"
+  },
+  {
+   "id": "DIR-146",
+   "name": "Latenode",
+   "mode": "client",
+   "via": "oauth-pkce+rest-hook",
+   "needs": [
+    "API-02",
+    "API-06",
+    "API-12",
+    "API-14"
+   ],
+   "test": "automation::dir_146_latenode_low_code_workflow",
+   "status": "have"
+  },
+  {
+   "id": "DIR-147",
+   "name": "Pipedream",
+   "mode": "client",
+   "via": "oauth-confidential+webhook",
+   "needs": [
+    "API-02",
+    "API-06",
+    "API-12",
+    "API-14",
+    "API-16"
+   ],
+   "test": "automation::dir_147_pipedream_instant_sources_and_actions",
+   "status": "have"
+  },
+  {
+   "id": "DIR-148",
+   "name": "Joyn",
+   "mode": "client",
+   "via": "oauth-pkce+webhook",
+   "needs": [
+    "API-02",
+    "API-06",
+    "API-09",
+    "API-19",
+    "API-20",
+    "API-12",
+    "API-14"
+   ],
+   "test": "analytics::dir_148_joyn_customer_facing_progress",
+   "status": "have"
+  },
+  {
+   "id": "DIR-149",
+   "name": "SureTriggers",
+   "mode": "client",
+   "via": "oauth-confidential+rest-hook",
+   "needs": [
+    "API-02",
+    "API-06",
+    "API-12",
+    "API-14",
+    "API-24"
+   ],
+   "test": "automation::dir_149_suretriggers_new_issue_to_apps",
+   "status": "have"
+  },
+  {
+   "id": "DIR-150",
+   "name": "Testomat",
+   "mode": "client",
+   "via": "api-key",
+   "needs": [
+    "API-02",
+    "API-03",
+    "API-19",
+    "API-24"
+   ],
+   "test": "testing::dir_150_testomat_links_tests_and_keeps_issues_current",
+   "status": "have"
+  },
+  {
+   "id": "DIR-151",
+   "name": "Steady",
+   "mode": "client",
+   "via": "webhook",
+   "needs": [
+    "API-02",
+    "API-19",
+    "API-20",
+    "API-12",
+    "API-14"
+   ],
+   "test": "analytics::dir_151_steady_checkin_activity",
+   "status": "have"
+  },
+  {
+   "id": "DIR-152",
+   "name": "LangSmith Agent Builder",
+   "mode": "client",
+   "via": "oauth-confidential",
+   "needs": [
+    "API-02",
+    "API-06"
+   ],
+   "test": "mcp_agents::dir_152_langsmith_agent_builder",
+   "status": "have"
+  },
+  {
+   "id": "DIR-153",
+   "name": "AppReviewBot",
+   "mode": "client",
+   "via": "api-key",
+   "needs": [
+    "API-02",
+    "API-03"
+   ],
+   "test": "clients::dir_153_app_reviews",
+   "status": "have"
+  },
+  {
+   "id": "DIR-154",
+   "name": "RanklyBee",
+   "mode": "client",
+   "via": "oauth-confidential",
+   "needs": [
+    "API-02",
+    "API-06",
+    "API-09"
+   ],
+   "test": "clients::dir_154_sales_leads",
+   "status": "have"
+  },
+  {
+   "id": "DIR-155",
+   "name": "API Indonesia",
+   "mode": "client",
+   "via": "api-key",
+   "needs": [
+    "API-02",
+    "API-03"
+   ],
+   "test": "clients::dir_155_holiday_issues",
+   "status": "have"
+  },
+  {
+   "id": "DIR-156",
+   "name": "Fuxux",
+   "mode": "client",
+   "via": "webhook",
+   "needs": [
+    "API-12",
+    "API-14",
+    "API-02"
+   ],
+   "test": "announce::dir_156_completed_to_social",
+   "status": "have"
+  },
+  {
+   "id": "DIR-157",
+   "name": "Quicktion",
+   "mode": "connector",
+   "via": "email",
+   "needs": [],
+   "test": "intake::dir_157_forwarded_email",
+   "status": "have"
+  },
+  {
+   "id": "DIR-158",
+   "name": "n8n",
+   "mode": "client",
+   "via": "oauth-confidential+webhook",
+   "needs": [
+    "API-02",
+    "API-06",
+    "API-12",
+    "API-14",
+    "API-16",
+    "API-20"
+   ],
+   "test": "automation::dir_158_n8n_trigger_and_issue_node",
+   "status": "have"
+  },
+  {
+   "id": "DIR-159",
+   "name": "Jet Admin",
+   "mode": "client",
+   "via": "api-key",
+   "needs": [
+    "API-02",
+    "API-03",
+    "API-19",
+    "API-20"
+   ],
+   "test": "automation::dir_159_jet_admin_internal_app",
+   "status": "have"
+  },
+  {
+   "id": "DIR-160",
+   "name": "Circleback",
+   "mode": "client",
+   "via": "oauth+inbound",
+   "needs": [
+    "API-02",
+    "API-06",
+    "API-24"
+   ],
+   "test": "meetings::dir_160_circleback_action_items",
+   "status": "have"
+  },
+  {
+   "id": "DIR-161",
+   "name": "Traqq",
+   "mode": "client",
+   "via": "oauth-pkce",
+   "needs": [
+    "API-02",
+    "API-06"
+   ],
+   "test": "personal::dir_161_traqq_time_comment",
+   "status": "have"
+  },
+  {
+   "id": "DIR-162",
+   "name": "SaaSCity",
+   "mode": "client",
+   "via": "oauth-app-install+webhook",
+   "needs": [
+    "API-02",
+    "API-06",
+    "API-10",
+    "API-12",
+    "API-14"
+   ],
+   "test": "bots::dir_162_saascity_launch_checklist",
+   "status": "have"
+  },
+  {
+   "id": "DIR-163",
+   "name": "Axolo",
+   "mode": "client",
+   "via": "oauth+rest-hook",
+   "needs": [
+    "API-02",
+    "API-06",
+    "API-12"
+   ],
+   "test": "code_bots::dir_163_axolo_pr_channels",
+   "status": "have"
+  },
+  {
+   "id": "DIR-164",
+   "name": "SnoozeThis",
+   "mode": "client",
+   "via": "oauth-app-install+webhook",
+   "needs": [
+    "API-02",
+    "API-06",
+    "API-10",
+    "API-12",
+    "API-14"
+   ],
+   "test": "bots::dir_164_snoozethis_parks_and_resurfaces",
+   "status": "have"
+  },
+  {
+   "id": "DIR-165",
+   "name": "Testiny",
+   "mode": "client",
+   "via": "oauth-app",
+   "needs": [
+    "API-02",
+    "API-06",
+    "API-19",
+    "API-22",
+    "API-24"
+   ],
+   "test": "testing::dir_165_testiny_requirements_and_defects",
+   "status": "have"
+  },
+  {
+   "id": "DIR-166",
+   "name": "Make",
+   "mode": "client",
+   "via": "oauth-confidential+webhook",
+   "needs": [
+    "API-02",
+    "API-06",
+    "API-12",
+    "API-14",
+    "API-16",
+    "API-19"
+   ],
+   "test": "automation::dir_166_make_watch_issues_scenario",
+   "status": "have"
+  },
+  {
+   "id": "DIR-167",
+   "name": "Lindy",
+   "mode": "client",
+   "via": "oauth-pkce",
+   "needs": [
+    "API-02",
+    "API-06",
+    "API-19"
+   ],
+   "test": "automation::dir_167_lindy_assistant_actions",
+   "status": "have"
+  },
+  {
+   "id": "DIR-168",
+   "name": "Granola",
+   "mode": "client",
+   "via": "oauth",
+   "needs": [
+    "API-02",
+    "API-06",
+    "API-24"
+   ],
+   "test": "meetings::dir_168_granola_action_items",
+   "status": "have"
+  },
+  {
+   "id": "DIR-169",
+   "name": "TestLodge",
+   "mode": "client",
+   "via": "api-key+webhook",
+   "needs": [
+    "API-02",
+    "API-03",
+    "API-12",
+    "API-14",
+    "API-16"
+   ],
+   "test": "testing::dir_169_testlodge_failed_runs_create_issues",
+   "status": "have"
+  },
+  {
+   "id": "DIR-170",
+   "name": "Formcrafts",
+   "mode": "connector",
+   "via": "inbound",
+   "needs": [],
+   "test": "intake::dir_170_formcrafts",
+   "status": "have"
+  },
+  {
+   "id": "DIR-171",
+   "name": "Linear Asks for Slack",
+   "mode": "connector",
+   "via": "slack",
+   "needs": [],
+   "test": "asks::dir_171_asks_for_slack",
+   "status": "have"
+  },
+  {
+   "id": "DIR-172",
+   "name": "incident.io",
+   "mode": "connector",
+   "via": "inbound",
+   "needs": [],
+   "test": "alerts::dir_172_incidentio_follow_ups",
+   "status": "have"
+  },
+  {
+   "id": "DIR-173",
+   "name": "Bird Eats Bug",
+   "mode": "client",
+   "via": "oauth",
+   "needs": [
+    "API-22",
+    "API-24"
+   ],
+   "test": "bug_capture::dir_173_bird_eats_bug_recording",
+   "status": "have"
+  },
+  {
+   "id": "DIR-174",
+   "name": "Honeybadger",
+   "mode": "connector",
+   "via": "inbound + honeybadger-api",
+   "needs": [],
+   "test": "monitoring::dir_174_honeybadger_files_faults_and_syncs_status_and_comments",
+   "status": "have"
+  },
+  {
+   "id": "DIR-175",
+   "name": "Jam",
+   "mode": "client",
+   "via": "oauth",
+   "needs": [
+    "API-22",
+    "API-24"
+   ],
+   "test": "bug_capture::dir_175_jam_capture",
+   "status": "have"
+  },
+  {
+   "id": "DIR-176",
+   "name": "Vercel",
+   "mode": "connector",
+   "via": "preview-comment-webhook + oauth",
+   "needs": [
+    "API-22",
+    "API-24"
+   ],
+   "test": "preview::dir_176_vercel_preview_comments",
+   "status": "have"
+  },
+  {
+   "id": "DIR-177",
+   "name": "Arc",
+   "mode": "client",
+   "via": "oauth-pkce",
+   "needs": [
+    "API-02",
+    "API-06",
+    "API-09"
+   ],
+   "test": "personal::dir_177_arc_command_bar",
+   "status": "have"
+  },
+  {
+   "id": "DIR-178",
+   "name": "QA Sphere",
+   "mode": "client",
+   "via": "oauth-app",
+   "needs": [
+    "API-02",
+    "API-06"
+   ],
+   "test": "testing::dir_178_qa_sphere_files_and_links_from_results",
+   "status": "have"
+  },
+  {
+   "id": "DIR-179",
+   "name": "Currents",
+   "mode": "client",
+   "via": "oauth-app-actor",
+   "needs": [
+    "API-02",
+    "API-06",
+    "API-07",
+    "API-10",
+    "API-24"
+   ],
+   "test": "testing::dir_179_currents_failed_ci_tests_become_issues",
+   "status": "have"
+  },
+  {
+   "id": "DIR-180",
+   "name": "Huddlekit",
+   "mode": "client",
+   "via": "oauth",
+   "needs": [
+    "API-22",
+    "API-24",
+    "API-12",
+    "API-14"
+   ],
+   "test": "bug_capture::dir_180_huddlekit_two_way",
+   "status": "have"
+  },
+  {
+   "id": "DIR-181",
+   "name": "OverlayQA",
+   "mode": "client",
+   "via": "oauth",
+   "needs": [
+    "API-22",
+    "API-24"
+   ],
+   "test": "bug_capture::dir_181_overlayqa_technical_details",
+   "status": "have"
+  },
+  {
+   "id": "DIR-182",
+   "name": "Subtext",
+   "mode": "client",
+   "via": "oauth-pkce",
+   "needs": [
+    "API-02",
+    "API-06",
+    "API-09"
+   ],
+   "test": "alert_clients::dir_182_subtext_triage_evidence",
+   "status": "have"
+  },
+  {
+   "id": "DIR-183",
+   "name": "Flowsery",
+   "mode": "client",
+   "via": "oauth",
+   "needs": [
+    "API-22",
+    "API-24"
+   ],
+   "test": "bug_capture::dir_183_flowsery_session_replay",
+   "status": "have"
+  },
+  {
+   "id": "DIR-184",
+   "name": "Sleekplan",
+   "mode": "client",
+   "via": "oauth-app+webhook",
+   "needs": [
+    "API-02",
+    "API-06",
+    "API-10",
+    "API-12",
+    "API-14",
+    "API-24"
+   ],
+   "test": "feedback::dir_184_sleekplan_posts_and_status_back",
+   "status": "have"
+  },
+  {
+   "id": "DIR-185",
+   "name": "All Quiet",
+   "mode": "connector",
+   "via": "inbound",
+   "needs": [],
+   "test": "alerts::dir_185_allquiet_incidents",
+   "status": "have"
+  },
+  {
+   "id": "DIR-186",
+   "name": "Ybug",
+   "mode": "client",
+   "via": "oauth",
+   "needs": [
+    "API-22",
+    "API-24"
+   ],
+   "test": "bug_capture::dir_186_ybug_ready_for_triage",
+   "status": "have"
+  },
+  {
+   "id": "DIR-187",
+   "name": "BetterBugs",
+   "mode": "client",
+   "via": "oauth",
+   "needs": [
+    "API-22",
+    "API-24"
+   ],
+   "test": "bug_capture::dir_187_betterbugs_extension",
+   "status": "have"
+  },
+  {
+   "id": "DIR-188",
+   "name": "Testmo",
+   "mode": "client",
+   "via": "page-links",
+   "needs": [],
+   "test": "testing::dir_188_testmo_links_results_to_issues",
+   "status": "have"
+  },
+  {
+   "id": "DIR-189",
+   "name": "InfraNest",
+   "mode": "client",
+   "via": "inbound",
+   "needs": [],
+   "test": "alert_clients::dir_189_infranest_infrastructure",
+   "status": "have"
+  },
+  {
+   "id": "DIR-190",
+   "name": "TalkThrough",
+   "mode": "client",
+   "via": "oauth",
+   "needs": [
+    "API-22",
+    "API-24"
+   ],
+   "test": "bug_capture::dir_190_talkthrough_voice_and_sketch",
+   "status": "have"
+  },
+  {
+   "id": "DIR-191",
+   "name": "Marker.io",
+   "mode": "client",
+   "via": "oauth",
+   "needs": [
+    "API-22",
+    "API-24"
+   ],
+   "test": "bug_capture::dir_191_markerio_into_projects",
+   "status": "have"
+  },
+  {
+   "id": "DIR-192",
+   "name": "BugScreen",
+   "mode": "client",
+   "via": "api-key + multipart",
+   "needs": [
+    "API-22",
+    "API-24"
+   ],
+   "test": "bug_capture::dir_192_bugscreen_mobile",
+   "status": "have"
+  },
+  {
+   "id": "DIR-193",
+   "name": "TestDino",
+   "mode": "client",
+   "via": "oauth-app",
+   "needs": [
+    "API-02",
+    "API-06",
+    "API-09"
+   ],
+   "test": "testing::dir_193_testdino_bugs_from_test_analytics",
+   "status": "have"
+  },
+  {
+   "id": "DIR-194",
+   "name": "BugHerd",
+   "mode": "client",
+   "via": "oauth",
+   "needs": [
+    "API-22",
+    "API-24"
+   ],
+   "test": "bug_capture::dir_194_bugherd_pinned_feedback",
+   "status": "have"
+  },
+  {
+   "id": "DIR-195",
+   "name": "Iteration X",
+   "mode": "client",
+   "via": "oauth",
+   "needs": [
+    "API-22",
+    "API-24"
+   ],
+   "test": "bug_capture::dir_195_iterationx_browser_reports",
+   "status": "have"
+  },
+  {
+   "id": "DIR-196",
+   "name": "Spike",
+   "mode": "connector",
+   "via": "inbound + spike-api",
+   "needs": [],
+   "test": "monitoring::dir_196_spike_syncs_incidents_status_and_notes",
+   "status": "have"
+  },
+  {
+   "id": "DIR-197",
+   "name": "Lay",
+   "mode": "client",
+   "via": "oauth",
+   "needs": [
+    "API-22",
+    "API-24"
+   ],
+   "test": "bug_capture::dir_197_lay_element_feedback",
+   "status": "have"
+  },
+  {
+   "id": "DIR-198",
+   "name": "Supercut",
+   "mode": "client",
+   "via": "oauth",
+   "needs": [
+    "API-22",
+    "API-24"
+   ],
+   "test": "bug_capture::dir_198_supercut_recording_to_issue",
+   "status": "have"
+  },
+  {
+   "id": "DIR-199",
+   "name": "Dixa",
+   "mode": "client",
+   "via": "oauth-app+webhook",
+   "needs": [
+    "API-02",
+    "API-06",
+    "API-10",
+    "API-12",
+    "API-14",
+    "API-24",
+    "API-26"
+   ],
+   "test": "support_desks::dir_199_dixa_links_conversations_to_issues",
+   "status": "have"
+  },
+  {
+   "id": "DIR-200",
+   "name": "GenGuardX",
+   "mode": "client",
+   "via": "api-key+webhook",
+   "needs": [
+    "API-02",
+    "API-03",
+    "API-12",
+    "API-14"
+   ],
+   "test": "alert_clients::dir_200_genguardx_tracks_agent_problems",
+   "status": "have"
+  },
+  {
+   "id": "DIR-201",
+   "name": "Shake",
+   "mode": "client",
+   "via": "api-key + multipart",
+   "needs": [
+    "API-22",
+    "API-24"
+   ],
+   "test": "bug_capture::dir_201_shake_in_app",
+   "status": "have"
+  },
+  {
+   "id": "DIR-202",
+   "name": "Flare",
+   "mode": "connector",
+   "via": "inbound + flare-api",
+   "needs": [],
+   "test": "monitoring::dir_202_flare_links_errors_and_keeps_both_in_sync",
+   "status": "have"
+  },
+  {
+   "id": "DIR-203",
+   "name": "Rollbar",
+   "mode": "connector",
+   "via": "inbound + rollbar-api",
+   "needs": [],
+   "test": "monitoring::dir_203_rollbar_files_attaches_and_syncs_items",
+   "status": "have"
+  },
+  {
+   "id": "DIR-204",
+   "name": "Capture.dev",
+   "mode": "client",
+   "via": "oauth",
+   "needs": [
+    "API-22",
+    "API-24"
+   ],
+   "test": "bug_capture::dir_204_capturedev_feedback",
+   "status": "have"
+  },
+  {
+   "id": "DIR-205",
+   "name": "Usersnap",
+   "mode": "client",
+   "via": "oauth",
+   "needs": [
+    "API-22",
+    "API-24"
+   ],
+   "test": "bug_capture::dir_205_usersnap_evidence",
+   "status": "have"
+  },
+  {
+   "id": "DIR-206",
+   "name": "ContextQA",
+   "mode": "client",
+   "via": "oauth-app",
+   "needs": [
+    "API-02",
+    "API-06",
+    "API-22",
+    "API-24"
+   ],
+   "test": "testing::dir_206_contextqa_tests_from_issues_failures_back",
+   "status": "have"
+  },
+  {
+   "id": "DIR-207",
+   "name": "Thena",
+   "mode": "client",
+   "via": "oauth-app+webhook",
+   "needs": [
+    "API-02",
+    "API-06",
+    "API-10",
+    "API-12",
+    "API-14",
+    "API-24"
+   ],
+   "test": "support_desks::dir_207_thena_slack_requests_with_status_updates",
+   "status": "have"
+  },
+  {
+   "id": "DIR-208",
+   "name": "Claap",
+   "mode": "client",
+   "via": "oauth",
+   "needs": [
+    "API-22",
+    "API-24"
+   ],
+   "test": "bug_capture::dir_208_claap_video_bug",
+   "status": "have"
+  },
+  {
+   "id": "DIR-209",
+   "name": "Rootly",
+   "mode": "connector",
+   "via": "inbound",
+   "needs": [],
+   "test": "alerts::dir_209_rootly_follow_ups",
+   "status": "have"
+  },
+  {
+   "id": "DIR-210",
+   "name": "TestCollab",
+   "mode": "client",
+   "via": "oauth-app+webhook",
+   "needs": [
+    "API-02",
+    "API-06",
+    "API-12",
+    "API-14",
+    "API-24"
+   ],
+   "test": "testing::dir_210_testcollab_defects_in_sync",
+   "status": "have"
+  },
+  {
+   "id": "DIR-211",
+   "name": "Midge",
+   "mode": "client",
+   "via": "oauth",
+   "needs": [
+    "API-22",
+    "API-24"
+   ],
+   "test": "bug_capture::dir_211_midge_logs",
+   "status": "have"
+  },
+  {
+   "id": "DIR-212",
+   "name": "GSC Wizard",
+   "mode": "client",
+   "via": "oauth-confidential",
+   "needs": [
+    "API-02",
+    "API-06",
+    "API-09"
+   ],
+   "test": "alert_clients::dir_212_gsc_wizard_alerts",
+   "status": "have"
+  },
+  {
+   "id": "DIR-213",
+   "name": "Feedbucket",
+   "mode": "client",
+   "via": "oauth",
+   "needs": [
+    "API-22",
+    "API-24"
+   ],
+   "test": "bug_capture::dir_213_feedbucket_website_feedback",
+   "status": "have"
+  },
+  {
+   "id": "DIR-214",
+   "name": "Drobber",
+   "mode": "client",
+   "via": "oauth",
+   "needs": [
+    "API-22",
+    "API-24",
+    "API-12",
+    "API-14"
+   ],
+   "test": "bug_capture::dir_214_drobber_assets_two_way",
+   "status": "have"
+  },
+  {
+   "id": "DIR-215",
+   "name": "Kualitee",
+   "mode": "client",
+   "via": "api-key",
+   "needs": [
+    "API-02",
+    "API-03",
+    "API-19",
+    "API-24"
+   ],
+   "test": "testing::dir_215_kualitee_two_way_defects",
+   "status": "have"
+  },
+  {
+   "id": "DIR-216",
+   "name": "Laravel Nightwatch",
+   "mode": "connector",
+   "via": "inbound",
+   "needs": [],
+   "test": "monitoring::dir_216_nightwatch_files_or_links_issues",
+   "status": "have"
+  },
+  {
+   "id": "DIR-217",
+   "name": "TestMu AI",
+   "mode": "client",
+   "via": "api-key",
+   "needs": [
+    "API-02",
+    "API-03",
+    "API-22",
+    "API-23",
+    "API-24"
+   ],
+   "test": "testing::dir_217_testmu_one_click_bug",
+   "status": "have"
+  },
+  {
+   "id": "DIR-218",
+   "name": "Reflect",
+   "mode": "client",
+   "via": "oauth-app",
+   "needs": [
+    "API-02",
+    "API-06",
+    "API-22",
+    "API-23",
+    "API-24"
+   ],
+   "test": "testing::dir_218_reflect_issue_from_test_run",
+   "status": "have"
+  },
+  {
+   "id": "DIR-219",
+   "name": "Userback",
+   "mode": "client",
+   "via": "oauth",
+   "needs": [
+    "API-22",
+    "API-24"
+   ],
+   "test": "bug_capture::dir_219_userback_web_and_app",
+   "status": "have"
+  },
+  {
+   "id": "DIR-220",
+   "name": "Glean",
+   "mode": "client",
+   "via": "oauth-confidential",
+   "needs": [
+    "API-02",
+    "API-06",
+    "API-19",
+    "API-20"
+   ],
+   "test": "knowledge::dir_220_glean_crawl_with_permissions",
+   "status": "have"
+  },
+  {
+   "id": "DIR-221",
+   "name": "Attio",
+   "mode": "client",
+   "via": "oauth-app+webhook",
+   "needs": [
+    "API-02",
+    "API-06",
+    "API-10",
+    "API-12",
+    "API-14",
+    "API-24",
+    "API-26"
+   ],
+   "test": "feedback::dir_221_attio_crm_sync_and_requests",
+   "status": "have"
+  },
+  {
+   "id": "DIR-222",
+   "name": "Descript",
+   "mode": "connector",
+   "via": "oembed",
+   "needs": [],
+   "test": "embeds::dir_222_descript_share_links_embed",
+   "status": "have"
+  },
+  {
+   "id": "DIR-223",
+   "name": "Loom",
+   "mode": "connector",
+   "via": "oembed",
+   "needs": [],
+   "test": "embeds::dir_223_loom_videos_embed",
+   "status": "have"
+  },
+  {
+   "id": "DIR-224",
+   "name": "Productlane",
+   "mode": "client",
+   "via": "oauth-app+webhook",
+   "needs": [
+    "API-02",
+    "API-06",
+    "API-10",
+    "API-12",
+    "API-14",
+    "API-24",
+    "API-26",
+    "API-19"
+   ],
+   "test": "feedback::dir_224_productlane_portal_roadmap_release_notes",
+   "status": "have"
+  },
+  {
+   "id": "DIR-225",
+   "name": "Range",
+   "mode": "client",
+   "via": "oauth-pkce+webhook",
+   "needs": [
+    "API-02",
+    "API-06",
+    "API-09",
+    "API-19",
+    "API-20",
+    "API-12",
+    "API-14"
+   ],
+   "test": "analytics::dir_225_range_checkin_issues",
+   "status": "have"
+  },
+  {
+   "id": "DIR-226",
+   "name": "Slab",
+   "mode": "client",
+   "via": "oauth-pkce",
+   "needs": [
+    "API-02",
+    "API-06",
+    "API-19"
+   ],
+   "test": "knowledge::dir_226_slab_embeds_and_search",
+   "status": "have"
+  },
+  {
+   "id": "DIR-227",
+   "name": "Roadmark",
+   "mode": "client",
+   "via": "oauth-pkce",
+   "needs": [
+    "API-02",
+    "API-06"
+   ],
+   "test": "portals::dir_227_roadmark_initiative_roadmap",
+   "status": "have"
+  },
+  {
+   "id": "DIR-228",
+   "name": "Tana",
+   "mode": "client",
+   "via": "api-key",
+   "needs": [
+    "API-02",
+    "API-03",
+    "API-19",
+    "API-24"
+   ],
+   "test": "meetings::dir_228_tana_meeting_nodes",
+   "status": "have"
+  },
+  {
+   "id": "DIR-229",
+   "name": "Agiled",
+   "mode": "client",
+   "via": "api-key",
+   "needs": [
+    "API-02",
+    "API-03",
+    "API-19",
+    "API-20"
+   ],
+   "test": "data_export::dir_229_agiled_imports_with_member_matching",
+   "status": "have"
+  },
+  {
+   "id": "DIR-230",
+   "name": "Hipporello Service Desk",
+   "mode": "client",
+   "via": "oauth-app+webhook",
+   "needs": [
+    "API-02",
+    "API-06",
+    "API-10",
+    "API-12",
+    "API-14",
+    "API-24",
+    "API-26"
+   ],
+   "test": "support_desks::dir_230_hipporello_service_desk_in_the_tracker",
+   "status": "have"
+  },
+  {
+   "id": "DIR-231",
+   "name": "Coffee",
+   "mode": "client",
+   "via": "oauth-app-install+webhook",
+   "needs": [
+    "API-02",
+    "API-06",
+    "API-10",
+    "API-12",
+    "API-24"
+   ],
+   "test": "sync_apps::dir_231_coffee_tasks_and_comments",
+   "status": "have"
+  },
+  {
+   "id": "DIR-232",
+   "name": "Approveit",
+   "mode": "client",
+   "via": "oauth+mcp",
+   "needs": [
+    "API-06",
+    "API-32"
+   ],
+   "test": "bots::dir_232_approveit_approvals_and_signoff",
+   "status": "have"
+  },
+  {
+   "id": "DIR-233",
+   "name": "Morgen",
+   "mode": "client",
+   "via": "oauth-confidential",
+   "needs": [
+    "API-02",
+    "API-06",
+    "API-19"
+   ],
+   "test": "personal::dir_233_morgen_time_blocks",
+   "status": "have"
+  },
+  {
+   "id": "DIR-234",
+   "name": "Olvy",
+   "mode": "client",
+   "via": "oauth-pkce",
+   "needs": [
+    "API-02",
+    "API-06",
+    "API-24",
+    "API-26"
+   ],
+   "test": "feedback::dir_234_olvy_feedback_with_context",
+   "status": "have"
+  },
+  {
+   "id": "DIR-235",
+   "name": "Cycle",
+   "mode": "client",
+   "via": "oauth-app+webhook",
+   "needs": [
+    "API-02",
+    "API-06",
+    "API-10",
+    "API-12",
+    "API-14",
+    "API-24",
+    "API-26"
+   ],
+   "test": "feedback::dir_235_cycle_closes_the_loop",
+   "status": "have"
+  },
+  {
+   "id": "DIR-236",
+   "name": "CardBoard",
+   "mode": "client",
+   "via": "oauth-pkce",
+   "needs": [
+    "API-01",
+    "API-02",
+    "API-06",
+    "API-19",
+    "API-24"
+   ],
+   "test": "portals::dir_236_cardboard_release_story_map",
+   "status": "have"
+  },
+  {
+   "id": "DIR-237",
+   "name": "Cardinal",
+   "mode": "client",
+   "via": "oauth-confidential",
+   "needs": [
+    "API-02",
+    "API-06",
+    "API-19",
+    "API-26"
+   ],
+   "test": "knowledge::dir_237_cardinal_specs_and_feedback",
+   "status": "have"
+  },
+  {
+   "id": "DIR-238",
+   "name": "Kollabe",
+   "mode": "client",
+   "via": "oauth+rest-hook",
+   "needs": [
+    "API-02",
+    "API-06",
+    "API-12",
+    "API-19"
+   ],
+   "test": "estimation::dir_238_kollabe_planning_poker",
+   "status": "have"
+  },
+  {
+   "id": "DIR-239",
+   "name": "NudgeHost",
+   "mode": "client",
+   "via": "oauth+app-webhook",
+   "needs": [
+    "API-02",
+    "API-06",
+    "API-13",
+    "API-24"
+   ],
+   "test": "code_bots::dir_239_nudgehost_file_links",
+   "status": "have"
+  },
+  {
+   "id": "DIR-240",
+   "name": "Read AI",
+   "mode": "client",
+   "via": "oauth+inbound",
+   "needs": [
+    "API-02",
+    "API-06",
+    "API-24"
+   ],
+   "test": "meetings::dir_240_read_ai_meetings",
+   "status": "have"
+  },
+  {
+   "id": "DIR-241",
+   "name": "Miro",
+   "mode": "client",
+   "via": "oauth-pkce",
+   "needs": [
+    "API-01",
+    "API-02",
+    "API-06",
+    "API-19",
+    "API-24"
+   ],
+   "test": "knowledge::dir_241_miro_cards_create_and_manage",
+   "status": "have"
+  },
+  {
+   "id": "DIR-242",
+   "name": "Locu",
+   "mode": "client",
+   "via": "oauth-pkce",
+   "needs": [
+    "API-02",
+    "API-06",
+    "API-19"
+   ],
+   "test": "personal::dir_242_locu_imports_cycle",
+   "status": "have"
+  },
+  {
+   "id": "DIR-243",
+   "name": "Commented",
+   "mode": "client",
+   "via": "oauth",
+   "needs": [
+    "API-22",
+    "API-24"
+   ],
+   "test": "bug_capture::dir_243_commented_web_and_mobile_pins",
+   "status": "have"
+  },
+  {
+   "id": "DIR-244",
+   "name": "LinCal",
+   "mode": "client",
+   "via": "oauth-confidential",
+   "needs": [
+    "API-02",
+    "API-06",
+    "API-19"
+   ],
+   "test": "personal::dir_244_lincal_calendar",
+   "status": "have"
+  },
+  {
+   "id": "DIR-245",
+   "name": "Guru",
+   "mode": "client",
+   "via": "oauth-pkce",
+   "needs": [
+    "API-02",
+    "API-06",
+    "API-07",
+    "API-19",
+    "API-20"
+   ],
+   "test": "knowledge::dir_245_guru_answers_from_the_tracker",
+   "status": "have"
+  },
+  {
+   "id": "DIR-246",
+   "name": "PlanningPoker.live",
+   "mode": "client",
+   "via": "oauth",
+   "needs": [
+    "API-02",
+    "API-06"
+   ],
+   "test": "estimation::dir_246_planningpoker_live_sessions",
+   "status": "have"
+  },
+  {
+   "id": "DIR-247",
+   "name": "Hotjar",
+   "mode": "client",
+   "via": "oauth",
+   "needs": [
+    "API-22",
+    "API-24"
+   ],
+   "test": "bug_capture::dir_247_hotjar_recordings_and_heatmaps",
+   "status": "have"
+  },
+  {
+   "id": "DIR-248",
+   "name": "SteelSync",
+   "mode": "client",
+   "via": "oauth-confidential",
+   "needs": [
+    "API-02",
+    "API-06",
+    "API-19",
+    "API-20"
+   ],
+   "test": "portals::dir_248_steelsync_public_and_private_boards",
+   "status": "have"
+  },
+  {
+   "id": "DIR-249",
+   "name": "Fireflies.ai",
+   "mode": "client",
+   "via": "oauth+inbound",
+   "needs": [
+    "API-02",
+    "API-06",
+    "API-24"
+   ],
+   "test": "meetings::dir_249_fireflies_action_items",
+   "status": "have"
+  },
+  {
+   "id": "DIR-250",
+   "name": "Verdo",
+   "mode": "client",
+   "via": "oauth",
+   "needs": [
+    "API-02",
+    "API-06",
+    "API-24"
+   ],
+   "test": "meetings::dir_250_verdo_settled_decisions",
+   "status": "have"
+  },
+  {
+   "id": "DIR-251",
+   "name": "Superlist",
+   "mode": "client",
+   "via": "oauth-confidential+webhook",
+   "needs": [
+    "API-02",
+    "API-06",
+    "API-12",
+    "API-14"
+   ],
+   "test": "personal::dir_251_superlist_issues_and_comments",
+   "status": "have"
+  },
+  {
+   "id": "DIR-252",
+   "name": "Lindie",
+   "mode": "client",
+   "via": "oauth-confidential",
+   "needs": [
+    "API-02",
+    "API-06",
+    "API-07"
+   ],
+   "test": "portals::dir_252_lindie_project_share_link",
+   "status": "have"
+  },
+  {
+   "id": "DIR-253",
+   "name": "SuperDuty",
+   "mode": "client",
+   "via": "oauth-app-install",
+   "needs": [
+    "API-02",
+    "API-06",
+    "API-10",
+    "API-12"
+   ],
+   "test": "bots::dir_253_superduty_assigns_the_on_duty_member",
+   "status": "have"
+  },
+  {
+   "id": "DIR-254",
+   "name": "Git-Zen",
+   "mode": "client",
+   "via": "oauth-app+webhook",
+   "needs": [
+    "API-02",
+    "API-06",
+    "API-10",
+    "API-12",
+    "API-14",
+    "API-24"
+   ],
+   "test": "support_desks::dir_254_git_zen_files_and_links_from_zendesk",
+   "status": "have"
+  },
+  {
+   "id": "DIR-255",
+   "name": "Timing",
+   "mode": "client",
+   "via": "api-key",
+   "needs": [
+    "API-02",
+    "API-03",
+    "API-24"
+   ],
+   "test": "personal::dir_255_timing_mac_tracker",
+   "status": "have"
+  },
+  {
+   "id": "DIR-256",
+   "name": "Fibery",
+   "mode": "client",
+   "via": "oauth",
+   "needs": [
+    "API-02",
+    "API-06",
+    "API-19",
+    "API-20"
+   ],
+   "test": "data_export::dir_256_fibery_syncs_tracker_data_into_fibery",
+   "status": "have"
+  },
+  {
+   "id": "DIR-257",
+   "name": "Alignear",
+   "mode": "client",
+   "via": "oauth-app+mcp",
+   "needs": [
+    "API-01",
+    "API-02",
+    "API-10",
+    "API-19"
+   ],
+   "test": "portals::dir_257_alignear_cycle_reports_and_requests",
+   "status": "have"
+  },
+  {
+   "id": "DIR-258",
+   "name": "Sunsama",
+   "mode": "client",
+   "via": "oauth-confidential+webhook",
+   "needs": [
+    "API-02",
+    "API-06",
+    "API-12",
+    "API-14",
+    "API-19"
+   ],
+   "test": "personal::dir_258_sunsama_daily_planner",
+   "status": "have"
+  },
+  {
+   "id": "DIR-259",
+   "name": "Whimsical",
+   "mode": "client",
+   "via": "oauth-pkce",
+   "needs": [
+    "API-02",
+    "API-06"
+   ],
+   "test": "knowledge::dir_259_whimsical_issue_and_project_cards",
+   "status": "have"
+  },
+  {
+   "id": "DIR-260",
+   "name": "Leanbe",
+   "mode": "client",
+   "via": "oauth-app+webhook",
+   "needs": [
+    "API-02",
+    "API-06",
+    "API-10",
+    "API-12",
+    "API-14",
+    "API-24",
+    "API-26"
+   ],
+   "test": "feedback::dir_260_leanbe_ideas_into_delivery",
+   "status": "have"
+  },
+  {
+   "id": "DIR-261",
+   "name": "Helium Rooms",
+   "mode": "client",
+   "via": "oauth-app+webhook",
+   "needs": [
+    "API-01",
+    "API-02",
+    "API-10",
+    "API-12",
+    "API-14"
+   ],
+   "test": "portals::dir_261_helium_rooms_client_boards",
+   "status": "have"
+  },
+  {
+   "id": "DIR-262",
+   "name": "DailyBot",
+   "mode": "client",
+   "via": "oauth-pkce",
+   "needs": [
+    "API-02",
+    "API-06",
+    "API-09",
+    "API-19",
+    "API-20"
+   ],
+   "test": "analytics::dir_262_dailybot_standup_references",
+   "status": "have"
+  },
+  {
+   "id": "DIR-263",
+   "name": "Livecycle",
+   "mode": "client",
+   "via": "oauth-app-install",
+   "needs": [
+    "API-02",
+    "API-06",
+    "API-10",
+    "API-24"
+   ],
+   "test": "code_bots::dir_263_livecycle_review_feedback",
+   "status": "have"
+  },
+  {
+   "id": "DIR-264",
+   "name": "Spreo",
+   "mode": "client",
+   "via": "oauth",
+   "needs": [
+    "API-02",
+    "API-06",
+    "API-19",
+    "API-24"
+   ],
+   "test": "meetings::dir_264_spreo_planning_and_retros",
+   "status": "have"
+  },
+  {
+   "id": "DIR-265",
+   "name": "ClearFeed",
+   "mode": "client",
+   "via": "oauth-app+webhook",
+   "needs": [
+    "API-02",
+    "API-06",
+    "API-10",
+    "API-12",
+    "API-14",
+    "API-24"
+   ],
+   "test": "support_desks::dir_265_clearfeed_tracks_slack_requests",
+   "status": "have"
+  },
+  {
+   "id": "DIR-266",
+   "name": "Feedvote",
+   "mode": "client",
+   "via": "oauth-confidential",
+   "needs": [
+    "API-02",
+    "API-06",
+    "API-19",
+    "API-26"
+   ],
+   "test": "feedback::dir_266_feedvote_portal_and_roadmap",
+   "status": "have"
+  },
+  {
+   "id": "DIR-267",
+   "name": "Cedric",
+   "mode": "client",
+   "via": "oauth",
+   "needs": [
+    "API-02",
+    "API-06",
+    "API-10",
+    "API-24"
+   ],
+   "test": "meetings::dir_267_cedric_decisions",
+   "status": "have"
+  },
+  {
+   "id": "DIR-268",
+   "name": "Ducalis",
+   "mode": "client",
+   "via": "oauth-pkce",
+   "needs": [
+    "API-02",
+    "API-06",
+    "API-19",
+    "API-20",
+    "API-26"
+   ],
+   "test": "feedback::dir_268_ducalis_prioritize_capture_changelog",
+   "status": "have"
+  },
+  {
+   "id": "DIR-269",
+   "name": "himala",
+   "mode": "client",
+   "via": "oauth",
+   "needs": [
+    "API-02",
+    "API-06",
+    "API-19"
+   ],
+   "test": "meetings::dir_269_himala_meetings_and_issues",
+   "status": "have"
+  },
+  {
+   "id": "DIR-270",
+   "name": "Korl",
+   "mode": "client",
+   "via": "oauth-confidential",
+   "needs": [
+    "API-02",
+    "API-06",
+    "API-09",
+    "API-19",
+    "API-20"
+   ],
+   "test": "analytics::dir_270_korl_product_presentation",
+   "status": "have"
+  },
+  {
+   "id": "DIR-271",
+   "name": "Team O'clock",
+   "mode": "client",
+   "via": "oauth",
+   "needs": [
+    "API-02",
+    "API-06",
+    "API-19",
+    "API-24"
+   ],
+   "test": "meetings::dir_271_team_oclock_poker_and_retro_actions",
+   "status": "have"
+  },
+  {
+   "id": "DIR-272",
+   "name": "Parabol",
+   "mode": "client",
+   "via": "oauth",
+   "needs": [
+    "API-02",
+    "API-06",
+    "API-24"
+   ],
+   "test": "meetings::dir_272_parabol_retros_poker_standups",
+   "status": "have"
+  },
+  {
+   "id": "DIR-273",
+   "name": "Hypercontext",
+   "mode": "client",
+   "via": "oauth-pkce",
+   "needs": [
+    "API-02",
+    "API-06",
+    "API-19"
+   ],
+   "test": "knowledge::dir_273_hypercontext_agenda_previews",
+   "status": "have"
+  },
+  {
+   "id": "DIR-274",
+   "name": "Screenpresso",
+   "mode": "client",
+   "via": "api-key",
+   "needs": [
+    "API-22",
+    "API-24"
+   ],
+   "test": "bug_capture::dir_274_screenpresso_embedded_media",
+   "status": "have"
+  },
+  {
+   "id": "DIR-275",
+   "name": "Slite",
+   "mode": "client",
+   "via": "oauth-pkce",
+   "needs": [
+    "API-02",
+    "API-06",
+    "API-19"
+   ],
+   "test": "knowledge::dir_275_slite_embeds_stay_current",
+   "status": "have"
+  },
+  {
+   "id": "DIR-276",
+   "name": "Featurebase",
+   "mode": "client",
+   "via": "oauth-app+webhook+inbound",
+   "needs": [
+    "API-02",
+    "API-06",
+    "API-10",
+    "API-12",
+    "API-14",
+    "API-24",
+    "API-26"
+   ],
+   "test": "feedback::dir_276_featurebase_boards_feed_issues",
+   "status": "have"
+  },
+  {
+   "id": "DIR-277",
+   "name": "TeamRetro",
+   "mode": "client",
+   "via": "oauth+webhook",
+   "needs": [
+    "API-02",
+    "API-06",
+    "API-10",
+    "API-12",
+    "API-14",
+    "API-24"
+   ],
+   "test": "meetings::dir_277_teamretro_publish_actions",
+   "status": "have"
+  },
+  {
+   "id": "DIR-278",
+   "name": "Float",
+   "mode": "client",
+   "via": "calendar-feed",
+   "needs": [],
+   "test": "analytics::dir_278_float_cycle_capacity",
+   "status": "have"
+  },
+  {
+   "id": "DIR-279",
+   "name": "Plandeck",
+   "mode": "client",
+   "via": "api-key+webhook",
+   "needs": [
+    "API-02",
+    "API-03",
+    "API-19",
+    "API-20",
+    "API-12",
+    "API-14"
+   ],
+   "test": "analytics::dir_279_plandeck_critical_path",
+   "status": "have"
+  },
+  {
+   "id": "DIR-280",
+   "name": "Clay",
+   "mode": "client",
+   "via": "oauth-pkce",
+   "needs": [
+    "API-02",
+    "API-06"
+   ],
+   "test": "automation::dir_280_clay_create_and_lookup",
+   "status": "have"
+  },
+  {
+   "id": "DIR-281",
+   "name": "GitBook",
+   "mode": "client",
+   "via": "oauth-confidential",
+   "needs": [
+    "API-02",
+    "API-06",
+    "API-07"
+   ],
+   "test": "knowledge::dir_281_gitbook_embeds_issues",
+   "status": "have"
+  },
+  {
+   "id": "DIR-282",
+   "name": "Lucidlane",
+   "mode": "client",
+   "via": "oauth-app+webhook",
+   "needs": [
+    "API-01",
+    "API-02",
+    "API-10",
+    "API-12",
+    "API-14",
+    "API-24"
+   ],
+   "test": "portals::dir_282_lucidlane_client_portal",
+   "status": "have"
+  },
+  {
+   "id": "DIR-283",
+   "name": "HappyFox Help Desk",
+   "mode": "client",
+   "via": "oauth-app+webhook",
+   "needs": [
+    "API-02",
+    "API-06",
+    "API-10",
+    "API-12",
+    "API-14",
+    "API-24",
+    "API-26"
+   ],
+   "test": "support_desks::dir_283_happyfox_files_or_attaches",
+   "status": "have"
+  },
+  {
+   "id": "DIR-284",
+   "name": "HubSpot Sync by IssueLinker",
+   "mode": "client",
+   "via": "oauth-app+webhook",
+   "needs": [
+    "API-02",
+    "API-06",
+    "API-10",
+    "API-12",
+    "API-14",
+    "API-24",
+    "API-26"
+   ],
+   "test": "feedback::dir_284_hubspot_two_way_ticket_sync",
+   "status": "have"
+  },
+  {
+   "id": "DIR-285",
+   "name": "ProdPad",
+   "mode": "client",
+   "via": "oauth-app+webhook",
+   "needs": [
+    "API-02",
+    "API-06",
+    "API-10",
+    "API-12",
+    "API-14"
+   ],
+   "test": "feedback::dir_285_prodpad_ideas_and_initiatives",
+   "status": "have"
+  },
+  {
+   "id": "DIR-286",
+   "name": "Lane",
+   "mode": "client",
+   "via": "oauth-app",
+   "needs": [
+    "API-02",
+    "API-06",
+    "API-10",
+    "API-26"
+   ],
+   "test": "feedback::dir_286_lane_signals_ranked",
+   "status": "have"
+  },
+  {
+   "id": "DIR-287",
+   "name": "Formspree",
+   "mode": "connector",
+   "via": "inbound",
+   "needs": [],
+   "test": "intake::dir_287_formspree",
+   "status": "have"
+  },
+  {
+   "id": "DIR-288",
+   "name": "ClosedLoop AI",
+   "mode": "client",
+   "via": "oauth-confidential",
+   "needs": [
+    "API-02",
+    "API-06",
+    "API-09",
+    "API-19",
+    "API-20",
+    "API-26"
+   ],
+   "test": "analytics::dir_288_closedloop_customer_demand",
+   "status": "have"
+  },
+  {
+   "id": "DIR-289",
+   "name": "Feedovate",
+   "mode": "client",
+   "via": "api-key",
+   "needs": [
+    "API-02",
+    "API-03",
+    "API-19",
+    "API-26"
+   ],
+   "test": "feedback::dir_289_feedovate_feedback_to_issues",
+   "status": "have"
+  },
+  {
+   "id": "DIR-290",
+   "name": "Fernand",
+   "mode": "client",
+   "via": "oauth-app+webhook",
+   "needs": [
+    "API-02",
+    "API-06",
+    "API-10",
+    "API-12",
+    "API-14",
+    "API-24",
+    "API-26"
+   ],
+   "test": "support_desks::dir_290_fernand_creates_and_syncs",
+   "status": "have"
+  },
+  {
+   "id": "DIR-291",
+   "name": "WeInc",
+   "mode": "connector",
+   "via": "inbound",
+   "needs": [],
+   "test": "intake::dir_291_website_form",
+   "status": "have"
+  },
+  {
+   "id": "DIR-292",
+   "name": "Citypicked",
+   "mode": "client",
+   "via": "inbound",
+   "needs": [],
+   "test": "clients::dir_292_feedback_and_reviews",
+   "status": "have"
+  },
+  {
+   "id": "DIR-293",
+   "name": "SupportBee",
+   "mode": "client",
+   "via": "oauth-app+webhook",
+   "needs": [
+    "API-02",
+    "API-06",
+    "API-10",
+    "API-12",
+    "API-14",
+    "API-24",
+    "API-26"
+   ],
+   "test": "support_desks::dir_293_supportbee_tickets_become_issues",
+   "status": "have"
+  },
+  {
+   "id": "DIR-294",
+   "name": "Arkweaver",
+   "mode": "client",
+   "via": "webhook+mcp",
+   "needs": [
+    "API-12",
+    "API-14",
+    "API-32"
+   ],
+   "test": "announce::dir_294_project_shipped_notice",
+   "status": "have"
+  },
+  {
+   "id": "DIR-295",
+   "name": "Lightfield",
+   "mode": "client",
+   "via": "oauth-app",
+   "needs": [
+    "API-02",
+    "API-06",
+    "API-10",
+    "API-19",
+    "API-26"
+   ],
+   "test": "feedback::dir_295_lightfield_issues_from_conversations",
+   "status": "have"
+  },
+  {
+   "id": "DIR-296",
+   "name": "Gleap",
+   "mode": "client",
+   "via": "oauth-app+webhook",
+   "needs": [
+    "API-02",
+    "API-06",
+    "API-10",
+    "API-12",
+    "API-14",
+    "API-24",
+    "API-26"
+   ],
+   "test": "support_desks::dir_296_gleap_bug_reports_with_status_and_comments_back",
+   "status": "have"
+  },
+  {
+   "id": "DIR-297",
+   "name": "Pylon",
+   "mode": "client",
+   "via": "oauth-app+webhook",
+   "needs": [
+    "API-02",
+    "API-06",
+    "API-10",
+    "API-12",
+    "API-14",
+    "API-24",
+    "API-26"
+   ],
+   "test": "support_desks::dir_297_pylon_create_link_sync_and_waiting_on_you",
+   "status": "have"
+  },
+  {
+   "id": "DIR-298",
+   "name": "Aide",
+   "mode": "client",
+   "via": "oauth-app+webhook",
+   "needs": [
+    "API-02",
+    "API-06",
+    "API-10",
+    "API-12",
+    "API-14",
+    "API-24",
+    "API-26"
+   ],
+   "test": "support_desks::dir_298_aide_conversations_and_agent_errors",
+   "status": "have"
+  },
+  {
+   "id": "DIR-299",
+   "name": "Harmony",
+   "mode": "client",
+   "via": "oauth-app+webhook",
+   "needs": [
+    "API-02",
+    "API-06",
+    "API-10",
+    "API-12",
+    "API-14",
+    "API-24",
+    "API-26"
+   ],
+   "test": "support_desks::dir_299_harmony_escalates_with_ai_triage",
+   "status": "have"
+  },
+  {
+   "id": "DIR-300",
+   "name": "Holly Support",
+   "mode": "client",
+   "via": "oauth-app+webhook",
+   "needs": [
+    "API-02",
+    "API-06",
+    "API-10",
+    "API-12",
+    "API-14",
+    "API-24",
+    "API-26"
+   ],
+   "test": "support_desks::dir_300_holly_files_cases_with_investigation_context",
+   "status": "have"
+  },
+  {
+   "id": "DIR-301",
+   "name": "Alta",
+   "mode": "client",
+   "via": "oauth-pkce",
+   "needs": [
+    "API-02",
+    "API-06",
+    "API-19",
+    "API-26"
+   ],
+   "test": "feedback::dir_301_alta_feedback_and_integration_requests",
+   "status": "have"
+  },
+  {
+   "id": "DIR-302",
+   "name": "Startdeliver",
+   "mode": "client",
+   "via": "oauth-app+webhook",
+   "needs": [
+    "API-02",
+    "API-06",
+    "API-10",
+    "API-12",
+    "API-14",
+    "API-24",
+    "API-26"
+   ],
+   "test": "support_desks::dir_302_startdeliver_syncs_customer_tasks_and_comments",
+   "status": "have"
+  },
+  {
+   "id": "DIR-303",
+   "name": "Reos",
+   "mode": "client",
+   "via": "oauth",
+   "needs": [
+    "API-02",
+    "API-06",
+    "API-24"
+   ],
+   "test": "meetings::dir_303_reos_findings_with_evidence",
+   "status": "have"
+  },
+  {
+   "id": "DIR-304",
+   "name": "Asyntai",
+   "mode": "client",
+   "via": "mcp",
+   "needs": [
+    "API-32"
+   ],
+   "test": "clients::dir_304_chatbot_conversations",
+   "status": "have"
+  },
+  {
+   "id": "DIR-305",
+   "name": "Deskwoot",
+   "mode": "client",
+   "via": "oauth-app+webhook",
+   "needs": [
+    "API-02",
+    "API-06",
+    "API-10",
+    "API-12",
+    "API-14",
+    "API-24",
+    "API-26"
+   ],
+   "test": "support_desks::dir_305_deskwoot_files_attaches_and_follows",
+   "status": "have"
+  },
+  {
+   "id": "DIR-306",
+   "name": "Unthread",
+   "mode": "client",
+   "via": "oauth+slack",
+   "needs": [
+    "API-02",
+    "API-06",
+    "API-24"
+   ],
+   "test": "support_desks::dir_306_unthread_slack_tickets_synced_with_issues",
+   "status": "have"
+  },
+  {
+   "id": "DIR-307",
+   "name": "Atlas Support",
+   "mode": "client",
+   "via": "oauth-app+webhook",
+   "needs": [
+    "API-02",
+    "API-06",
+    "API-10",
+    "API-12",
+    "API-14",
+    "API-24",
+    "API-26"
+   ],
+   "test": "support_desks::dir_307_atlas_links_customer_requests",
+   "status": "have"
+  },
+  {
+   "id": "DIR-308",
+   "name": "Feeduna",
+   "mode": "client",
+   "via": "oauth",
+   "needs": [
+    "API-22",
+    "API-24"
+   ],
+   "test": "bug_capture::dir_308_feeduna_review_before_sending",
+   "status": "have"
+  },
+  {
+   "id": "DIR-309",
+   "name": "Warpix",
+   "mode": "client",
+   "via": "oauth-app",
+   "needs": [
+    "API-02",
+    "API-09",
+    "API-10",
+    "API-26"
+   ],
+   "test": "feedback::dir_309_warpix_requests_show_demand",
+   "status": "have"
+  },
+  {
+   "id": "DIR-310",
+   "name": "initdesk",
+   "mode": "client",
+   "via": "oauth-app+webhook",
+   "needs": [
+    "API-02",
+    "API-06",
+    "API-10",
+    "API-12",
+    "API-14",
+    "API-24",
+    "API-26"
+   ],
+   "test": "support_desks::dir_310_initdesk_files_or_attaches",
+   "status": "have"
+  },
+  {
+   "id": "DIR-311",
+   "name": "Help Scout",
+   "mode": "client",
+   "via": "oauth-app+webhook",
+   "needs": [
+    "API-02",
+    "API-06",
+    "API-10",
+    "API-12",
+    "API-14",
+    "API-24",
+    "API-26"
+   ],
+   "test": "support_desks::dir_311_help_scout_tracks_issues_from_conversations",
+   "status": "have"
+  },
+  {
+   "id": "DIR-312",
+   "name": "Canny",
+   "mode": "client",
+   "via": "oauth-app+webhook+inbound",
+   "needs": [
+    "API-02",
+    "API-06",
+    "API-10",
+    "API-12",
+    "API-14",
+    "API-24",
+    "API-26"
+   ],
+   "test": "feedback::dir_312_canny_posts_votes_and_status",
+   "status": "have"
+  },
+  {
+   "id": "DIR-313",
+   "name": "RedReplier",
+   "mode": "client",
+   "via": "inbound",
+   "needs": [],
+   "test": "clients::dir_313_social_mentions",
+   "status": "have"
+  },
+  {
+   "id": "DIR-314",
+   "name": "Harvestr",
+   "mode": "client",
+   "via": "oauth-app+webhook",
+   "needs": [
+    "API-02",
+    "API-06",
+    "API-10",
+    "API-12",
+    "API-14",
+    "API-24",
+    "API-26"
+   ],
+   "test": "feedback::dir_314_harvestr_prioritized_feedback",
+   "status": "have"
+  },
+  {
+   "id": "DIR-315",
+   "name": "BuildBetter",
+   "mode": "client",
+   "via": "oauth-app+webhook",
+   "needs": [
+    "API-02",
+    "API-06",
+    "API-10",
+    "API-12",
+    "API-14",
+    "API-24",
+    "API-26"
+   ],
+   "test": "feedback::dir_315_buildbetter_insights_and_completion",
+   "status": "have"
+  },
+  {
+   "id": "DIR-316",
+   "name": "Plain",
+   "mode": "client",
+   "via": "oauth-app+webhook",
+   "needs": [
+    "API-02",
+    "API-06",
+    "API-10",
+    "API-12",
+    "API-14",
+    "API-24",
+    "API-26"
+   ],
+   "test": "support_desks::dir_316_plain_links_threads_and_closes_the_loop",
+   "status": "have"
+  },
+  {
+   "id": "DIR-317",
+   "name": "Dovetail",
+   "mode": "client",
+   "via": "oauth",
+   "needs": [
+    "API-02",
+    "API-06",
+    "API-24"
+   ],
+   "test": "meetings::dir_317_dovetail_insights",
+   "status": "have"
+  },
+  {
+   "id": "DIR-318",
+   "name": "Chatwoot",
+   "mode": "client",
+   "via": "oauth-confidential",
+   "needs": [
+    "API-02",
+    "API-06",
+    "API-24"
+   ],
+   "test": "support_desks::dir_318_chatwoot_creates_links_and_unlinks",
+   "status": "have"
+  },
+  {
+   "id": "DIR-319",
+   "name": "Deskpro",
+   "mode": "client",
+   "via": "oauth-app+webhook",
+   "needs": [
+    "API-02",
+    "API-06",
+    "API-10",
+    "API-12",
+    "API-14",
+    "API-24"
+   ],
+   "test": "support_desks::dir_319_deskpro_manages_issues_and_projects",
+   "status": "have"
+  },
+  {
+   "id": "DIR-320",
+   "name": "SparrowDesk",
+   "mode": "client",
+   "via": "oauth-app+webhook",
+   "needs": [
+    "API-02",
+    "API-06",
+    "API-10",
+    "API-12",
+    "API-14",
+    "API-24",
+    "API-26"
+   ],
+   "test": "support_desks::dir_320_sparrowdesk_files_or_attaches",
+   "status": "have"
+  },
+  {
+   "id": "DIR-321",
+   "name": "UseReviews",
+   "mode": "client",
+   "via": "oauth-pkce",
+   "needs": [
+    "API-02",
+    "API-06"
+   ],
+   "test": "clients::dir_321_reviews",
+   "status": "have"
+  },
+  {
+   "id": "DIR-322",
+   "name": "feedback.tools",
+   "mode": "client",
+   "via": "oauth-pkce",
+   "needs": [
+    "API-02",
+    "API-06",
+    "API-19",
+    "API-24"
+   ],
+   "test": "feedback::dir_322_feedback_tools_completion_synced_back",
+   "status": "have"
+  },
+  {
+   "id": "DIR-323",
+   "name": "VS Code",
+   "mode": "client",
+   "via": "oauth-pkce",
+   "needs": [
+    "API-02",
+    "API-06",
+    "API-07"
+   ],
+   "test": "personal::dir_323_vscode_auth_provider",
+   "status": "have"
+  },
+  {
+   "id": "DIR-324",
+   "name": "Datadog",
+   "mode": "connector",
+   "via": "inbound + datadog-api",
+   "needs": [],
+   "test": "monitoring::dir_324_datadog_opens_issues_from_cases_and_monitors",
+   "status": "have"
+  },
+  {
+   "id": "DIR-325",
+   "name": "Delvyn Studio",
+   "mode": "client",
+   "via": "oauth+rest-hook",
+   "needs": [
+    "API-02",
+    "API-06",
+    "API-12"
+   ],
+   "test": "code_bots::dir_325_delvyn_specs_for_agents",
+   "status": "have"
+  },
+  {
+   "id": "DIR-326",
+   "name": "Deviera",
+   "mode": "client",
+   "via": "inbound",
+   "needs": [],
+   "test": "alert_clients::dir_326_deviera_signals",
+   "status": "have"
+  },
+  {
+   "id": "DIR-327",
+   "name": "groundcover",
+   "mode": "connector",
+   "via": "inbound",
+   "needs": [],
+   "test": "alerts::dir_327_groundcover_alerts",
+   "status": "have"
+  },
+  {
+   "id": "DIR-328",
+   "name": "Eodly",
+   "mode": "client",
+   "via": "oauth-pkce+webhook",
+   "needs": [
+    "API-02",
+    "API-06",
+    "API-09",
+    "API-19",
+    "API-20",
+    "API-12",
+    "API-14"
+   ],
+   "test": "analytics::dir_328_eodly_checks_daily_updates",
+   "status": "have"
+  },
+  {
+   "id": "DIR-329",
+   "name": "Better Stack",
+   "mode": "connector",
+   "via": "inbound",
+   "needs": [],
+   "test": "alerts::dir_329_betterstack_incidents",
+   "status": "have"
+  },
+  {
+   "id": "DIR-330",
+   "name": "TestOrchestrator",
+   "mode": "client",
+   "via": "oauth-app-actor+webhook",
+   "needs": [
+    "API-02",
+    "API-06",
+    "API-07",
+    "API-10",
+    "API-12",
+    "API-14",
+    "API-24"
+   ],
+   "test": "testing::dir_330_testorchestrator_results_posted_back",
+   "status": "have"
+  },
+  {
+   "id": "DIR-331",
+   "name": "AppDeploy",
+   "mode": "connector",
+   "via": "mcp-connector",
+   "needs": [],
+   "test": "mcp_connectors::dir_331_appdeploy_publishes_web_apps_from_issues",
+   "status": "have"
+  },
+  {
+   "id": "DIR-332",
+   "name": "Truto",
+   "mode": "client",
+   "via": "oauth-confidential+webhook",
+   "needs": [
+    "API-02",
+    "API-06",
+    "API-12",
+    "API-14",
+    "API-20"
+   ],
+   "test": "automation::dir_332_truto_unified_api",
+   "status": "have"
+  },
+  {
+   "id": "DIR-333",
+   "name": "Neat",
+   "mode": "client",
+   "via": "oauth-pkce",
+   "needs": [
+    "API-02",
+    "API-06"
+   ],
+   "test": "personal::dir_333_neat_notifications",
+   "status": "have"
+  },
+  {
+   "id": "DIR-334",
+   "name": "Warestack",
+   "mode": "client",
+   "via": "oauth-app-install",
+   "needs": [
+    "API-02",
+    "API-06",
+    "API-10",
+    "API-12"
+   ],
+   "test": "code_bots::dir_334_warestack_github_events_as_comments",
+   "status": "have"
+  },
+  {
+   "id": "DIR-335",
+   "name": "Netlify",
+   "mode": "connector",
+   "via": "preview-comment-webhook + oauth",
+   "needs": [
+    "API-22",
+    "API-24"
+   ],
+   "test": "preview::dir_335_netlify_deploy_preview_feedback",
+   "status": "have"
+  },
+  {
+   "id": "DIR-336",
+   "name": "Screenwise",
+   "mode": "client",
+   "via": "oauth",
+   "needs": [
+    "API-02",
+    "API-06",
+    "API-09"
+   ],
+   "test": "code_bots::dir_336_screenwise_plans_api_work",
+   "status": "have"
+  },
+  {
+   "id": "DIR-337",
+   "name": "Merge",
+   "mode": "client",
+   "via": "api-key+webhook",
+   "needs": [
+    "API-02",
+    "API-03",
+    "API-12",
+    "API-14",
+    "API-20"
+   ],
+   "test": "automation::dir_337_merge_unified_sync",
+   "status": "have"
+  },
+  {
+   "id": "DIR-338",
+   "name": "Runframe",
+   "mode": "client",
+   "via": "oauth-pkce+webhook",
+   "needs": [
+    "API-02",
+    "API-06",
+    "API-09",
+    "API-12",
+    "API-14"
+   ],
+   "test": "alert_clients::dir_338_runframe_follow_ups",
+   "status": "have"
+  },
+  {
+   "id": "DIR-339",
+   "name": "PostHog",
+   "mode": "connector",
+   "via": "inbound",
+   "needs": [],
+   "test": "alerts::dir_339_posthog",
+   "status": "have"
+  },
+  {
+   "id": "DIR-340",
+   "name": "Test Management by Testsigma",
+   "mode": "client",
+   "via": "oauth-app+webhook",
+   "needs": [
+    "API-02",
+    "API-06",
+    "API-12",
+    "API-14",
+    "API-24"
+   ],
+   "test": "testing::dir_340_testsigma_cycle_tests_traceable",
+   "status": "have"
+  },
+  {
+   "id": "DIR-341",
+   "name": "Aldena",
+   "mode": "client",
+   "via": "agent-app",
+   "needs": [
+    "API-10",
+    "API-27",
+    "API-28",
+    "API-29",
+    "API-30",
+    "API-31"
+   ],
+   "test": "agents::dir_341_aldena_agent_team",
+   "status": "have"
+  },
+  {
+   "id": "DIR-342",
+   "name": "Todo comments for Linear",
+   "mode": "client",
+   "via": "api-key",
+   "needs": [
+    "API-02",
+    "API-03",
+    "API-24"
+   ],
+   "test": "code_bots::dir_342_todo_comments_become_issues",
+   "status": "have"
+  },
+  {
+   "id": "DIR-343",
+   "name": "Ippo",
+   "mode": "client",
+   "via": "api-key",
+   "needs": [
+    "API-02",
+    "API-03",
+    "API-19"
+   ],
+   "test": "personal::dir_343_ippo_focus_hotkey",
+   "status": "have"
+  },
+  {
+   "id": "DIR-344",
+   "name": "Pagerly",
+   "mode": "client",
+   "via": "oauth+rest-hook",
+   "needs": [
+    "API-02",
+    "API-06",
+    "API-12"
+   ],
+   "test": "bots::dir_344_pagerly_round_robin_from_slack",
+   "status": "have"
+  },
+  {
+   "id": "DIR-345",
+   "name": "Runway",
+   "mode": "client",
+   "via": "oauth-app-install+webhook",
+   "needs": [
+    "API-02",
+    "API-06",
+    "API-10",
+    "API-12",
+    "API-19"
+   ],
+   "test": "code_bots::dir_345_runway_release_management",
+   "status": "have"
+  },
+  {
+   "id": "DIR-346",
+   "name": "Pensar",
+   "mode": "client",
+   "via": "oauth-confidential+webhook",
+   "needs": [
+    "API-02",
+    "API-06",
+    "API-09",
+    "API-12",
+    "API-14"
+   ],
+   "test": "alert_clients::dir_346_pensar_synced_findings",
+   "status": "have"
+  },
+  {
+   "id": "DIR-347",
+   "name": "SpecBot",
+   "mode": "client",
+   "via": "oauth+webhook",
+   "needs": [
+    "API-02",
+    "API-06",
+    "API-12",
+    "API-14",
+    "API-16"
+   ],
+   "test": "bots::dir_347_specbot_gates_specs",
+   "status": "have"
+  },
+  {
+   "id": "DIR-348",
+   "name": "Spades",
+   "mode": "client",
+   "via": "oauth+rest-hook",
+   "needs": [
+    "API-02",
+    "API-06",
+    "API-12",
+    "API-19"
+   ],
+   "test": "estimation::dir_348_spades_team_estimation",
+   "status": "have"
+  },
+  {
+   "id": "DIR-349",
+   "name": "Modem",
+   "mode": "client",
+   "via": "oauth-app",
+   "needs": [
+    "API-02",
+    "API-06",
+    "API-10",
+    "API-26"
+   ],
+   "test": "feedback::dir_349_modem_issues_from_feedback",
+   "status": "have"
+  },
+  {
+   "id": "DIR-350",
+   "name": "Shuttio",
+   "mode": "client",
+   "via": "oauth",
+   "needs": [
+    "API-01",
+    "API-02",
+    "API-06",
+    "API-10",
+    "API-22",
+    "API-24"
+   ],
+   "test": "data_export::dir_350_shuttio_migrates_from_another_tracker",
+   "status": "have"
+  },
+  {
+   "id": "DIR-351",
+   "name": "Seflo",
+   "mode": "client",
+   "via": "agent-app",
+   "needs": [
+    "API-10",
+    "API-27",
+    "API-28",
+    "API-29",
+    "API-30",
+    "API-31"
+   ],
+   "test": "agents::dir_351_seflo_posts_a_reviewed_comment",
+   "status": "have"
+  },
+  {
+   "id": "DIR-352",
+   "name": "Highlight",
+   "mode": "connector",
+   "via": "inbound + highlight-api",
+   "needs": [],
+   "test": "monitoring::dir_352_highlight_links_errors_and_replays_to_issues",
+   "status": "have"
+  },
+  {
+   "id": "DIR-353",
+   "name": "YouTube",
+   "mode": "connector",
+   "via": "oembed",
+   "needs": [],
+   "test": "embeds::dir_353_youtube_videos_embed",
+   "status": "have"
+  },
+  {
+   "id": "DIR-354",
+   "name": "Paper",
+   "mode": "connector",
+   "via": "mcp-connector",
+   "needs": [],
+   "test": "mcp_connectors::dir_354_paper_creates_designs_from_issues_in_chat_and_automations",
+   "status": "have"
+  },
+  {
+   "id": "DIR-355",
+   "name": "Tella",
+   "mode": "connector",
+   "via": "oembed",
+   "needs": [],
+   "test": "embeds::dir_355_tella_videos_embed",
+   "status": "have"
+  },
+  {
+   "id": "DIR-356",
+   "name": "TweakTick",
+   "mode": "client",
+   "via": "oauth",
+   "needs": [
+    "API-22",
+    "API-24"
+   ],
+   "test": "bug_capture::dir_356_tweaktick_assets",
+   "status": "have"
+  },
+  {
+   "id": "DIR-357",
+   "name": "BulkPublish",
+   "mode": "client",
+   "via": "webhook+mcp",
+   "needs": [
+    "API-12",
+    "API-14",
+    "API-32"
+   ],
+   "test": "announce::dir_357_share_shipped_work",
+   "status": "have"
+  },
+  {
+   "id": "DIR-358",
+   "name": "Canva AI Connector",
+   "mode": "client",
+   "via": "oauth+mcp",
+   "needs": [
+    "API-32",
+    "API-33",
+    "API-09"
+   ],
+   "test": "mcp_oauth_clients::dir_358_canva_ai_connector",
+   "status": "have"
+  },
+  {
+   "id": "DIR-359",
+   "name": "Fencer",
+   "mode": "client",
+   "via": "inbound",
+   "needs": [],
+   "test": "alert_clients::dir_359_fencer_file_or_attach",
+   "status": "have"
+  },
+  {
+   "id": "DIR-360",
+   "name": "SecureSlate",
+   "mode": "client",
+   "via": "api-key+inbound",
+   "needs": [
+    "API-02",
+    "API-03"
+   ],
+   "test": "alert_clients::dir_360_secureslate_linked_tickets",
+   "status": "have"
+  },
+  {
+   "id": "DIR-361",
+   "name": "Nullify",
+   "mode": "client",
+   "via": "oauth-pkce+webhook",
+   "needs": [
+    "API-02",
+    "API-06",
+    "API-09",
+    "API-12",
+    "API-14"
+   ],
+   "test": "alert_clients::dir_361_nullify_tracked_findings",
+   "status": "have"
+  },
+  {
+   "id": "DIR-362",
+   "name": "Vanta",
+   "mode": "client",
+   "via": "oauth",
+   "needs": [
+    "API-01",
+    "API-02",
+    "API-06",
+    "API-24"
+   ],
+   "test": "data_export::dir_362_vanta_tracks_remediation_tasks",
+   "status": "have"
+  },
+  {
+   "id": "DIR-363",
+   "name": "BackupLatte",
+   "mode": "client",
+   "via": "api-key",
+   "needs": [
+    "API-02",
+    "API-03",
+    "API-20"
+   ],
+   "test": "data_export::dir_363_backuplatte_daily_backups",
+   "status": "have"
+  },
+  {
+   "id": "DIR-364",
+   "name": "Kawach AI",
+   "mode": "client",
+   "via": "api-key",
+   "needs": [
+    "API-01",
+    "API-02",
+    "API-03",
+    "API-24"
+   ],
+   "test": "data_export::dir_364_kawach_policy_checks",
+   "status": "have"
+  },
+  {
+   "id": "DIR-365",
+   "name": "Drata",
+   "mode": "client",
+   "via": "oauth",
+   "needs": [
+    "API-01",
+    "API-02",
+    "API-06",
+    "API-24"
+   ],
+   "test": "data_export::dir_365_drata_framework_controls_as_tasks",
+   "status": "have"
+  },
+  {
+   "id": "DIR-366",
+   "name": "SimpleBackups",
+   "mode": "client",
+   "via": "api-key",
+   "needs": [
+    "API-02",
+    "API-03",
+    "API-20"
+   ],
+   "test": "data_export::dir_366_simplebackups_issues_projects_and_cycles",
+   "status": "have"
+  },
+  {
+   "id": "DIR-367",
+   "name": "aisy",
+   "mode": "client",
+   "via": "api-key",
+   "needs": [
+    "API-02",
+    "API-03"
+   ],
+   "test": "alert_clients::dir_367_aisy_configurable_alerts",
+   "status": "have"
+  },
+  {
+   "id": "DIR-368",
+   "name": "Orca Security",
+   "mode": "connector",
+   "via": "inbound",
+   "needs": [],
+   "test": "alerts::dir_368_orca_routed_to_owners",
+   "status": "have"
+  },
+  {
+   "id": "DIR-369",
+   "name": "Maze",
+   "mode": "client",
+   "via": "api-key",
+   "needs": [
+    "API-02",
+    "API-03"
+   ],
+   "test": "alert_clients::dir_369_maze_code_and_cloud_risks",
+   "status": "have"
+  },
+  {
+   "id": "DIR-370",
+   "name": "ProBackup",
+   "mode": "client",
+   "via": "oauth",
+   "needs": [
+    "API-01",
+    "API-02",
+    "API-06",
+    "API-20"
+   ],
+   "test": "data_export::dir_370_probackup_restores_overwritten_and_deleted_issues",
+   "status": "have"
+  },
+  {
+   "id": "DIR-371",
+   "name": "Cloudback",
+   "mode": "client",
+   "via": "oauth",
+   "needs": [
+    "API-01",
+    "API-02",
+    "API-10",
+    "API-20"
+   ],
+   "test": "data_export::dir_371_cloudback_restores_from_a_backup_on_demand",
+   "status": "have"
+  },
+  {
+   "id": "DIR-372",
+   "name": "Aikido Security",
+   "mode": "connector",
+   "via": "inbound",
+   "needs": [],
+   "test": "alerts::dir_372_aikido_findings",
+   "status": "have"
+  },
+  {
+   "id": "DIR-373",
+   "name": "Rand",
+   "mode": "client",
+   "via": "oauth-confidential+webhook",
+   "needs": [
+    "API-02",
+    "API-06",
+    "API-09",
+    "API-19",
+    "API-20",
+    "API-12",
+    "API-14"
+   ],
+   "test": "analytics::dir_373_rand_rd_evidence",
+   "status": "have"
+  },
+  {
+   "id": "DIR-374",
+   "name": "Expiration Reminder",
+   "mode": "client",
+   "via": "api-key",
+   "needs": [
+    "API-02",
+    "API-03"
+   ],
+   "test": "clients::dir_374_expiration_reminders",
+   "status": "have"
+  },
+  {
+   "id": "DIR-375",
+   "name": "Doop",
+   "mode": "client",
+   "via": "agent-app",
+   "needs": [
+    "API-10",
+    "API-27",
+    "API-28",
+    "API-29",
+    "API-30",
+    "API-31"
+   ],
+   "test": "doop::dir_375_doop_designs_delegated_issues",
+   "status": "have"
+  }
+ ]
+}

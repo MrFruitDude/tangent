@@ -1,0 +1,118 @@
+{
+ "data": {
+  "customViews": {
+   "nodes": [
+    {
+     "id": "ptv-8",
+     "name": "My Web timeline",
+     "team": {
+      "id": "t-web"
+     },
+     "modelName": "Project",
+     "shared": false,
+     "owner": {
+      "id": "u-eve"
+     },
+     "projectFilterData": {
+      "targetDate": {
+       "null": false
+      },
+      "initiatives": {
+       "some": {
+        "id": {
+         "eq": "in-1"
+        }
+       }
+      }
+     },
+     "viewPreferencesValues": {
+      "projectLayout": "timeline",
+      "projectGrouping": "none",
+      "projectViewOrdering": "priority",
+      "projectZoomLevel": "week"
+     }
+    },
+    {
+     "id": "ptv-9",
+     "name": "My joint list",
+     "team": {
+      "id": "t-web"
+     },
+     "modelName": "Project",
+     "shared": false,
+     "owner": {
+      "id": "u-eve"
+     },
+     "projectFilterData": {
+      "accessibleTeams": {
+       "some": {
+        "id": {
+         "eq": "t-plat"
+        }
+       }
+      }
+     },
+     "viewPreferencesValues": {
+      "projectLayout": "list",
+      "projectGrouping": "none",
+      "projectViewOrdering": "priority"
+     }
+    },
+    {
+     "id": "ptv-10",
+     "name": "Unsupported team plan",
+     "team": {
+      "id": "t-web"
+     },
+     "modelName": "Project",
+     "shared": false,
+     "owner": {
+      "id": "u-eve"
+     },
+     "projectFilterData": {
+      "labels": {
+       "some": {
+        "id": {
+         "eq": "l-old"
+        }
+       }
+      }
+     },
+     "viewPreferencesValues": {
+      "projectLayout": "list",
+      "projectGrouping": "none",
+      "projectViewOrdering": "priority"
+     }
+    },
+    {
+     "id": "ptv-1",
+     "name": "My Web board",
+     "team": {
+      "id": "t-web"
+     },
+     "modelName": "Project",
+     "shared": false,
+     "owner": {
+      "id": "u-eve"
+     },
+     "projectFilterData": {
+      "lead": {
+       "id": {
+        "eq": "u-eve"
+       }
+      }
+     },
+     "viewPreferencesValues": {
+      "projectLayout": "board",
+      "projectGrouping": "statusType",
+      "projectViewOrdering": "priority"
+     }
+    }
+   ],
+   "pageInfo": {
+    "hasNextPage": false,
+    "endCursor": null
+   }
+  }
+ }
+}

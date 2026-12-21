@@ -1,0 +1,42 @@
+{
+ "id": 101,
+ "name": "Push notifications",
+ "story_type": "feature",
+ "workflow_state_id": 500000002,
+ "description": "Send a push when a build finishes.",
+ "estimate": 3,
+ "deadline": "2026-12-24T00:00:00Z",
+ "labels": [
+  {
+   "id": 1,
+   "name": "mobile",
+   "color": "#e5484d"
+  }
+ ],
+ "owner_ids": [
+  "5f2b1a3c-0000-4000-8000-000000000001"
+ ],
+ "requested_by_id": "5f2b1a3c-0000-4000-8000-000000000002",
+ "created_at": "2026-11-03T10:00:00Z",
+ "updated_at": "2026-11-23T10:00:00Z",
+ "archived": false,
+ "epic_id": 7,
+ "comments": [
+  {
+   "id": 201,
+   "author_id": "5f2b1a3c-0000-4000-8000-000000000002",
+   "text": "Needs APNs keys first.",
+   "created_at": "2026-11-04T10:00:00Z",
+   "deleted": false
+  }
+ ],
+ "story_links": [
+  {
+   "id": 301,
+   "subject_id": 101,
+   "object_id": 102,
+   "verb": "blocks"
+  }
+ ],
+ "app_url": "https://app.shortcut.com/acme/story/101"
+}

@@ -1,0 +1,127 @@
+{
+ "data": {
+  "team": {
+   "templates": {
+    "nodes": [
+     {
+      "id": "pt-1",
+      "name": "Launch checklist",
+      "type": "project",
+      "description": null,
+      "team": {
+       "id": "t-plat"
+      },
+      "hasFormFields": false,
+      "templateData": {
+       "name": "API launch",
+       "description": "Coordinate the rollout.",
+       "priority": 2,
+       "state": "planned",
+       "teamIds": [
+        "t-plat"
+       ],
+       "milestones": [
+        {
+         "name": "Release",
+         "description": "Go live"
+        }
+       ],
+       "issues": [
+        {
+         "title": "Prepare launch notes",
+         "priority": 2,
+         "milestone": "Release",
+         "children": [
+          {
+           "title": "Check examples"
+          }
+         ]
+        },
+        {
+         "templateId": "it-1",
+         "milestone": "Release"
+        }
+       ]
+      },
+      "content": null,
+      "sortOrder": 10,
+      "icon": null
+     },
+     {
+      "id": "it-2",
+      "name": "Client request",
+      "type": "issue",
+      "description": null,
+      "team": {
+       "id": "t-plat"
+      },
+      "hasFormFields": true,
+      "templateData": {
+       "priority": 3,
+       "formFields": [
+        {
+         "id": "deadline",
+         "type": "dueDate",
+         "label": "Requested by",
+         "required": false,
+         "sortOrder": 3
+        },
+        {
+         "id": "request",
+         "type": "title",
+         "label": "Request summary",
+         "required": true,
+         "sortOrder": 1
+        },
+        {
+         "id": "details",
+         "type": "textarea",
+         "label": "Details",
+         "required": true,
+         "sortOrder": 2,
+         "descriptionData": {
+          "type": "doc",
+          "content": [
+           {
+            "type": "paragraph",
+            "content": [
+             {
+              "type": "text",
+              "text": "Include the expected response."
+             }
+            ]
+           }
+          ]
+         }
+        }
+       ]
+      },
+      "content": null,
+      "sortOrder": 10,
+      "icon": null
+     },
+     {
+      "id": "it-other",
+      "name": "Other team only",
+      "type": "issue",
+      "description": null,
+      "team": {
+       "id": "t-other"
+      },
+      "hasFormFields": false,
+      "templateData": {
+       "title": "Do not import"
+      },
+      "content": null,
+      "sortOrder": 10,
+      "icon": null
+     }
+    ],
+    "pageInfo": {
+     "hasNextPage": true,
+     "endCursor": "next-templates"
+    }
+   }
+  }
+ }
+}

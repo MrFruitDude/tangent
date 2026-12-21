@@ -1,0 +1,390 @@
+[
+ {
+  "method": "POST",
+  "path": "/graphql",
+  "match": "ImportPrivateProjectTabs",
+  "file": "private-project-tabs.json"
+ },
+ {
+  "method": "POST",
+  "path": "/graphql",
+  "match": "ImportPrivateIssueTabs",
+  "file": "private-issue-tabs.json"
+ },
+ {
+  "method": "POST",
+  "path": "/graphql",
+  "match": "ImportTeamTabs",
+  "file": "team-tabs.json"
+ },
+ {
+  "method": "POST",
+  "path": "/graphql",
+  "match": "ImportPageTabs",
+  "file": "page-tabs-next.json",
+  "match_also": "tabs-next"
+ },
+ {
+  "method": "POST",
+  "path": "/graphql",
+  "match": "ImportPageTabs",
+  "file": "page-tabs.json"
+ },
+ {
+  "method": "POST",
+  "path": "/graphql",
+  "match": "ImportPrivateInitiativeViews",
+  "file": "private-initiative-views-next.json",
+  "match_also": "private-initiatives-next"
+ },
+ {
+  "method": "POST",
+  "path": "/graphql",
+  "match": "ImportPrivateInitiativeViews",
+  "file": "private-initiative-views.json"
+ },
+ {
+  "method": "POST",
+  "path": "/graphql",
+  "match": "ImportTeamMembers",
+  "match_also": "roster-next",
+  "file": "team-members-plt-next.json"
+ },
+ {
+  "method": "POST",
+  "path": "/graphql",
+  "match": "ImportTeamMembers",
+  "match_also": "t-web",
+  "file": "team-members-web.json"
+ },
+ {
+  "method": "POST",
+  "path": "/graphql",
+  "match": "ImportTeamMembers",
+  "match_also": "t-plat",
+  "file": "team-members-plt.json"
+ },
+ {
+  "method": "POST",
+  "path": "/graphql",
+  "match": "ImportPrivateTeamProjectViews",
+  "match_also": "private-team-projects-next",
+  "file": "private-team-project-views-next.json"
+ },
+ {
+  "method": "POST",
+  "path": "/graphql",
+  "match": "ImportPrivateTeamProjectViews",
+  "file": "private-team-project-views.json"
+ },
+ {
+  "method": "POST",
+  "path": "/graphql",
+  "match": "ImportPrivateProjectViews",
+  "match_also": "private-projects-next",
+  "file": "private-project-views-next.json"
+ },
+ {
+  "method": "POST",
+  "path": "/graphql",
+  "match": "ImportPrivateProjectViews",
+  "file": "private-project-views.json"
+ },
+ {
+  "method": "POST",
+  "path": "/graphql",
+  "match": "ImportPrivateWorkspaceViews",
+  "file": "private-workspace-views.json"
+ },
+ {
+  "method": "POST",
+  "path": "/graphql",
+  "match": "ImportPrivateViews",
+  "match_also": "private-next",
+  "file": "private-views-next.json"
+ },
+ {
+  "method": "POST",
+  "path": "/graphql",
+  "match": "ImportPrivateViews",
+  "file": "private-views.json"
+ },
+ {
+  "method": "POST",
+  "path": "/graphql",
+  "match": "ImportWorkspaceViews",
+  "match_also": "workspace-next",
+  "file": "workspace-views-next.json"
+ },
+ {
+  "method": "POST",
+  "path": "/graphql",
+  "match": "ImportWorkspaceViews",
+  "file": "workspace-views.json"
+ },
+ {
+  "method": "POST",
+  "path": "/graphql",
+  "match": "ImportTeamLabels",
+  "match_also": "t-web",
+  "file": "team-labels-web.json"
+ },
+ {
+  "method": "POST",
+  "path": "/graphql",
+  "match": "ImportTeamStates",
+  "match_also": "status-next-cursor",
+  "file": "team-states-plt-next.json"
+ },
+ {
+  "method": "POST",
+  "path": "/graphql",
+  "match": "ImportTeamStates",
+  "match_also": "t-web",
+  "file": "team-states-web.json"
+ },
+ {
+  "method": "POST",
+  "path": "/graphql",
+  "match": "ImportTeamLabels",
+  "match_also": "t-plat",
+  "file": "team-labels-plt.json"
+ },
+ {
+  "method": "POST",
+  "path": "/graphql",
+  "match": "ImportTeamStates",
+  "match_also": "t-plat",
+  "file": "team-states-plt.json"
+ },
+ {
+  "method": "POST",
+  "path": "/graphql",
+  "match": "ImportTeamTemplates",
+  "match_also": "t-web",
+  "file": "team-templates-web.json"
+ },
+ {
+  "method": "POST",
+  "path": "/graphql",
+  "match": "ImportTeamTemplates",
+  "match_also": "next-templates",
+  "file": "team-templates-next.json"
+ },
+ {
+  "method": "POST",
+  "path": "/graphql",
+  "match": "ImportTeamTemplates",
+  "match_also": "t-plat",
+  "file": "team-templates.json"
+ },
+ {
+  "method": "POST",
+  "path": "/graphql",
+  "match": "ImportIssues",
+  "file": "issues-next.json",
+  "match_also": "issues-next-cursor"
+ },
+ {
+  "method": "POST",
+  "path": "/graphql",
+  "match": "ImportIssueHistory",
+  "file": "issue-history-web.json",
+  "match_also": "web-events-older"
+ },
+ {
+  "method": "POST",
+  "path": "/graphql",
+  "match": "ImportIssueHistory",
+  "file": "issue-history.json",
+  "match_also": "issue-history-cursor"
+ },
+ {
+  "method": "POST",
+  "path": "/graphql",
+  "match": "ImportIssueRelations",
+  "file": "issue-relations.json",
+  "match_also": "issue-relations-cursor"
+ },
+ {
+  "method": "POST",
+  "path": "/graphql",
+  "match": "ImportIssueLabels",
+  "file": "issue-labels.json",
+  "match_also": "issue-labels-cursor"
+ },
+ {
+  "method": "POST",
+  "path": "/graphql",
+  "match": "ImportIssueAttachments",
+  "file": "issue-attachments.json",
+  "match_also": "issue-attachments-cursor"
+ },
+ {
+  "method": "POST",
+  "path": "/graphql",
+  "match": "ImportIssueComments",
+  "file": "issue-comments.json",
+  "match_also": "issue-comments-cursor"
+ },
+ {
+  "method": "POST",
+  "path": "/graphql",
+  "match": "ImportCycles",
+  "file": "cycles-next.json",
+  "match_also": "cycles-next-cursor"
+ },
+ {
+  "method": "POST",
+  "path": "/graphql",
+  "match": "ImportProjectUpdates",
+  "file": "project-updates.json",
+  "match_also": "project-updates-cursor"
+ },
+ {
+  "method": "POST",
+  "path": "/graphql",
+  "match": "ImportProjectUpdateComments",
+  "file": "update-comments.json",
+  "match_also": "update-comments-cursor"
+ },
+ {
+  "method": "POST",
+  "path": "/graphql",
+  "match": "ImportUsers",
+  "file": "users-next.json",
+  "match_also": "users-next-cursor"
+ },
+ {
+  "method": "POST",
+  "path": "/graphql",
+  "match": "ImportTeams",
+  "file": "teams-next.json",
+  "match_also": "teams-next-cursor"
+ },
+ {
+  "method": "POST",
+  "path": "/graphql",
+  "match": "ImportDocuments",
+  "file": "documents-next.json",
+  "match_also": "documents-next-cursor"
+ },
+ {
+  "method": "POST",
+  "path": "/graphql",
+  "match": "ImportDocumentComments",
+  "file": "document-comments.json",
+  "match_also": "document-comments-cursor"
+ },
+ {
+  "method": "POST",
+  "path": "/graphql",
+  "match": "ImportInitiativeProjects",
+  "file": "initiative-projects.json",
+  "match_also": "initiative-projects-cursor"
+ },
+ {
+  "method": "POST",
+  "path": "/graphql",
+  "match": "ImportInitiativeComments",
+  "file": "initiative-comments.json",
+  "match_also": "\"in-1\""
+ },
+ {
+  "method": "POST",
+  "path": "/graphql",
+  "match": "ImportTeams",
+  "file": "teams.json",
+  "auth": "lin_api_recorded"
+ },
+ {
+  "method": "POST",
+  "path": "/graphql",
+  "match": "ImportDocumentHistory",
+  "match_also": "\"content-1\"",
+  "file": "document_history.json"
+ },
+ {
+  "method": "POST",
+  "path": "/graphql",
+  "match": "ImportDocumentHistory",
+  "file": "document_history_empty.json"
+ },
+ {
+  "method": "POST",
+  "path": "/graphql",
+  "match": "ImportUsers",
+  "file": "users.json"
+ },
+ {
+  "method": "POST",
+  "path": "/graphql",
+  "match": "ImportIssues",
+  "match_also": "t-web",
+  "file": "issues-web.json"
+ },
+ {
+  "method": "POST",
+  "path": "/graphql",
+  "match": "ImportIssues",
+  "file": "issues.json"
+ },
+ {
+  "method": "POST",
+  "path": "/graphql",
+  "match": "ImportCycles",
+  "match_also": "t-web",
+  "file": "cycles-web.json"
+ },
+ {
+  "method": "POST",
+  "path": "/graphql",
+  "match": "ImportCycles",
+  "file": "cycles.json"
+ },
+ {
+  "method": "POST",
+  "path": "/graphql",
+  "match": "ImportProjects",
+  "match_also": "t-web",
+  "file": "projects-web.json"
+ },
+ {
+  "method": "POST",
+  "path": "/graphql",
+  "match": "ImportProjects",
+  "file": "projects.json"
+ },
+ {
+  "method": "POST",
+  "path": "/graphql",
+  "match": "ImportDocuments",
+  "file": "documents.json"
+ },
+ {
+  "method": "POST",
+  "path": "/graphql",
+  "match": "ImportViews",
+  "match_also": "views-next",
+  "file": "views-next.json"
+ },
+ {
+  "method": "POST",
+  "path": "/graphql",
+  "match": "ImportViews",
+  "match_also": "filterData",
+  "file": "views.json"
+ },
+ {
+  "method": "POST",
+  "path": "/graphql",
+  "match": "ImportInitiatives",
+  "file": "initiatives.json"
+ },
+ {
+  "method": "GET",
+  "path": "/uploads/abc/shot.png",
+  "file": "shot.png",
+  "content_type": "image/png"
+ }
+]

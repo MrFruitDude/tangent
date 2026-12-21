@@ -1,0 +1,69 @@
+#!/bin/sh
+# Open the installed app or drive a Debug build without touching your keyboard, pointer or focus.
+#
+#   tools/tangentctl open                  open the installed app with its normal account and no automation
+#   tools/tangentctl launch [dark|light]   build-free launch of the last Debug build, in the background
+#   tools/tangentctl "key j" "key s" "palette-pick 3" state
+#   tools/tangentctl shot out.png          screenshot of the Tangent window (works while it's covered)
+#   tools/tangentctl quit
+#
+# Commands are listed in apple/macOS/Automation.swift. Environment:
+#   TANGENT_AUTOMATION_PORT (default 7900), TANGENT_SERVER, TANGENT_TOKEN, TANGENT_REPLICA,
+#   TANGENT_UPDATE_FEED (an appcast: automated runs check for app updates only when it is set),
+#   TANGENT_APP_ARGS (arguments for this app process only, e.g. "-AppleKeyboardUIMode 2": keyboard
+#   navigation on for the app alone, never the system setting).
+set -e
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+PORT="${TANGENT_AUTOMATION_PORT:-7900}"
+APP="${TANGENT_APP:-$ROOT/apple/.build/dd/Build/Products/Debug/Tangent.app}"
+# One PID file per automation port, so sessions sharing a checkout never quit each other's app.
+PIDFILE="$ROOT/.dev/tangentctl-$PORT.pid"
+
+case "$1" in
+  open)
+    exec open -g "${TANGENT_APP:-/Applications/Tangent.app}"
+    ;;
+  launch)
+    mkdir -p "$ROOT/.dev"
+    # An app left behind on this port (an interrupted run) would answer instead of the new one.
+    if printf 'state\n' | nc -G 1 127.0.0.1 "$PORT" >/dev/null 2>&1; then
+      echo "something already answers on automation port $PORT (pid $(lsof -nP -iTCP:"$PORT" -sTCP:LISTEN -t 2>/dev/null | head -1)); quit it first" >&2
+      exit 1
+    fi
+    open -g -n "$APP" \
+      --env TANGENT_AUTOMATION_PORT="$PORT" \
+      --env TANGENT_APPEARANCE="${2:-}" \
+      --env TANGENT_SERVER="${TANGENT_SERVER:-http://127.0.0.1:7878}" \
+      --env TANGENT_TOKEN="${TANGENT_TOKEN:-tangent_dev_token}" \
+      --env TANGENT_REPLICA="${TANGENT_REPLICA:-$ROOT/.dev/automation-replica.db}" \
+      --env TANGENT_UPDATE_FEED="${TANGENT_UPDATE_FEED:-}" \
+      ${TANGENT_APP_ARGS:+--args $TANGENT_APP_ARGS}
+    # Wait for the automation listener.
+    i=0
+    until printf 'state\n' | nc -G 1 127.0.0.1 "$PORT" >/dev/null 2>&1; do
+      i=$((i + 1)); [ "$i" -gt 50 ] && { echo "Tangent did not start listening on $PORT" >&2; exit 1; }
+      sleep 0.2
+    done
+    # The process listening on this port is the one we launched (pgrep -n would pick any session's newest app).
+    lsof -nP -iTCP:"$PORT" -sTCP:LISTEN -t 2>/dev/null | head -1 > "$PIDFILE"
+    echo "launched pid $(cat "$PIDFILE") on port $PORT"
+    ;;
+  shot)
+    BIN="$ROOT/.dev/bin/winshot"
+    if [ ! -x "$BIN" ] || [ "$ROOT/tools/winshot.swift" -nt "$BIN" ]; then
+      mkdir -p "$ROOT/.dev/bin" && swiftc -O "$ROOT/tools/winshot.swift" -o "$BIN"
+    fi
+    # Where screen capture is not permitted (the Mac mini's agent sessions), the app draws its
+    # own window instead: the `selfshot` automation verb.
+    rm -f "$2"
+    "$BIN" "$(cat "$PIDFILE" 2>/dev/null || echo Tangent)" "$2" >/dev/null 2>&1 && [ -s "$2" ] && { echo "$2"; exit 0; }
+    OUT="$(cd "$(dirname "$2")" && pwd)/$(basename "$2")"
+    printf 'selfshot %s\n' "$OUT" | nc 127.0.0.1 "$PORT"
+    ;;
+  quit)
+    [ -f "$PIDFILE" ] && kill "$(cat "$PIDFILE")" 2>/dev/null; rm -f "$PIDFILE"; echo "quit"
+    ;;
+  *)
+    printf '%s\n' "$@" | nc 127.0.0.1 "$PORT"
+    ;;
+esac

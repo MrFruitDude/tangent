@@ -1,0 +1,19 @@
+[
+ {
+  "method": "GET",
+  "path": "/rest/api/2/search/jql",
+  "match": "nextPageToken=CAEaAggD",
+  "file": "search-page2.json"
+ },
+ {
+  "method": "GET",
+  "path": "/rest/api/2/search/jql",
+  "file": "search-page1.json"
+ },
+ {
+  "method": "GET",
+  "path": "/secure/attachment/30001/log.txt",
+  "file": "log.txt",
+  "content_type": "text/plain"
+ }
+]

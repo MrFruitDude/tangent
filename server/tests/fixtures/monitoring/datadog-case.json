@@ -1,0 +1,11 @@
+{
+  "case": {
+    "id": "9b1c2d3e-0000-4000-8000-00000000c0de",
+    "key": "SEC-42",
+    "title": "Suspicious login burst from one ASN",
+    "description": "Created from a security signal.",
+    "status": "OPEN",
+    "priority": "P2",
+    "url": "https://app.datadoghq.com/cases/SEC-42"
+  }
+}

@@ -1,0 +1,22 @@
+[
+ {
+  "id": "5f2b1a3c-0000-4000-8000-000000000001",
+  "role": "member",
+  "disabled": false,
+  "profile": {
+   "name": "Ada Admin",
+   "mention_name": "ada",
+   "email_address": "ada@example.com"
+  }
+ },
+ {
+  "id": "5f2b1a3c-0000-4000-8000-000000000002",
+  "role": "member",
+  "disabled": false,
+  "profile": {
+   "name": "Finn Founder",
+   "mention_name": "finn",
+   "email_address": "finn@example.com"
+  }
+ }
+]

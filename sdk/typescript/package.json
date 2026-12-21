@@ -1,0 +1,22 @@
+{
+  "name": "@tangent/sdk",
+  "version": "0.1.0",
+  "description": "Typed client for the Tangent issue tracker's GraphQL API, generated from Tangent's own introspection",
+  "license": "MIT OR Apache-2.0",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./webhooks": "./src/webhooks.ts"
+  },
+  "files": [
+    "src",
+    "scripts"
+  ],
+  "scripts": {
+    "generate": "node scripts/generate.mjs",
+    "typecheck": "npx -y -p typescript@5.6.3 tsc -p ."
+  },
+  "engines": {
+    "node": ">=23.6"
+  }
+}

@@ -1,0 +1,17 @@
+{
+ "data": {
+  "team": {
+   "members": {
+    "nodes": [
+     {
+      "id": "u-eve"
+     }
+    ],
+    "pageInfo": {
+     "hasNextPage": false,
+     "endCursor": null
+    }
+   }
+  }
+ }
+}

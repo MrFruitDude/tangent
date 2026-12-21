@@ -1,0 +1,40 @@
+{
+ "data": {
+  "customViews": {
+   "nodes": [
+    {
+     "id": "pv-2",
+     "name": "Web follow-ups",
+     "viewPreferencesValues": {
+      "layout": "board",
+      "issueGrouping": "workflowState",
+      "viewOrdering": "dueDate",
+      "viewOrderingDirection": "desc",
+      "fieldDueDate": true,
+      "fieldLabels": false
+     },
+     "description": "Only the owner should see Web follow-ups",
+     "modelName": "Issue",
+     "shared": false,
+     "owner": {
+      "id": "u-eve"
+     },
+     "team": {
+      "id": "t-web"
+     },
+     "filterData": {
+      "assignee": {
+       "id": {
+        "eq": "u-eve"
+       }
+      }
+     }
+    }
+   ],
+   "pageInfo": {
+    "hasNextPage": false,
+    "endCursor": null
+   }
+  }
+ }
+}

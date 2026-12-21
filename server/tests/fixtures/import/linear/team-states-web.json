@@ -1,0 +1,54 @@
+{
+ "data": {
+  "team": {
+   "states": {
+    "nodes": [
+     {
+      "id": "w-later",
+      "name": "Backlog",
+      "type": "backlog",
+      "color": "#959599",
+      "position": 1,
+      "description": null
+     },
+     {
+      "id": "s-todo",
+      "name": "Todo",
+      "type": "unstarted",
+      "color": "#c1c3cc",
+      "position": 1,
+      "description": null
+     },
+     {
+      "id": "w-progress",
+      "name": "In Progress",
+      "type": "started",
+      "color": "#eab405",
+      "position": 1,
+      "description": null
+     },
+     {
+      "id": "w-live",
+      "name": "Live",
+      "type": "completed",
+      "color": "#31a870",
+      "position": 1,
+      "description": null
+     },
+     {
+      "id": "w-cancel",
+      "name": "Canceled",
+      "type": "canceled",
+      "color": "#878791",
+      "position": 1,
+      "description": null
+     }
+    ],
+    "pageInfo": {
+     "hasNextPage": false,
+     "endCursor": null
+    }
+   }
+  }
+ }
+}

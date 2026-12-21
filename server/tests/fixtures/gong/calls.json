@@ -1,0 +1,43 @@
+{
+  "_about": "A mock Gong account for tests/directory/gong.rs. Shapes follow Gong's public API reference: GET /v2/calls (calls[] with id, url, title, started, duration in seconds, scope, isPrivate), POST /v2/calls/extensive (parties[] with speakerId, name, emailAddress, affiliation) and POST /v2/calls/transcript (callTranscripts[].transcript[] of {speakerId, topic, sentences[{start, end, text}]}, times in ms).",
+  "calls": [
+    {"id": "c-old", "url": "https://us-4821.app.gong.io/call?id=c-old", "title": "Old escalation", "started": "2030-01-14T15:00:00Z", "duration": 1800, "scope": "External", "isPrivate": false, "direction": "Conference", "system": "Zoom"},
+    {"id": "c-acme", "url": "https://us-4821.app.gong.io/call?id=c-acme", "title": "Acme quarterly review", "started": "2030-01-15T10:00:00Z", "duration": 1920, "scope": "External", "isPrivate": false, "direction": "Conference", "system": "Zoom"},
+    {"id": "c-internal", "url": "https://us-4821.app.gong.io/call?id=c-internal", "title": "Internal weekly sync", "started": "2030-01-15T11:00:00Z", "duration": 2400, "scope": "Internal", "isPrivate": false, "direction": "Conference", "system": "Zoom"},
+    {"id": "c-short", "url": "https://us-4821.app.gong.io/call?id=c-short", "title": "Quick check-in", "started": "2030-01-15T12:00:00Z", "duration": 360, "scope": "External", "isPrivate": false, "direction": "Conference", "system": "Zoom"},
+    {"id": "c-private", "url": "https://us-4821.app.gong.io/call?id=c-private", "title": "Private renewal", "started": "2030-01-15T13:00:00Z", "duration": 2000, "scope": "External", "isPrivate": true, "direction": "Conference", "system": "Zoom"},
+    {"id": "c-initech", "url": "https://us-4821.app.gong.io/call?id=c-initech", "title": "Initech onboarding", "started": "2030-01-15T14:00:00Z", "duration": 1500, "scope": "External", "isPrivate": false, "direction": "Conference", "system": "Zoom"}
+  ],
+  "parties": {
+    "c-acme": [
+      {"id": "pa1", "speakerId": "s1", "name": "Dana Ruiz", "emailAddress": "dana@acme.com", "title": "Finance lead", "affiliation": "External"},
+      {"id": "pa2", "speakerId": "s2", "name": "Sam Lee", "emailAddress": "sam@example.com", "title": "Account manager", "affiliation": "Internal", "userId": "g-sam"},
+      {"id": "pa3", "speakerId": "s3", "name": "Lee Park", "emailAddress": "lee@globex.io", "title": "Consultant", "affiliation": "External"}
+    ],
+    "c-initech": [
+      {"id": "pi1", "speakerId": "p1", "name": "Priya Shah", "emailAddress": "priya@initech.com", "affiliation": "External"},
+      {"id": "pi2", "speakerId": "p2", "name": "Sam Lee", "emailAddress": "sam@example.com", "affiliation": "Internal", "userId": "g-sam"},
+      {"id": "pi3", "speakerId": "p3", "name": "Jo Bloggs", "emailAddress": "jo@ourco.example", "affiliation": "Internal"}
+    ]
+  },
+  "transcripts": {
+    "c-acme": [
+      {"speakerId": "s2", "topic": "Call Setup", "sentences": [{"start": 5000, "end": 9000, "text": "Thanks for joining, let's go through the quarter."}]},
+      {"speakerId": "s1", "topic": "Exports", "sentences": [
+        {"start": 190000, "end": 197000, "text": "Every name with an accent turns into question marks when we open the CSV in Excel."},
+        {"start": 222000, "end": 226000, "text": "We fix it by hand every month."}
+      ]},
+      {"speakerId": "s1", "topic": "Pricing", "sentences": [{"start": 400000, "end": 404000, "text": "Also, what would fifty more seats cost us?"}]},
+      {"speakerId": "s3", "topic": "Exports", "sentences": [{"start": 600000, "end": 606000, "text": "We'd love to schedule exports weekly instead of clicking every Monday."}]},
+      {"speakerId": "s1", "topic": "Exports", "sentences": [{"start": 620000, "end": 623000, "text": "Yes, weekly would save us an hour."}]},
+      {"speakerId": "s2", "topic": "Wrap-up", "sentences": [{"start": 1800000, "end": 1804000, "text": "I'll follow up with the team on both."}]}
+    ],
+    "c-initech": [
+      {"speakerId": "p2", "topic": "Kickoff", "sentences": [{"start": 3000, "end": 6000, "text": "Welcome aboard, Priya."}]},
+      {"speakerId": "p1", "topic": "Billing", "sentences": [{"start": 842000, "end": 848000, "text": "Our auditor sent back two invoices because of the VAT number."}]},
+      {"speakerId": "p3", "topic": "Internal", "sentences": [{"start": 900000, "end": 903000, "text": "Note to self, update the deck."}]},
+      {"speakerId": "p1", "topic": "Setup", "sentences": [{"start": 1215000, "end": 1219000, "text": "Nobody told us SSO was a separate step."}]}
+    ],
+    "c-internal": [{"speakerId": "x", "sentences": [{"start": 1000, "end": 2000, "text": "Internal weekly sync notes."}]}]
+  }
+}

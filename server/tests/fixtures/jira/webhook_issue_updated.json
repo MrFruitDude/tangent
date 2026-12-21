@@ -1,0 +1,8 @@
+{
+  "timestamp": 1765271600000,
+  "webhookEvent": "jira:issue_updated",
+  "issue_event_type_name": "issue_generic",
+  "user": {"accountId": "acc-sam", "displayName": "Sam Jira"},
+  "issue": {"id": "10001", "key": "ENG-1", "fields": {"project": {"key": "ENG"}}},
+  "changelog": {"id": "10400", "items": [{"field": "summary", "fieldtype": "jira", "fromString": "Checkout fails for EU cards", "toString": "Checkout fails for EU and UK cards"}]}
+}

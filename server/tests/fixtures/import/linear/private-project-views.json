@@ -1,0 +1,100 @@
+{
+ "data": {
+  "customViews": {
+   "nodes": [
+    {
+     "id": "ppv-1",
+     "name": "My project pipeline",
+     "description": "Owner only My project pipeline",
+     "owner": {
+      "id": "u-eve"
+     },
+     "modelName": "Project",
+     "shared": false,
+     "team": null,
+     "projectFilterData": {
+      "lead": {
+       "id": {
+        "eq": "u-eve"
+       }
+      },
+      "accessibleTeams": {
+       "some": {
+        "id": {
+         "eq": "t-web"
+        }
+       }
+      }
+     },
+     "viewPreferencesValues": {
+      "projectLayout": "board",
+      "projectGrouping": "statusType",
+      "projectViewOrdering": "priority"
+     }
+    },
+    {
+     "id": "ppv-2",
+     "name": "Admin roadmap",
+     "description": "Owner only Admin roadmap",
+     "owner": {
+      "id": "u-ada"
+     },
+     "modelName": "Project",
+     "shared": false,
+     "team": null,
+     "projectFilterData": {
+      "lead": {
+       "id": {
+        "eq": "u-ada"
+       }
+      }
+     },
+     "viewPreferencesValues": {
+      "projectLayout": "timeline",
+      "projectZoomLevel": "quarter"
+     }
+    },
+    {
+     "id": "ppv-3",
+     "name": "Guest roadmap",
+     "description": "Owner only Guest roadmap",
+     "owner": {
+      "id": "u-gus"
+     },
+     "modelName": "Project",
+     "shared": false,
+     "team": null,
+     "projectFilterData": {},
+     "viewPreferencesValues": {
+      "projectLayout": "list"
+     }
+    },
+    {
+     "id": "ppv-4",
+     "name": "Unsupported private view",
+     "description": "Owner only Unsupported private view",
+     "owner": {
+      "id": "u-eve"
+     },
+     "modelName": "Project",
+     "shared": false,
+     "team": null,
+     "projectFilterData": {
+      "labels": {
+       "some": {
+        "id": {
+         "eq": "private"
+        }
+       }
+      }
+     },
+     "viewPreferencesValues": {}
+    }
+   ],
+   "pageInfo": {
+    "hasNextPage": true,
+    "endCursor": "private-projects-next"
+   }
+  }
+ }
+}

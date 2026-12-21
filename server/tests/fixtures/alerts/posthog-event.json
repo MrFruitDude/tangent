@@ -1,0 +1,24 @@
+{
+  "event": {
+    "uuid": "0192f3c4-1d2e-7f00-a111-9c0b8e7d6f54",
+    "event": "$rageclick",
+    "distinct_id": "user-4410",
+    "timestamp": "2026-12-08T10:02:44.000Z",
+    "url": "https://eu.posthog.com/project/4021/events/0192f3c4-1d2e-7f00-a111-9c0b8e7d6f54/2026-12-08T10%3A02%3A44.000Z",
+    "elements_chain": "button.export-csv:text=\"Export\"",
+    "properties": {
+      "$session_id": "0192f3c0-77aa-7c10-b0d2-4e5f6a7b8c9d",
+      "$current_url": "https://app.example.test/reports",
+      "$browser": "Chrome",
+      "report": "Monthly revenue",
+      "clicks": 7
+    }
+  },
+  "person": {
+    "id": "0190bb22-6c3d-7f44-9011-223344556677",
+    "name": "Dana Ortiz",
+    "url": "https://eu.posthog.com/project/4021/person/user-4410",
+    "properties": {"email": "dana@customer.test"}
+  },
+  "project": {"id": 4021, "name": "Web app", "url": "https://eu.posthog.com/project/4021"}
+}

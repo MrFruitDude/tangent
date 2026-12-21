@@ -1,0 +1,43 @@
+[
+ {
+  "method": "GET",
+  "path": "/members",
+  "file": "members.json",
+  "header": "shortcut-token: recorded-token"
+ },
+ {
+  "method": "GET",
+  "path": "/member",
+  "file": "member.json"
+ },
+ {
+  "method": "GET",
+  "path": "/workflows",
+  "file": "workflows.json"
+ },
+ {
+  "method": "GET",
+  "path": "/epics",
+  "file": "epics.json"
+ },
+ {
+  "method": "POST",
+  "path": "/stories/search",
+  "file": "search.json"
+ },
+ {
+  "method": "GET",
+  "path": "/stories/101",
+  "file": "story-101.json"
+ },
+ {
+  "method": "GET",
+  "path": "/stories/102",
+  "file": "story-102.json"
+ },
+ {
+  "method": "GET",
+  "path": "/stories/103",
+  "file": "story-103.json"
+ }
+]

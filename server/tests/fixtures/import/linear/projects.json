@@ -1,0 +1,95 @@
+{
+ "data": {
+  "team": {
+   "projects": {
+    "nodes": [
+     {
+      "id": "pr-1",
+      "name": "API v2",
+      "description": "The next API.",
+      "state": "started",
+      "startDate": "2026-11-01",
+      "targetDate": "2027-01-31",
+      "projectMilestones": {
+       "nodes": [
+        {
+         "id": "ms-1",
+         "name": "Beta",
+         "description": "Limits on for beta keys",
+         "targetDate": "2026-12-20"
+        }
+       ],
+       "pageInfo": {
+        "hasNextPage": false,
+        "endCursor": null
+       }
+      },
+      "projectUpdates": {
+       "nodes": [
+        {
+         "id": "pu-2",
+         "body": "Buckets shipped to staging.",
+         "health": "atRisk",
+         "createdAt": "2026-11-27T10:00:00.000Z",
+         "user": {
+          "id": "u-ada"
+         },
+         "comments": {
+          "nodes": [],
+          "pageInfo": {
+           "hasNextPage": true,
+           "endCursor": "update-comments-cursor"
+          }
+         }
+        }
+       ],
+       "pageInfo": {
+        "hasNextPage": true,
+        "endCursor": "project-updates-cursor"
+       }
+      },
+      "comments": {
+       "nodes": [
+        {
+         "id": "pc-1",
+         "body": "Do we need a migration guide?",
+         "createdAt": "2026-11-15T09:00:00.000Z",
+         "user": {
+          "id": "u-eve"
+         },
+         "parent": null
+        },
+        {
+         "id": "pc-2",
+         "body": "Yes, before beta.",
+         "createdAt": "2026-11-15T11:00:00.000Z",
+         "user": {
+          "id": "u-ada"
+         },
+         "parent": {
+          "id": "pc-1"
+         }
+        }
+       ],
+       "pageInfo": {
+        "hasNextPage": false,
+        "endCursor": null
+       }
+      },
+      "priority": 2,
+      "lead": {
+       "id": "u-ada"
+      },
+      "status": {
+       "type": "started"
+      }
+     }
+    ],
+    "pageInfo": {
+     "hasNextPage": false,
+     "endCursor": null
+    }
+   }
+  }
+ }
+}

@@ -1,0 +1,21 @@
+{
+ "data": {
+  "team": {
+   "labels": {
+    "nodes": [
+     {
+      "id": "l-api",
+      "name": "API",
+      "color": "#6E79D6",
+      "isGroup": false,
+      "parent": null
+     }
+    ],
+    "pageInfo": {
+     "hasNextPage": false,
+     "endCursor": null
+    }
+   }
+  }
+ }
+}

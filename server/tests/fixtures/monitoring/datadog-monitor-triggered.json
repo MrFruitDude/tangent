@@ -1,0 +1,11 @@
+{
+  "alert_id": "12345678",
+  "alert_transition": "Triggered",
+  "title": "[Triggered] p99 latency above 2s on checkout",
+  "body": "%%%\np99 latency is 2.4s on checkout-api.\n%%%",
+  "link": "https://app.datadoghq.com/monitors/12345678?group=env%3Aprod",
+  "priority": "P1",
+  "aggreg_key": "$AGGREG_KEY",
+  "alert_type": "error",
+  "id": "7400000000000000000"
+}

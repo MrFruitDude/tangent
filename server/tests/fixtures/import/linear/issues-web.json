@@ -1,0 +1,162 @@
+{
+ "data": {
+  "team": {
+   "issues": {
+    "pageInfo": {
+     "hasNextPage": false,
+     "endCursor": null
+    },
+    "nodes": [
+     {
+      "id": "i-other-team",
+      "identifier": "WEB-3",
+      "number": 3,
+      "title": "Show rate limit errors",
+      "description": "Explain the 429 to the user.",
+      "priority": 3,
+      "estimate": null,
+      "dueDate": null,
+      "createdAt": "2026-11-12T09:00:00.000Z",
+      "updatedAt": "2026-11-28T09:00:00.000Z",
+      "archivedAt": null,
+      "url": "https://linear.app/acme/issue/WEB-3",
+      "state": {
+       "id": "s-todo",
+       "name": "Todo",
+       "type": "unstarted"
+      },
+      "assignee": null,
+      "creator": {
+       "id": "u-eve"
+      },
+      "parent": null,
+      "project": {
+       "id": "pr-web"
+      },
+      "cycle": null,
+      "projectMilestone": null,
+      "labels": {
+       "nodes": [],
+       "pageInfo": {
+        "hasNextPage": false,
+        "endCursor": null
+       }
+      },
+      "comments": {
+       "nodes": [
+        {
+         "id": "web-cm1",
+         "body": "We should include the retry interval.",
+         "createdAt": "2026-11-21T10:00:00.000Z",
+         "user": {
+          "id": "u-eve"
+         },
+         "parent": null
+        }
+       ],
+       "pageInfo": {
+        "hasNextPage": false,
+        "endCursor": null
+       }
+      },
+      "attachments": {
+       "nodes": [],
+       "pageInfo": {
+        "hasNextPage": false,
+        "endCursor": null
+       }
+      },
+      "relations": {
+       "nodes": [],
+       "pageInfo": {
+        "hasNextPage": false,
+        "endCursor": null
+       }
+      },
+      "history": {
+       "nodes": [
+        {
+         "id": "web-h24",
+         "createdAt": "2026-11-24T10:00:00.000Z",
+         "botActor": {
+          "type": "integration",
+          "name": "Release bot"
+         },
+         "addedToReleases": [
+          {
+           "name": "Web 3.1"
+          }
+         ],
+         "removedFromReleases": [
+          {
+           "name": "Web 3.0"
+          }
+         ]
+        },
+        {
+         "id": "web-h22",
+         "createdAt": "2026-11-22T10:00:00.000Z",
+         "actor": {
+          "id": "u-ada",
+          "name": "Ada Admin"
+         },
+         "updatedDescription": true,
+         "descriptionUpdatedBy": [
+          {
+           "id": "u-eve",
+           "name": "Eve Engineer"
+          },
+          {
+           "id": "u-ada",
+           "name": "Ada Admin"
+          }
+         ],
+         "fromPriority": 1,
+         "toPriority": 3
+        },
+        {
+         "id": "web-h20",
+         "createdAt": "2026-11-20T10:00:00.000Z",
+         "botActor": {
+          "type": "integration",
+          "name": "SLA monitor"
+         },
+         "fromSlaBreached": false,
+         "toSlaBreached": true
+        },
+        {
+         "id": "web-h19",
+         "createdAt": "2026-11-19T10:00:00.000Z",
+         "actor": {
+          "id": "u-ada",
+          "name": "Ada Admin"
+         },
+         "attachmentId": "att-web",
+         "attachment": {
+          "title": "Response headers"
+         }
+        },
+        {
+         "id": "web-h17",
+         "createdAt": "2026-11-17T10:00:00.000Z",
+         "actor": {
+          "id": "u-old",
+          "name": "Former teammate"
+         },
+         "removedLabelIds": [
+          "deleted-label"
+         ],
+         "removedLabels": []
+        }
+       ],
+       "pageInfo": {
+        "hasNextPage": true,
+        "endCursor": "web-events-older"
+       }
+      }
+     }
+    ]
+   }
+  }
+ }
+}

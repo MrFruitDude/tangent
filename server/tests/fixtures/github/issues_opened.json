@@ -1,0 +1,21 @@
+{
+  "action": "opened",
+  "issue": {
+    "id": 3000101,
+    "node_id": "I_kwDOAAAB",
+    "number": 41,
+    "title": "Crash when the laptop wakes from sleep",
+    "body": "Steps: close the lid, open it again.",
+    "state": "open",
+    "state_reason": null,
+    "html_url": "https://github.com/tangent-dev/tangent/issues/41",
+    "user": { "login": "octo-reporter", "id": 6001, "type": "User", "avatar_url": "https://avatars.githubusercontent.com/u/6001" },
+    "assignees": [{ "login": "maya", "id": 5001 }],
+    "labels": [{ "id": 1, "name": "bug" }, { "id": 2, "name": "priority: high" }],
+    "created_at": "2026-12-10T09:00:00Z",
+    "updated_at": "2026-12-10T09:00:00Z"
+  },
+  "repository": { "id": 901, "name": "tangent", "full_name": "tangent-dev/tangent", "private": false },
+  "installation": { "id": 4100 },
+  "sender": { "login": "octo-reporter", "id": 6001, "type": "User" }
+}

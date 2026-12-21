@@ -1,0 +1,25 @@
+{
+  "name": "tangent-zapier",
+  "version": "1.0.0",
+  "description": "Zapier integration for Tangent, the self-hosted issue tracker: triggers for new and updated issues, comments, projects and project updates; actions to create and update issues, add comments and attachments, and create projects.",
+  "main": "index.js",
+  "private": true,
+  "license": "MIT",
+  "scripts": {
+    "test": "jest --runInBand",
+    "validate": "node test/validate.js"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "dependencies": {
+    "zapier-platform-core": "19.3.0"
+  },
+  "devDependencies": {
+    "jest": "30.5.2"
+  },
+  "jest": {
+    "testEnvironment": "node",
+    "testTimeout": 60000
+  }
+}

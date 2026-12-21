@@ -1,0 +1,13 @@
+{
+  "action": "created",
+  "installation": {
+    "id": 4100,
+    "account": { "login": "tangent-dev", "id": 77001, "type": "Organization" },
+    "repository_selection": "selected",
+    "suspended_at": null
+  },
+  "repositories": [
+    { "id": 901, "name": "tangent", "full_name": "tangent-dev/tangent", "private": false }
+  ],
+  "sender": { "login": "maya", "id": 5001 }
+}

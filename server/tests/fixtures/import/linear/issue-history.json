@@ -1,0 +1,54 @@
+{
+ "data": {
+  "issue": {
+   "history": {
+    "nodes": [
+     {
+      "createdAt": "2026-11-05T10:00:00.000Z",
+      "actor": {
+       "id": "u-eve",
+       "name": "Eve Engineer"
+      },
+      "addedLabels": [
+       {
+        "name": "Feature"
+       }
+      ],
+      "removedLabels": [],
+      "id": "issue-history-0"
+     },
+     {
+      "createdAt": "2026-11-04T10:00:00.000Z",
+      "actor": {
+       "id": "u-ada",
+       "name": "Ada Admin"
+      },
+      "fromAssignee": null,
+      "toAssignee": {
+       "name": "Eve Engineer"
+      },
+      "id": "issue-history-1"
+     },
+     {
+      "createdAt": "2026-11-03T10:00:00.000Z",
+      "actor": {
+       "id": "u-ada",
+       "name": "Ada Admin"
+      },
+      "fromState": {
+       "name": "Todo"
+      },
+      "toState": {
+       "name": "In Progress"
+      },
+      "id": "issue-history-2"
+     }
+    ],
+    "pageInfo": {
+     "hasNextPage": false,
+     "endCursor": null
+    }
+   }
+  }
+ }
+}

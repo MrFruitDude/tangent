@@ -1,0 +1,6 @@
+{
+  "timestamp": 1765271700000,
+  "webhookEvent": "comment_created",
+  "comment": {"id": "20001", "author": {"accountId": "acc-ola", "displayName": "Ola Jira"}, "body": "Reproduced on *staging*.", "created": "2026-12-09T09:20:00.000+0000"},
+  "issue": {"id": "10001", "key": "ENG-1", "fields": {"summary": "Checkout fails for EU cards"}}
+}

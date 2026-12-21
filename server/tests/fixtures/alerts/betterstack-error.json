@@ -1,0 +1,22 @@
+{
+  "data": {
+    "id": "a1b2c3d4e5",
+    "type": "error",
+    "attributes": {
+      "event": "new_error",
+      "application_id": 4821,
+      "application_name": "Backend API",
+      "team_id": 12345,
+      "error_url": "https://errors.betterstack.test/team/12345/errors/a1b2c3d4e5?s=4821",
+      "error_type": "ActiveRecord::RecordNotFound",
+      "error_message": "Couldn't find User with 'id'=999",
+      "call_site_function": "UsersController#show",
+      "call_site_file": "app/controllers/users_controller.rb",
+      "first_seen": "2026-07-02T09:14:03Z",
+      "last_seen": "2026-07-02T09:14:03Z",
+      "environment": "production",
+      "notify_threshold": null,
+      "previous_state": null
+    }
+  }
+}

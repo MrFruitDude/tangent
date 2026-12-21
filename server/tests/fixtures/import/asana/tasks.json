@@ -1,0 +1,93 @@
+{
+ "data": [
+  {
+   "gid": "1301",
+   "resource_type": "task",
+   "name": "Design the hero section",
+   "notes": "Two variants for review.",
+   "completed": false,
+   "completed_at": null,
+   "created_at": "2026-11-02T10:00:00.000Z",
+   "modified_at": "2026-11-22T10:00:00.000Z",
+   "due_on": "2026-12-15",
+   "assignee": {
+    "gid": "1201",
+    "name": "Dana Designer",
+    "email": "dana@example.com",
+    "resource_type": "user"
+   },
+   "created_by": {
+    "gid": "1202",
+    "name": "Ada Admin",
+    "email": "ada@example.com",
+    "resource_type": "user"
+   },
+   "tags": [
+    {
+     "gid": "t1",
+     "name": "Design",
+     "color": "dark-pink"
+    }
+   ],
+   "memberships": [
+    {
+     "project": {
+      "gid": "1100"
+     },
+     "section": {
+      "gid": "s-In progress",
+      "name": "In progress"
+     }
+    }
+   ],
+   "dependencies": [
+    {
+     "gid": "1303"
+    }
+   ],
+   "num_subtasks": 1,
+   "parent": null,
+   "permalink_url": "https://app.asana.com/0/1100/1301"
+  },
+  {
+   "gid": "1303",
+   "resource_type": "task",
+   "name": "Pick a font",
+   "notes": "",
+   "completed": true,
+   "completed_at": "2026-11-22T10:00:00.000Z",
+   "created_at": "2026-11-02T10:00:00.000Z",
+   "modified_at": "2026-11-22T10:00:00.000Z",
+   "due_on": null,
+   "assignee": {
+    "gid": "1201",
+    "name": "Dana Designer",
+    "email": "dana@example.com",
+    "resource_type": "user"
+   },
+   "created_by": {
+    "gid": "1202",
+    "name": "Ada Admin",
+    "email": "ada@example.com",
+    "resource_type": "user"
+   },
+   "tags": [],
+   "memberships": [
+    {
+     "project": {
+      "gid": "1100"
+     },
+     "section": {
+      "gid": "s-Done",
+      "name": "Done"
+     }
+    }
+   ],
+   "dependencies": [],
+   "num_subtasks": 0,
+   "parent": null,
+   "permalink_url": "https://app.asana.com/0/1100/1303"
+  }
+ ],
+ "next_page": null
+}

@@ -1,0 +1,59 @@
+{
+  "action": "created",
+  "comment": {
+    "id": 990002,
+    "body": "This loop runs once per issue; move it out?",
+    "path": "server/src/sync.rs",
+    "html_url": "https://github.com/tangent-dev/tangent/pull/7#discussion_r990002",
+    "user": {
+      "login": "sam",
+      "id": 5002,
+      "type": "User"
+    }
+  },
+  "pull_request": {
+    "id": 880007,
+    "number": 7,
+    "html_url": "https://github.com/tangent-dev/tangent/pull/7",
+    "state": "open",
+    "draft": false,
+    "merged": false,
+    "merged_at": null,
+    "closed_at": null,
+    "updated_at": "2026-12-01T09:00:00Z",
+    "title": "Speed up sync bootstrap",
+    "body": "Fixes TNG-2.\n\nWhile here I noticed TNG-3 needs a cleanup too.",
+    "user": {
+      "login": "maya",
+      "id": 5001
+    },
+    "head": {
+      "ref": "maya/tng-1-sync-bootstrap",
+      "sha": "a1b2c3d"
+    },
+    "base": {
+      "ref": "main",
+      "sha": "0f9e8d7"
+    },
+    "requested_reviewers": [],
+    "requested_teams": [],
+    "labels": [
+      {
+        "name": "QA"
+      }
+    ]
+  },
+  "repository": {
+    "id": 901,
+    "name": "tangent",
+    "full_name": "tangent-dev/tangent",
+    "private": false
+  },
+  "installation": {
+    "id": 4100
+  },
+  "sender": {
+    "login": "sam",
+    "id": 5002
+  }
+}

@@ -1,0 +1,13 @@
+{
+  "type": "ErrorNoteCreatedNotification",
+  "comment": "Fixed by the migration in #812.",
+  "user": "lee@example.com",
+  "error": {
+    "id": 4242,
+    "exception_class": "Illuminate\\Database\\QueryException",
+    "project": {
+      "id": 77,
+      "name": "Shop"
+    }
+  }
+}

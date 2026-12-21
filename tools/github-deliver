@@ -1,0 +1,11 @@
+#!/bin/sh
+# Sign a GitHub webhook payload with TANGENT_GITHUB_WEBHOOK_SECRET (as GitHub does) and POST it
+# to a Tangent server. For evidence runs and local testing; prints the server's reply.
+#
+#   tools/github-deliver <event> <payload.json> [server]   (server defaults to $EVIDENCE_SERVER)
+set -eu
+SERVER="${3:-${EVIDENCE_SERVER:-http://127.0.0.1:7878}}"
+SIG=$(openssl dgst -sha256 -hmac "$TANGENT_GITHUB_WEBHOOK_SECRET" -r "$2" | cut -d' ' -f1)
+curl -s -X POST "$SERVER/api/github/webhook" -H "content-type: application/json" -H "x-github-event: $1" \
+  -H "x-hub-signature-256: sha256=$SIG" --data-binary @"$2"
+echo

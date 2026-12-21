@@ -1,0 +1,9 @@
+{
+  "Acme quarterly review": {"findings": [
+    {"title": "CSV export garbles accented characters", "summary": "Exports open with garbled names in Excel. Accented characters become question marks.", "reason": "Their finance team rebuilds every export by hand before month-end.",
+     "quotes": [{"speaker": "Dana Ruiz", "text": "Every name with an accent turns into question marks when we open the CSV in Excel.", "at": "03:10"}, {"speaker": "Dana", "text": "We fix it by hand every month.", "at": "03:42"}], "team": null, "template": null},
+    {"title": "Let admins schedule exports weekly", "summary": "Admins want exports to run on a weekly schedule.", "reason": "Someone clicks Export every Monday morning.",
+     "quotes": [{"speaker": "Lee Park", "text": "We'd love to schedule exports weekly instead of clicking every Monday.", "at": "10:00"}, {"speaker": "Dana Ruiz", "text": "Yes, weekly would save us an hour.", "at": "10:20"}], "team": null, "template": null}
+  ]},
+  "Initech onboarding": {"findings": []}
+}

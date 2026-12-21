@@ -1,0 +1,14 @@
+{
+  "action": "completed",
+  "check_suite": {
+    "id": 770001,
+    "head_branch": "maya/tng-1-sync-bootstrap",
+    "head_sha": "a1b2c3d",
+    "status": "completed",
+    "conclusion": "success",
+    "pull_requests": [ { "id": 880007, "number": 7, "head": { "ref": "maya/tng-1-sync-bootstrap", "sha": "a1b2c3d" }, "base": { "ref": "main", "sha": "0f9e8d7" } } ]
+  },
+  "repository": { "id": 901, "name": "tangent", "full_name": "tangent-dev/tangent", "private": false },
+  "installation": { "id": 4100 },
+  "sender": { "login": "github-actions[bot]", "id": 41898282, "type": "Bot" }
+}

@@ -1,0 +1,149 @@
+{
+ "data": {
+  "customViews": {
+   "nodes": [
+    {
+     "id": "iv-platform-priorities",
+     "name": "Platform priorities",
+     "description": "Shared initiative view",
+     "shared": true,
+     "team": null,
+     "modelName": "Initiative",
+     "initiativeFilterData": {
+      "status": {
+       "eq": "Active"
+      },
+      "priority": {
+       "in": [
+        1,
+        2
+       ]
+      },
+      "owner": {
+       "id": {
+        "eq": "u-ada"
+       }
+      },
+      "leadTeam": {
+       "id": {
+        "eq": "t-plat"
+       }
+      },
+      "targetDate": {
+       "gte": "2027-01-01"
+      }
+     },
+     "organizationViewPreferences": {
+      "preferences": {
+       "initiativeGrouping": "owner",
+       "initiativesViewOrdering": "priority"
+      }
+     },
+     "filterData": {}
+    },
+    {
+     "id": "iv-completed-goals",
+     "name": "Completed goals",
+     "description": "Shared initiative view",
+     "shared": true,
+     "team": null,
+     "modelName": "Initiative",
+     "initiativeFilterData": {
+      "status": {
+       "eq": "Completed"
+      },
+      "name": {
+       "containsIgnoreCase": "platform"
+      }
+     },
+     "organizationViewPreferences": {
+      "preferences": {
+       "initiativeGrouping": "none",
+       "initiativesViewOrdering": "updatedAt"
+      }
+     },
+     "filterData": {}
+    },
+    {
+     "id": "iv-needs-attention",
+     "name": "Needs attention",
+     "description": "Shared initiative view",
+     "shared": true,
+     "team": null,
+     "modelName": "Initiative",
+     "initiativeFilterData": {
+      "or": [
+       {
+        "health": {
+         "eq": "offTrack"
+        }
+       },
+       {
+        "health": {
+         "eq": "atRisk"
+        }
+       }
+      ]
+     },
+     "organizationViewPreferences": {
+      "preferences": {
+       "initiativeGrouping": "health",
+       "initiativesViewOrdering": "status"
+      }
+     },
+     "filterData": {}
+    },
+    {
+     "id": "iv-foreign-owner",
+     "name": "Foreign owner",
+     "description": "Shared initiative view",
+     "shared": true,
+     "team": null,
+     "modelName": "Initiative",
+     "initiativeFilterData": {
+      "owner": {
+       "id": {
+        "eq": "missing"
+       }
+      }
+     },
+     "organizationViewPreferences": {
+      "preferences": {
+       "initiativeGrouping": "status",
+       "initiativesViewOrdering": "priority"
+      }
+     },
+     "filterData": {}
+    },
+    {
+     "id": "iv-project-teams",
+     "name": "Project teams",
+     "description": "Shared initiative view",
+     "shared": true,
+     "team": null,
+     "modelName": "Initiative",
+     "initiativeFilterData": {
+      "teams": {
+       "some": {
+        "id": {
+         "eq": "t-plat"
+        }
+       }
+      }
+     },
+     "organizationViewPreferences": {
+      "preferences": {
+       "initiativeGrouping": "status",
+       "initiativesViewOrdering": "priority"
+      }
+     },
+     "filterData": {}
+    }
+   ],
+   "pageInfo": {
+    "hasNextPage": false,
+    "endCursor": null
+   }
+  }
+ }
+}

@@ -1,0 +1,16 @@
+Return-Path: <bob@acme.test>
+Delivered-To: help@acme.test
+From: Bob Stone <bob@acme.test>
+To: IT help <help@acme.test>
+Subject: VPN drops every hour
+Date: Fri, 15 Jan 2027 10:00:30 +0000
+Message-ID: <req-1@mail.acme.test>
+MIME-Version: 1.0
+Content-Type: text/plain; charset=utf-8
+
+Hi,
+
+Since the office move my VPN connection drops every hour on the hour.
+I'm on the Berlin network.
+
+Bob

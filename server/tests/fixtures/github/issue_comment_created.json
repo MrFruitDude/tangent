@@ -1,0 +1,20 @@
+{
+  "action": "created",
+  "issue": {
+    "id": 3000101,
+    "number": 41,
+    "title": "Crash when the laptop wakes from sleep",
+    "state": "open",
+    "html_url": "https://github.com/tangent-dev/tangent/issues/41",
+    "user": { "login": "octo-reporter", "id": 6001 }
+  },
+  "comment": {
+    "id": 880001,
+    "body": "Still happens on the latest build.",
+    "html_url": "https://github.com/tangent-dev/tangent/issues/41#issuecomment-880001",
+    "user": { "login": "octo-reporter", "id": 6001, "type": "User", "avatar_url": "https://avatars.githubusercontent.com/u/6001" }
+  },
+  "repository": { "id": 901, "name": "tangent", "full_name": "tangent-dev/tangent", "private": false },
+  "installation": { "id": 4100 },
+  "sender": { "login": "octo-reporter", "id": 6001, "type": "User" }
+}

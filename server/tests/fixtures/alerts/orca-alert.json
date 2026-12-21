@@ -1,0 +1,21 @@
+{
+  "type_string": "S3 bucket is publicly readable",
+  "asset_name": "prod-invoices-archive",
+  "category": "Data at risk",
+  "source": "Orca Scan",
+  "account_name": "prod-aws",
+  "description": "The bucket policy grants s3:GetObject to *.",
+  "details": "Policy statement 2 allows Principal \"*\".",
+  "recommendation": "Remove the public statement and use signed URLs.",
+  "alert_labels": ["pii", "internet_facing"],
+  "asset_tags_info_list": ["env|prod", "owner|sam@example.com"],
+  "state": {
+    "alert_id": "orca-77120",
+    "status": "open",
+    "severity": "hazardous",
+    "risk_level": "high",
+    "score": 6.4,
+    "created_at": "2026-12-08T08:00:00+00:00",
+    "last_updated": "2026-12-08T08:00:00+00:00"
+  }
+}

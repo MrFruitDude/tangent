@@ -1,0 +1,17 @@
+{
+ "data": {
+  "team": {
+   "members": {
+    "nodes": [
+     {
+      "id": "u-ada"
+     }
+    ],
+    "pageInfo": {
+     "hasNextPage": true,
+     "endCursor": "roster-next"
+    }
+   }
+  }
+ }
+}

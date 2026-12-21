@@ -1,0 +1,11 @@
+{
+  "type": "conversation", "id": "215", "title": "Export to CSV drops rows", "state": "closed",
+  "source": {"id": "src1", "type": "conversation", "body": "<p>When I export my board to CSV, rows past 500 are missing.</p>", "author": {"type": "user", "id": "c1", "name": "Lee Park", "email": "lee@initech.io"}, "attachments": [{"name": "export.csv", "url": "https://downloads.intercomcdn.com/i/o/export.csv"}]},
+  "contacts": {"type": "contact.list", "contacts": [{"type": "contact", "id": "c1"}]},
+  "conversation_parts": {"type": "conversation_part.list", "conversation_parts": [
+    {"id": "p1", "part_type": "comment", "body": "<p>Which browser do you use?</p>", "author": {"type": "admin", "id": "814", "name": "Sam Agent"}, "attachments": []},
+    {"id": "p2", "part_type": "comment", "body": "<p>Safari 18 on a Mac.</p>", "author": {"type": "user", "id": "c1", "name": "Lee Park"}, "attachments": []},
+    {"id": "p3", "part_type": "note", "body": "<p>Internal: likely the pagination bug</p>", "author": {"type": "admin", "id": "814", "name": "Sam Agent"}, "attachments": []},
+    {"id": "p4", "part_type": "close", "body": null, "author": {"type": "admin", "id": "814", "name": "Sam Agent"}, "attachments": []}
+  ]}
+}

@@ -1,0 +1,19 @@
+{
+ "data": {
+  "issue": {
+   "attachments": {
+    "nodes": [
+     {
+      "title": "Design spec",
+      "url": "https://example.com/spec",
+      "id": "issue-attachments-0"
+     }
+    ],
+    "pageInfo": {
+     "hasNextPage": false,
+     "endCursor": null
+    }
+   }
+  }
+ }
+}

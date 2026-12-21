@@ -1,0 +1,39 @@
+[
+ {
+  "method": "GET",
+  "path": "/workspaces",
+  "file": "workspaces.json",
+  "auth": "Bearer 2/recorded"
+ },
+ {
+  "method": "GET",
+  "path": "/projects",
+  "match": "workspace=1000",
+  "file": "projects.json"
+ },
+ {
+  "method": "GET",
+  "path": "/projects/1100/tasks",
+  "file": "tasks.json"
+ },
+ {
+  "method": "GET",
+  "path": "/tasks/1301/subtasks",
+  "file": "subtasks.json"
+ },
+ {
+  "method": "GET",
+  "path": "/tasks/1301/stories",
+  "file": "stories-1301.json"
+ },
+ {
+  "method": "GET",
+  "path": "/tasks/1302/stories",
+  "file": "empty.json"
+ },
+ {
+  "method": "GET",
+  "path": "/tasks/1303/stories",
+  "file": "empty.json"
+ }
+]

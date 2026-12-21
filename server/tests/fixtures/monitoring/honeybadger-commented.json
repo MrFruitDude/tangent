@@ -1,0 +1,27 @@
+{
+  "event": "commented",
+  "message": "Ana commented on NoMethodError",
+  "actor": {
+    "id": 5,
+    "name": "Ana Ops",
+    "email": "ana@example.com"
+  },
+  "project": {
+    "id": 1001,
+    "name": "Billing API"
+  },
+  "fault": {
+    "project_id": 1001,
+    "klass": "NoMethodError",
+    "id": 2002,
+    "url": "https://app.honeybadger.io/projects/1001/faults/2002"
+  },
+  "comment": {
+    "id": 9001,
+    "body": "Only happens for invoices without line items.",
+    "author": {
+      "name": "Ana Ops",
+      "email": "ana@example.com"
+    }
+  }
+}

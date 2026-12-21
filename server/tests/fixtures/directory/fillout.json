@@ -1,0 +1,18 @@
+{
+  "formId": "vcRvx9Hf1Sus",
+  "formName": "Feature request",
+  "submission": {
+    "submissionId": "ab9bf1e2-0001-4c1a-9a0b-1f2e3d4c5b6a",
+    "submissionTime": "2026-12-08T09:14:12.000Z",
+    "lastUpdatedAt": "2026-12-08T09:14:12.000Z",
+    "questions": [
+      { "id": "5Cfq", "name": "Title", "type": "ShortAnswer", "value": "Bulk edit due dates" },
+      { "id": "kL2p", "name": "Email", "type": "EmailInput", "value": "lee@customer.test" },
+      { "id": "nM3q", "name": "Why", "type": "LongAnswer", "value": "We move 40 issues every sprint." },
+      { "id": "pQ4r", "name": "Plan", "type": "MultipleChoice", "value": "Business" },
+      { "id": "aT5u", "name": "Mockup", "type": "FileUpload", "value": [{ "filename": "mock.pdf", "url": "https://files.fillout.test/mock.pdf" }] }
+    ],
+    "calculations": [{ "id": "c1", "name": "Score", "type": "number", "value": "8" }],
+    "urlParameters": [{ "id": "ref", "name": "ref", "value": "changelog" }]
+  }
+}

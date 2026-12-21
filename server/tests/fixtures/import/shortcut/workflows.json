@@ -1,0 +1,23 @@
+[
+ {
+  "id": 500000000,
+  "name": "Engineering",
+  "states": [
+   {
+    "id": 500000001,
+    "name": "Unstarted",
+    "type": "unstarted"
+   },
+   {
+    "id": 500000002,
+    "name": "In Development",
+    "type": "started"
+   },
+   {
+    "id": 500000003,
+    "name": "Completed",
+    "type": "done"
+   }
+  ]
+ }
+]

@@ -1,0 +1,9 @@
+{
+ "data": [
+  {
+   "gid": "1000",
+   "name": "Acme",
+   "resource_type": "workspace"
+  }
+ ]
+}

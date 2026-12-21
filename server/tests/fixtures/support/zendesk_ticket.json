@@ -1,0 +1,5 @@
+{
+  "ticket": {"id": 4512, "subject": "Sync stops after my laptop wakes up", "status": "solved", "requester_id": 101, "organization_id": 900, "description": "After my laptop wakes from sleep, sync stops until I restart the app."},
+  "users": [{"id": 101, "name": "Jane Cooper", "email": "jane@globex.com"}],
+  "organizations": [{"id": 900, "name": "Globex", "domain_names": ["globex.com"]}]
+}

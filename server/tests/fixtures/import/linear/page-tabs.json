@@ -1,0 +1,88 @@
+{
+ "data": {
+  "customViews": {
+   "nodes": [
+    {
+     "id": "t-project",
+     "name": "Priority fixes",
+     "description": "Urgent and high priority issues",
+     "filterData": {
+      "priority": {
+       "in": [
+        1,
+        2
+       ]
+      }
+     },
+     "projectFilterData": null,
+     "modelName": "Issue",
+     "team": null,
+     "shared": true,
+     "organizationViewPreferences": {
+      "preferences": {
+       "layout": "list",
+       "issueGrouping": "status"
+      }
+     }
+    },
+    {
+     "id": "t-secondary",
+     "name": "Urgent errors",
+     "description": null,
+     "filterData": {
+      "priority": {
+       "in": [
+        1,
+        2
+       ]
+      }
+     },
+     "projectFilterData": null,
+     "modelName": "Issue",
+     "team": null,
+     "shared": true,
+     "organizationViewPreferences": null
+    },
+    {
+     "id": "t-private",
+     "name": "Personal issue",
+     "description": null,
+     "filterData": {},
+     "projectFilterData": null,
+     "modelName": "Issue",
+     "team": null,
+     "shared": false,
+     "organizationViewPreferences": null
+    },
+    {
+     "id": "t-wrong-team",
+     "name": "Not a page",
+     "description": null,
+     "filterData": {},
+     "projectFilterData": null,
+     "modelName": "Issue",
+     "team": {
+      "id": "t-plat"
+     },
+     "shared": true,
+     "organizationViewPreferences": null
+    },
+    {
+     "id": "t-wrong-type",
+     "name": "Not a list",
+     "description": null,
+     "filterData": {},
+     "projectFilterData": null,
+     "modelName": "Initiative",
+     "team": null,
+     "shared": true,
+     "organizationViewPreferences": null
+    }
+   ],
+   "pageInfo": {
+    "hasNextPage": true,
+    "endCursor": "tabs-next"
+   }
+  }
+ }
+}

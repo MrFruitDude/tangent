@@ -1,0 +1,142 @@
+{
+ "data": {
+  "customViews": {
+   "nodes": [
+    {
+     "id": "ptv-1",
+     "name": "My Web board",
+     "team": {
+      "id": "t-web"
+     },
+     "modelName": "Project",
+     "shared": false,
+     "owner": {
+      "id": "u-eve"
+     },
+     "projectFilterData": {
+      "lead": {
+       "id": {
+        "eq": "u-eve"
+       }
+      }
+     },
+     "viewPreferencesValues": {
+      "projectLayout": "board",
+      "projectGrouping": "statusType",
+      "projectViewOrdering": "priority"
+     }
+    },
+    {
+     "id": "ptv-2",
+     "name": "Platform notebook",
+     "team": {
+      "id": "t-plat"
+     },
+     "modelName": "Project",
+     "shared": false,
+     "owner": {
+      "id": "u-eve"
+     },
+     "projectFilterData": {},
+     "viewPreferencesValues": {
+      "projectLayout": "list",
+      "projectGrouping": "none",
+      "projectViewOrdering": "priority"
+     }
+    },
+    {
+     "id": "ptv-3",
+     "name": "Personal guest plan",
+     "team": {
+      "id": "t-web"
+     },
+     "modelName": "Project",
+     "shared": false,
+     "owner": {
+      "id": "u-gus"
+     },
+     "projectFilterData": {},
+     "viewPreferencesValues": {
+      "projectLayout": "list",
+      "projectGrouping": "none",
+      "projectViewOrdering": "priority"
+     }
+    },
+    {
+     "id": "ptv-4",
+     "name": "Hidden project owner",
+     "team": null,
+     "modelName": "Project",
+     "shared": false,
+     "owner": {
+      "id": "u-eve"
+     },
+     "projectFilterData": {},
+     "viewPreferencesValues": {
+      "projectLayout": "list",
+      "projectGrouping": "none",
+      "projectViewOrdering": "priority"
+     }
+    },
+    {
+     "id": "ptv-5",
+     "name": "Unselected team",
+     "team": {
+      "id": "t-other"
+     },
+     "modelName": "Project",
+     "shared": false,
+     "owner": {
+      "id": "u-eve"
+     },
+     "projectFilterData": {},
+     "viewPreferencesValues": {
+      "projectLayout": "list",
+      "projectGrouping": "none",
+      "projectViewOrdering": "priority"
+     }
+    },
+    {
+     "id": "ptv-6",
+     "name": "Shared response",
+     "team": {
+      "id": "t-web"
+     },
+     "modelName": "Project",
+     "shared": true,
+     "owner": {
+      "id": "u-eve"
+     },
+     "projectFilterData": {},
+     "viewPreferencesValues": {
+      "projectLayout": "list",
+      "projectGrouping": "none",
+      "projectViewOrdering": "priority"
+     }
+    },
+    {
+     "id": "ptv-7",
+     "name": "Wrong kind",
+     "team": {
+      "id": "t-web"
+     },
+     "modelName": "Issue",
+     "shared": false,
+     "owner": {
+      "id": "u-eve"
+     },
+     "projectFilterData": {},
+     "viewPreferencesValues": {
+      "projectLayout": "list",
+      "projectGrouping": "none",
+      "projectViewOrdering": "priority"
+     }
+    }
+   ],
+   "pageInfo": {
+    "hasNextPage": true,
+    "endCursor": "private-team-projects-next"
+   }
+  }
+ }
+}

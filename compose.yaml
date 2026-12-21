@@ -1,0 +1,25 @@
+name: tangent
+services:
+  server:
+    build: .
+    restart: unless-stopped
+    stop_grace_period: 30s
+    ports:
+      - "127.0.0.1:${TANGENT_PORT:-7878}:7878"
+    volumes:
+      - data:/data
+    environment:
+      TANGENT_PUBLIC_URL: ${TANGENT_PUBLIC_URL:-http://127.0.0.1:${TANGENT_PORT:-7878}}
+      TANGENT_SERVER_NAME: ${TANGENT_SERVER_NAME:-Tangent}
+      TANGENT_ADMIN_EMAIL:
+      TANGENT_SMTP_URL:
+      TANGENT_MAIL_FROM:
+      TANGENT_TUNNEL_TOKEN:
+      TANGENT_TRUSTED_PROXIES:
+    healthcheck:
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 15s
+volumes:
+  data:

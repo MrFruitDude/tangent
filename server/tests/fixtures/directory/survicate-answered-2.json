@@ -1,0 +1,15 @@
+{
+  "messageId": "d1a9c1ab0000aaaa0000bbbb0000cccc",
+  "deliveryTries": 0,
+  "event": {
+    "questionAnswered": {
+      "responseUuid": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
+      "survey": { "id": "b92b6ecae6dd7207", "name": "Satisfaction" },
+      "url": "https://survey.survicate.com/43f2d5789346d6ad",
+      "timestamp": "2026-12-08T06:47:10+00:00",
+      "respondent": { "id": 1932, "uuid": "e2f1", "attributes": { "email": "jo@customer.test" } },
+      "question": { "id": 12124, "body": "What should we fix first?" },
+      "text": "Reply faster to tickets"
+    }
+  }
+}

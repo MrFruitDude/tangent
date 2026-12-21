@@ -1,0 +1,168 @@
+{
+ "issues": [
+  {
+   "id": "10003",
+   "key": "ENG-4",
+   "self": "{BASE}/rest/api/2/issue/10003",
+   "fields": {
+    "project": {
+     "id": "10000",
+     "key": "ENG",
+     "name": "Engineering"
+    },
+    "labels": [],
+    "components": [],
+    "attachment": [],
+    "comment": {
+     "comments": [],
+     "total": 0
+    },
+    "issuelinks": [],
+    "resolution": null,
+    "duedate": null,
+    "assignee": null,
+    "reporter": {
+     "accountId": "5b10ac8d82e05b22cc7d4ef5",
+     "displayName": "Ada Admin",
+     "emailAddress": "ada@example.com",
+     "active": true
+    },
+    "priority": {
+     "name": "Medium"
+    },
+    "timeoriginalestimate": 7200,
+    "customfield_10016": null,
+    "parent": {
+     "id": "10001",
+     "key": "ENG-2",
+     "fields": {
+      "issuetype": {
+       "name": "Story"
+      }
+     }
+    },
+    "description": null,
+    "summary": "Write retry test",
+    "issuetype": {
+     "name": "Sub-task"
+    },
+    "status": {
+     "name": "To Do",
+     "statusCategory": {
+      "key": "new",
+      "name": "To Do"
+     }
+    },
+    "created": "2026-11-21T08:00:00.000+0000",
+    "updated": "2026-11-21T08:00:00.000+0000"
+   }
+  },
+  {
+   "id": "10004",
+   "key": "ENG-5",
+   "self": "{BASE}/rest/api/2/issue/10004",
+   "fields": {
+    "project": {
+     "id": "10000",
+     "key": "ENG",
+     "name": "Engineering"
+    },
+    "labels": [],
+    "components": [],
+    "attachment": [],
+    "comment": {
+     "comments": [],
+     "total": 0
+    },
+    "issuelinks": [],
+    "resolution": null,
+    "duedate": null,
+    "assignee": null,
+    "reporter": {
+     "accountId": "5b10a2844c20165700ede21g",
+     "displayName": "Bob Builder",
+     "emailAddress": "bob@example.com",
+     "active": true
+    },
+    "priority": {
+     "name": "Low"
+    },
+    "timeoriginalestimate": null,
+    "customfield_10016": null,
+    "parent": null,
+    "description": null,
+    "summary": "Old idea: offline mode",
+    "issuetype": {
+     "name": "Task"
+    },
+    "status": {
+     "name": "Backlog",
+     "statusCategory": {
+      "key": "new",
+      "name": "To Do"
+     }
+    },
+    "created": "2025-01-05T08:00:00.000+0000",
+    "updated": "2025-01-10T08:00:00.000+0000"
+   }
+  },
+  {
+   "id": "10005",
+   "key": "ENG-6",
+   "self": "{BASE}/rest/api/2/issue/10005",
+   "fields": {
+    "project": {
+     "id": "10000",
+     "key": "ENG",
+     "name": "Engineering"
+    },
+    "labels": [],
+    "components": [],
+    "attachment": [],
+    "comment": {
+     "comments": [],
+     "total": 0
+    },
+    "issuelinks": [],
+    "resolution": {
+     "name": "Won't Do"
+    },
+    "duedate": null,
+    "assignee": null,
+    "reporter": {
+     "accountId": "5b10a2844c20165700ede21g",
+     "displayName": "Bob Builder",
+     "emailAddress": "bob@example.com",
+     "active": true
+    },
+    "priority": {
+     "name": "Medium"
+    },
+    "timeoriginalestimate": null,
+    "customfield_10016": null,
+    "parent": null,
+    "description": null,
+    "summary": "Won't fix: IE support",
+    "issuetype": {
+     "name": "Task"
+    },
+    "status": {
+     "name": "Closed",
+     "statusCategory": {
+      "key": "done",
+      "name": "Done"
+     }
+    },
+    "created": "2026-09-05T08:00:00.000+0000",
+    "updated": "2026-09-10T08:00:00.000+0000"
+   }
+  }
+ ],
+ "names": {
+  "summary": "Summary",
+  "customfield_10016": "Story Points",
+  "customfield_10014": "Epic Link",
+  "timeoriginalestimate": "Original Estimate"
+ },
+ "isLast": true
+}

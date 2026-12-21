@@ -1,0 +1,16 @@
+target/
+*.db
+*.db-wal
+*.db-shm
+.build/
+DerivedData/
+*.xcodeproj/
+xcuserdata/
+.DS_Store
+.dev/
+
+# Operator configuration
+.env
+.env.*
+!.env.example
+instance.env

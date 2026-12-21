@@ -1,0 +1,108 @@
+{
+ "data": {
+  "customViews": {
+   "nodes": [
+    {
+     "id": "ppv-5",
+     "name": "My dated projects",
+     "description": "Owner only My dated projects",
+     "owner": {
+      "id": "u-eve"
+     },
+     "modelName": "Project",
+     "shared": false,
+     "team": null,
+     "projectFilterData": {
+      "lead": {
+       "id": {
+        "eq": "u-eve"
+       }
+      },
+      "targetDate": {
+       "null": false
+      },
+      "initiatives": {
+       "some": {
+        "id": {
+         "eq": "in-1"
+        }
+       }
+      }
+     },
+     "viewPreferencesValues": {
+      "projectLayout": "timeline",
+      "projectZoomLevel": "week",
+      "showCompletedProjects": "none"
+     }
+    },
+    {
+     "id": "ppv-6",
+     "name": "Unknown lead",
+     "description": "Owner only Unknown lead",
+     "owner": {
+      "id": "u-eve"
+     },
+     "modelName": "Project",
+     "shared": false,
+     "team": null,
+     "projectFilterData": {
+      "lead": {
+       "id": {
+        "eq": "missing"
+       }
+      }
+     },
+     "viewPreferencesValues": {
+      "projectLayout": "board"
+     }
+    },
+    {
+     "id": "ppv-7",
+     "name": "Hidden team plan",
+     "description": "Owner only Hidden team plan",
+     "owner": {
+      "id": "u-eve"
+     },
+     "modelName": "Project",
+     "shared": false,
+     "team": {
+      "id": "t-web"
+     },
+     "projectFilterData": {},
+     "viewPreferencesValues": {}
+    },
+    {
+     "id": "ppv-8",
+     "name": "Mismatched public plan",
+     "description": "Owner only Mismatched public plan",
+     "owner": {
+      "id": "u-eve"
+     },
+     "modelName": "Project",
+     "shared": true,
+     "team": null,
+     "projectFilterData": {},
+     "viewPreferencesValues": {}
+    },
+    {
+     "id": "ppv-9",
+     "name": "Unrequested issue",
+     "description": "Owner only Unrequested issue",
+     "owner": {
+      "id": "u-eve"
+     },
+     "modelName": "Issue",
+     "shared": false,
+     "team": null,
+     "projectFilterData": {},
+     "viewPreferencesValues": {},
+     "filterData": {}
+    }
+   ],
+   "pageInfo": {
+    "hasNextPage": false,
+    "endCursor": null
+   }
+  }
+ }
+}

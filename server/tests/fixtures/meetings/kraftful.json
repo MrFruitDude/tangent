@@ -1,0 +1,7 @@
+{"_about": "Feedback Kraftful summarized from four sources; two are about the same theme.",
+ "items": [
+  {"source": "call", "theme": "Bulk edit for issue properties", "insight": "Teams triaging 50+ issues a week want to change priority and labels in bulk.", "quote": "We click through every issue one by one.", "url": "https://app.kraftful.com/insights/c-101"},
+  {"source": "survey", "theme": "Dark mode for the web app", "insight": "Survey respondents ask for a dark theme on the web.", "quote": "My eyes hurt after 6pm.", "url": "https://app.kraftful.com/insights/s-22"},
+  {"source": "app review", "theme": "Bulk edit for issue properties", "insight": "", "quote": "Five stars if I could edit many issues at once.", "url": "https://app.kraftful.com/insights/r-7"},
+  {"source": "support ticket", "theme": "Bulk edit for issue properties", "insight": "", "quote": "Is there a way to relabel 200 issues?", "url": "https://app.kraftful.com/insights/t-58"}
+ ]}

@@ -1,0 +1,2394 @@
+{
+ "description": "Shared ViewFilter cases, run by server/tests/viewfilter.rs (cargo test) and apple/TangentKit/Tests/TangentKitTests/ViewFilterFixtureTests.swift (swift test). Each case lists the issue ids its filter matches; a case's optional now and timeZone (the viewer's zone, used when the filter has none) override the top-level ones.",
+ "now": "2026-12-08T03:30:00Z",
+ "timeZone": "UTC",
+ "viewer": "u1",
+ "entities": {
+  "users": [
+   {
+    "id": "u1",
+    "name": "Maya Chen",
+    "color": "#E5484D"
+   },
+   {
+    "id": "u2",
+    "name": "Ola Berg",
+    "color": "#30A46C"
+   }
+  ],
+  "teams": [
+   {
+    "id": "t1",
+    "key": "TNG",
+    "name": "Core",
+    "issue_seq": 5
+   },
+   {
+    "id": "t2",
+    "key": "MOB",
+    "name": "Mobile",
+    "issue_seq": 1
+   },
+   {
+    "id": "t3",
+    "key": "OPS",
+    "name": "Ops",
+    "issue_seq": 1
+   }
+  ],
+  "team_members": [
+   {
+    "id": "tm1",
+    "team_id": "t1",
+    "user_id": "u1"
+   },
+   {
+    "id": "tm2",
+    "team_id": "t2",
+    "user_id": "u1"
+   },
+   {
+    "id": "tm3",
+    "team_id": "t3",
+    "user_id": "u2"
+   }
+  ],
+  "labels": [
+   {
+    "id": "bug",
+    "name": "Bug",
+    "color": "#E5484D"
+   },
+   {
+    "id": "feat",
+    "name": "Feature",
+    "color": "#5E6AD2"
+   },
+   {
+    "id": "ui",
+    "name": "UI",
+    "color": "#30A46C"
+   }
+  ],
+  "workflow_states": [
+   {
+    "id": "s-back",
+    "team_id": "t1",
+    "name": "Backlog",
+    "type": "backlog",
+    "position": 1
+   },
+   {
+    "id": "s-todo",
+    "team_id": "t1",
+    "name": "Todo",
+    "type": "unstarted",
+    "position": 2
+   },
+   {
+    "id": "s-prog",
+    "team_id": "t1",
+    "name": "In Progress",
+    "type": "started",
+    "position": 3
+   },
+   {
+    "id": "s-done",
+    "team_id": "t1",
+    "name": "Done",
+    "type": "completed",
+    "position": 5
+   },
+   {
+    "id": "s-canc",
+    "team_id": "t1",
+    "name": "Canceled",
+    "type": "canceled",
+    "position": 6
+   },
+   {
+    "id": "m-todo",
+    "team_id": "t2",
+    "name": "Todo",
+    "type": "unstarted",
+    "position": 2
+   },
+   {
+    "id": "m-prog",
+    "team_id": "t2",
+    "name": "In Progress",
+    "type": "started",
+    "position": 3
+   },
+   {
+    "id": "o-todo",
+    "team_id": "t3",
+    "name": "Todo",
+    "type": "unstarted",
+    "position": 2
+   }
+  ],
+  "cycles": [
+   {
+    "id": "c1",
+    "team_id": "t1",
+    "number": 1,
+    "starts_at": "2026-12-07T00:00:00.000Z",
+    "ends_at": "2026-12-21T00:00:00.000Z",
+    "created_at": "2026-11-20T00:00:00.000Z"
+   }
+  ],
+  "issues": [
+   {
+    "id": "i1",
+    "estimate": 0,
+    "team_id": "t1",
+    "number": 1,
+    "title": "Sync engine: résumé on reconnect",
+    "state_id": "s-prog",
+    "priority": 2,
+    "sort_order": 7,
+    "label_ids": [
+     "bug",
+     "ui"
+    ],
+    "assignee_id": "u1",
+    "creator_id": "u2",
+    "due_date": "2026-12-08",
+    "project_id": "p1",
+    "cycle_id": "c1",
+    "milestone_id": "ms1",
+    "created_at": "2026-11-01T10:00:00.000Z",
+    "started_at": "2026-12-07T20:00:00.000Z",
+    "cycle_added_at": "2026-12-07T09:00:00.000Z"
+   },
+   {
+    "id": "i2",
+    "estimate": 3,
+    "team_id": "t1",
+    "number": 2,
+    "title": "Board view",
+    "state_id": "s-todo",
+    "priority": 1,
+    "sort_order": 6,
+    "label_ids": [
+     "feat",
+     "bug"
+    ],
+    "creator_id": "u1",
+    "created_at": "2026-12-07T23:30:00.000Z"
+   },
+   {
+    "id": "i3",
+    "estimate": 5,
+    "team_id": "t1",
+    "number": 3,
+    "title": "Old finished work",
+    "state_id": "s-done",
+    "priority": 0,
+    "sort_order": 5,
+    "label_ids": [],
+    "created_at": "2026-09-01T10:00:00.000Z",
+    "updated_at": "2026-12-08T01:00:00.000Z",
+    "completed_at": "2026-12-08T01:00:00.000Z",
+    "cycle_id": "c1",
+    "cycle_added_at": "2026-12-01T12:00:00.000Z"
+   },
+   {
+    "id": "i4",
+    "team_id": "t1",
+    "number": 4,
+    "title": "Child task",
+    "state_id": "s-todo",
+    "priority": 4,
+    "sort_order": 4,
+    "label_ids": [],
+    "parent_id": "i2",
+    "due_date": "2026-12-07",
+    "created_at": "2026-11-20T10:00:00.000Z"
+   },
+   {
+    "id": "i5",
+    "team_id": "t1",
+    "number": 5,
+    "title": "Dropped idea",
+    "state_id": "s-canc",
+    "priority": 3,
+    "sort_order": 3,
+    "label_ids": [
+     "ui"
+    ],
+    "created_at": "2026-11-15T12:00:00.000Z",
+    "canceled_at": "2026-12-06T12:00:00.000Z"
+   },
+   {
+    "id": "m1",
+    "team_id": "t2",
+    "number": 1,
+    "title": "iOS widget",
+    "state_id": "m-prog",
+    "priority": 3,
+    "sort_order": 2,
+    "label_ids": [],
+    "assignee_id": "u1",
+    "created_at": "2026-12-01T00:00:00.000Z",
+    "started_at": "2026-12-06T23:30:00.000Z"
+   },
+   {
+    "id": "o1",
+    "team_id": "t3",
+    "number": 1,
+    "title": "Pager rota",
+    "state_id": "o-todo",
+    "priority": 3,
+    "sort_order": 1,
+    "label_ids": [],
+    "assignee_id": "u2",
+    "created_at": "2026-12-02T09:00:00.000Z"
+   }
+  ],
+  "issue_relations": [
+   {
+    "id": "r1",
+    "issue_id": "i1",
+    "related_issue_id": "i2",
+    "type": "blocks"
+   },
+   {
+    "id": "r2",
+    "issue_id": "i3",
+    "related_issue_id": "i4",
+    "type": "blocks"
+   },
+   {
+    "id": "r3",
+    "issue_id": "i5",
+    "related_issue_id": "i1",
+    "type": "duplicate"
+   },
+   {
+    "id": "r4",
+    "issue_id": "m1",
+    "related_issue_id": "o1",
+    "type": "related"
+   }
+  ],
+  "attachments": [
+   {
+    "id": "a1",
+    "issue_id": "i1",
+    "kind": "pull_request",
+    "url": "https://example.com/pr/1"
+   },
+   {
+    "id": "a2",
+    "issue_id": "i1",
+    "kind": "link",
+    "url": "https://example.com"
+   },
+   {
+    "id": "a3",
+    "issue_id": "i2",
+    "kind": "file",
+    "url": "/api/files/x"
+   },
+   {
+    "id": "a4",
+    "issue_id": "i1",
+    "kind": "link",
+    "url": "https://acme.zendesk.com/agent/tickets/4512",
+    "source": "zendesk",
+    "external_id": "4512"
+   },
+   {
+    "id": "a5",
+    "issue_id": "i2",
+    "kind": "link",
+    "url": "https://app.intercom.com/a/inbox/x/conversation/77",
+    "source": "intercom",
+    "external_id": "77"
+   },
+   {
+    "id": "a6",
+    "issue_id": "i1",
+    "kind": "link",
+    "url": "https://discord.com/channels/1/2/3",
+    "source": "discord",
+    "external_id": "3"
+   },
+   {
+    "id": "a7",
+    "issue_id": "i1",
+    "kind": "link",
+    "url": "https://acme.my.salesforce.com/lightning/r/Case/500Hs00001AbCdEIAQ/view",
+    "source": "salesforce",
+    "external_id": "500Hs00001AbCdEIAQ",
+    "metadata": {
+     "case": {
+      "number": "00001026",
+      "status": "Escalated",
+      "priority": "High",
+      "origin": "Phone",
+      "type": "Problem",
+      "reason": "Performance"
+     }
+    }
+   },
+   {
+    "id": "a8",
+    "issue_id": "i2",
+    "kind": "link",
+    "url": "https://acme.my.salesforce.com/lightning/r/Case/500Hs00001PhOnEIAQ/view",
+    "source": "salesforce",
+    "external_id": "500Hs00001PhOnEIAQ",
+    "metadata": {
+     "case": {
+      "number": "00001027",
+      "status": "New",
+      "priority": "Low",
+      "origin": "Web",
+      "type": "Question",
+      "reason": null
+     }
+    }
+   },
+   {
+    "id": "a9",
+    "issue_id": "i2",
+    "kind": "link",
+    "url": "https://acme.my.salesforce.com/lightning/r/Case/500Hs00001ThReEIAQ/view",
+    "source": "salesforce",
+    "external_id": "500Hs00001ThReEIAQ",
+    "metadata": {
+     "case": {
+      "number": "00001028",
+      "status": "Working",
+      "priority": "Medium",
+      "origin": "Phone",
+      "type": "Problem"
+     }
+    }
+   }
+  ],
+  "issue_subscriptions": [
+   {
+    "id": "sub1",
+    "issue_id": "i1",
+    "user_id": "u1"
+   },
+   {
+    "id": "sub2",
+    "issue_id": "i1",
+    "user_id": "u2"
+   },
+   {
+    "id": "sub3",
+    "issue_id": "i2",
+    "user_id": "u2"
+   }
+  ],
+  "customer_tiers": [
+   {
+    "id": "tier1",
+    "name": "Tier 1",
+    "position": 1
+   }
+  ],
+  "customer_statuses": [
+   {
+    "id": "st-active",
+    "name": "Active",
+    "position": 1
+   },
+   {
+    "id": "st-churned",
+    "name": "Churned",
+    "position": 2
+   }
+  ],
+  "customers": [
+   {
+    "id": "acme",
+    "name": "Acme",
+    "domains": [
+     "acme.com"
+    ],
+    "external_ids": [],
+    "revenue": 240000,
+    "size": 1200,
+    "tier_id": "tier1",
+    "status_id": "st-active"
+   },
+   {
+    "id": "globex",
+    "name": "Globex",
+    "domains": [],
+    "external_ids": [],
+    "revenue": 5000,
+    "size": 30,
+    "tier_id": null,
+    "status_id": "st-churned"
+   }
+  ],
+  "customer_requests": [
+   {
+    "id": "r1",
+    "customer_id": "acme",
+    "issue_id": "i1",
+    "project_id": null,
+    "important": true,
+    "body": "Need it"
+   },
+   {
+    "id": "r2",
+    "customer_id": "globex",
+    "issue_id": "i1",
+    "project_id": null,
+    "important": false,
+    "body": ""
+   },
+   {
+    "id": "r3",
+    "customer_id": "globex",
+    "issue_id": "i2",
+    "project_id": null,
+    "important": false,
+    "body": ""
+   },
+   {
+    "id": "r4",
+    "customer_id": "globex",
+    "issue_id": "i2",
+    "project_id": null,
+    "important": true,
+    "body": "again"
+   }
+  ]
+ },
+ "cases": [
+  {
+   "name": "v1 filter: priority is any of",
+   "filter": {
+    "match": "all",
+    "conditions": [
+     {
+      "field": "priority",
+      "op": "in",
+      "values": [
+       "1",
+       "2"
+      ]
+     }
+    ]
+   },
+   "expect": [
+    "i1",
+    "i2"
+   ]
+  },
+  {
+   "name": "v1 filter: match any",
+   "filter": {
+    "match": "any",
+    "conditions": [
+     {
+      "field": "priority",
+      "op": "in",
+      "values": [
+       "4"
+      ]
+     },
+     {
+      "field": "statusType",
+      "op": "in",
+      "values": [
+       "canceled"
+      ]
+     }
+    ]
+   },
+   "expect": [
+    "i4",
+    "i5"
+   ]
+  },
+  {
+   "name": "labels include any of",
+   "filter": {
+    "match": "all",
+    "conditions": [
+     {
+      "field": "label",
+      "op": "in",
+      "values": [
+       "bug"
+      ]
+     }
+    ]
+   },
+   "expect": [
+    "i1",
+    "i2"
+   ]
+  },
+  {
+   "name": "labels include all of",
+   "filter": {
+    "match": "all",
+    "conditions": [
+     {
+      "field": "label",
+      "op": "includesAll",
+      "values": [
+       "bug",
+       "ui"
+      ]
+     }
+    ]
+   },
+   "expect": [
+    "i1"
+   ]
+  },
+  {
+   "name": "labels include all of one value",
+   "filter": {
+    "match": "all",
+    "conditions": [
+     {
+      "field": "label",
+      "op": "includesAll",
+      "values": [
+       "bug"
+      ]
+     }
+    ]
+   },
+   "expect": [
+    "i1",
+    "i2"
+   ]
+  },
+  {
+   "name": "labels include none of",
+   "filter": {
+    "match": "all",
+    "conditions": [
+     {
+      "field": "label",
+      "op": "notIn",
+      "values": [
+       "bug"
+      ]
+     }
+    ]
+   },
+   "expect": [
+    "i3",
+    "i4",
+    "i5",
+    "m1",
+    "o1"
+   ]
+  },
+  {
+   "name": "labels include none of: no label or ui",
+   "filter": {
+    "match": "all",
+    "conditions": [
+     {
+      "field": "label",
+      "op": "notIn",
+      "values": [
+       null,
+       "ui"
+      ]
+     }
+    ]
+   },
+   "expect": [
+    "i2"
+   ]
+  },
+  {
+   "name": "labels empty",
+   "filter": {
+    "match": "all",
+    "conditions": [
+     {
+      "field": "label",
+      "op": "empty",
+      "values": []
+     }
+    ]
+   },
+   "expect": [
+    "i3",
+    "i4",
+    "m1",
+    "o1"
+   ]
+  },
+  {
+   "name": "labels set",
+   "filter": {
+    "match": "all",
+    "conditions": [
+     {
+      "field": "label",
+      "op": "notEmpty",
+      "values": []
+     }
+    ]
+   },
+   "expect": [
+    "i1",
+    "i2",
+    "i5"
+   ]
+  },
+  {
+   "name": "null value means no label",
+   "filter": {
+    "match": "all",
+    "conditions": [
+     {
+      "field": "label",
+      "op": "in",
+      "values": [
+       null
+      ]
+     }
+    ]
+   },
+   "expect": [
+    "i3",
+    "i4",
+    "m1",
+    "o1"
+   ]
+  },
+  {
+   "name": "no assignee",
+   "filter": {
+    "match": "all",
+    "conditions": [
+     {
+      "field": "assignee",
+      "op": "in",
+      "values": [
+       null
+      ]
+     }
+    ]
+   },
+   "expect": [
+    "i2",
+    "i3",
+    "i4",
+    "i5"
+   ]
+  },
+  {
+   "name": "assignee is not",
+   "filter": {
+    "match": "all",
+    "conditions": [
+     {
+      "field": "assignee",
+      "op": "notIn",
+      "values": [
+       "u1"
+      ]
+     }
+    ]
+   },
+   "expect": [
+    "i2",
+    "i3",
+    "i4",
+    "i5",
+    "o1"
+   ]
+  },
+  {
+   "name": "creator",
+   "filter": {
+    "match": "all",
+    "conditions": [
+     {
+      "field": "creator",
+      "op": "in",
+      "values": [
+       "u2"
+      ]
+     }
+    ]
+   },
+   "expect": [
+    "i1"
+   ]
+  },
+  {
+   "name": "status by name across teams, any case",
+   "filter": {
+    "match": "all",
+    "conditions": [
+     {
+      "field": "status",
+      "op": "in",
+      "values": [
+       "in progress"
+      ]
+     }
+    ]
+   },
+   "expect": [
+    "i1",
+    "m1"
+   ]
+  },
+  {
+   "name": "status by id",
+   "filter": {
+    "match": "all",
+    "conditions": [
+     {
+      "field": "status",
+      "op": "in",
+      "values": [
+       "s-todo"
+      ]
+     }
+    ]
+   },
+   "expect": [
+    "i2",
+    "i4"
+   ]
+  },
+  {
+   "name": "status type",
+   "filter": {
+    "match": "all",
+    "conditions": [
+     {
+      "field": "statusType",
+      "op": "in",
+      "values": [
+       "completed",
+       "canceled"
+      ]
+     }
+    ]
+   },
+   "expect": [
+    "i3",
+    "i5"
+   ]
+  },
+  {
+   "name": "my teams",
+   "filter": {
+    "match": "all",
+    "conditions": [
+     {
+      "field": "team",
+      "op": "in",
+      "values": [
+       "@myTeams"
+      ]
+     }
+    ]
+   },
+   "expect": [
+    "i1",
+    "i2",
+    "i3",
+    "i4",
+    "i5",
+    "m1"
+   ]
+  },
+  {
+   "name": "not my teams",
+   "filter": {
+    "match": "all",
+    "conditions": [
+     {
+      "field": "team",
+      "op": "notIn",
+      "values": [
+       "@myTeams"
+      ]
+     }
+    ]
+   },
+   "expect": [
+    "o1"
+   ]
+  },
+  {
+   "name": "subscriber",
+   "filter": {
+    "match": "all",
+    "conditions": [
+     {
+      "field": "subscriber",
+      "op": "in",
+      "values": [
+       "u2"
+      ]
+     }
+    ]
+   },
+   "expect": [
+    "i1",
+    "i2"
+   ]
+  },
+  {
+   "name": "subscribers include all of",
+   "filter": {
+    "match": "all",
+    "conditions": [
+     {
+      "field": "subscriber",
+      "op": "includesAll",
+      "values": [
+       "u1",
+       "u2"
+      ]
+     }
+    ]
+   },
+   "expect": [
+    "i1"
+   ]
+  },
+  {
+   "name": "blocked (open blocker only)",
+   "filter": {
+    "match": "all",
+    "conditions": [
+     {
+      "field": "relation",
+      "op": "in",
+      "values": [
+       "blocked"
+      ]
+     }
+    ]
+   },
+   "expect": [
+    "i2"
+   ]
+  },
+  {
+   "name": "blocking",
+   "filter": {
+    "match": "all",
+    "conditions": [
+     {
+      "field": "relation",
+      "op": "in",
+      "values": [
+       "blocking"
+      ]
+     }
+    ]
+   },
+   "expect": [
+    "i1"
+   ]
+  },
+  {
+   "name": "duplicate",
+   "filter": {
+    "match": "all",
+    "conditions": [
+     {
+      "field": "relation",
+      "op": "in",
+      "values": [
+       "duplicate"
+      ]
+     }
+    ]
+   },
+   "expect": [
+    "i5"
+   ]
+  },
+  {
+   "name": "related",
+   "filter": {
+    "match": "all",
+    "conditions": [
+     {
+      "field": "relation",
+      "op": "in",
+      "values": [
+       "related"
+      ]
+     }
+    ]
+   },
+   "expect": [
+    "m1",
+    "o1"
+   ]
+  },
+  {
+   "name": "no relations",
+   "filter": {
+    "match": "all",
+    "conditions": [
+     {
+      "field": "relation",
+      "op": "empty",
+      "values": []
+     }
+    ]
+   },
+   "expect": [
+    "i3",
+    "i4"
+   ]
+  },
+  {
+   "name": "links include all of",
+   "filter": {
+    "match": "all",
+    "conditions": [
+     {
+      "field": "link",
+      "op": "includesAll",
+      "values": [
+       "pull_request",
+       "link"
+      ]
+     }
+    ]
+   },
+   "expect": [
+    "i1"
+   ]
+  },
+  {
+   "name": "has a file",
+   "filter": {
+    "match": "all",
+    "conditions": [
+     {
+      "field": "link",
+      "op": "in",
+      "values": [
+       "file"
+      ]
+     }
+    ]
+   },
+   "expect": [
+    "i2"
+   ]
+  },
+  {
+   "name": "no links",
+   "filter": {
+    "match": "all",
+    "conditions": [
+     {
+      "field": "link",
+      "op": "empty",
+      "values": []
+     }
+    ]
+   },
+   "expect": [
+    "i3",
+    "i4",
+    "i5",
+    "m1",
+    "o1"
+   ]
+  },
+  {
+   "name": "title contains, any case",
+   "filter": {
+    "match": "all",
+    "conditions": [
+     {
+      "field": "title",
+      "op": "contains",
+      "values": [
+       "BOARD"
+      ]
+     }
+    ]
+   },
+   "expect": [
+    "i2"
+   ]
+  },
+  {
+   "name": "title contains accented",
+   "filter": {
+    "match": "all",
+    "conditions": [
+     {
+      "field": "title",
+      "op": "contains",
+      "values": [
+       "RÉSUMÉ"
+      ]
+     }
+    ]
+   },
+   "expect": [
+    "i1"
+   ]
+  },
+  {
+   "name": "title contains nothing",
+   "filter": {
+    "match": "all",
+    "conditions": [
+     {
+      "field": "title",
+      "op": "contains",
+      "values": [
+       ""
+      ]
+     }
+    ]
+   },
+   "expect": [
+    "i1",
+    "i2",
+    "i3",
+    "i4",
+    "i5",
+    "m1",
+    "o1"
+   ]
+  },
+  {
+   "name": "parent",
+   "filter": {
+    "match": "all",
+    "conditions": [
+     {
+      "field": "parent",
+      "op": "in",
+      "values": [
+       "i2"
+      ]
+     }
+    ]
+   },
+   "expect": [
+    "i4"
+   ]
+  },
+  {
+   "name": "project",
+   "filter": {
+    "match": "all",
+    "conditions": [
+     {
+      "field": "project",
+      "op": "in",
+      "values": [
+       "p1"
+      ]
+     }
+    ]
+   },
+   "expect": [
+    "i1"
+   ]
+  },
+  {
+   "name": "no cycle",
+   "filter": {
+    "match": "all",
+    "conditions": [
+     {
+      "field": "cycle",
+      "op": "empty",
+      "values": []
+     }
+    ]
+   },
+   "expect": [
+    "i2",
+    "i4",
+    "i5",
+    "m1",
+    "o1"
+   ]
+  },
+  {
+   "name": "milestone",
+   "filter": {
+    "match": "all",
+    "conditions": [
+     {
+      "field": "milestone",
+      "op": "in",
+      "values": [
+       "ms1"
+      ]
+     }
+    ]
+   },
+   "expect": [
+    "i1"
+   ]
+  },
+  {
+   "name": "nested: team AND (priority OR labels include all)",
+   "filter": {
+    "match": "all",
+    "conditions": [
+     {
+      "field": "team",
+      "op": "in",
+      "values": [
+       "t1"
+      ]
+     }
+    ],
+    "groups": [
+     {
+      "match": "any",
+      "conditions": [
+       {
+        "field": "priority",
+        "op": "in",
+        "values": [
+         "1"
+        ]
+       },
+       {
+        "field": "label",
+        "op": "includesAll",
+        "values": [
+         "bug",
+         "ui"
+        ]
+       }
+      ]
+     }
+    ]
+   },
+   "expect": [
+    "i1",
+    "i2"
+   ]
+  },
+  {
+   "name": "nested three deep",
+   "filter": {
+    "match": "any",
+    "conditions": [
+     {
+      "field": "assignee",
+      "op": "in",
+      "values": [
+       "u2"
+      ]
+     }
+    ],
+    "groups": [
+     {
+      "match": "all",
+      "conditions": [
+       {
+        "field": "statusType",
+        "op": "in",
+        "values": [
+         "started"
+        ]
+       }
+      ],
+      "groups": [
+       {
+        "match": "any",
+        "conditions": [
+         {
+          "field": "team",
+          "op": "in",
+          "values": [
+           "t2"
+          ]
+         },
+         {
+          "field": "label",
+          "op": "in",
+          "values": [
+           "ui"
+          ]
+         }
+        ]
+       }
+      ]
+     }
+    ]
+   },
+   "expect": [
+    "i1",
+    "m1",
+    "o1"
+   ]
+  },
+  {
+   "name": "empty filter and empty groups match everything",
+   "filter": {
+    "match": "any",
+    "conditions": [],
+    "groups": [
+     {
+      "match": "all",
+      "conditions": []
+     }
+    ]
+   },
+   "expect": [
+    "i1",
+    "i2",
+    "i3",
+    "i4",
+    "i5",
+    "m1",
+    "o1"
+   ]
+  },
+  {
+   "name": "empty group is ignored, not true",
+   "filter": {
+    "match": "any",
+    "conditions": [
+     {
+      "field": "priority",
+      "op": "in",
+      "values": [
+       "4"
+      ]
+     }
+    ],
+    "groups": [
+     {
+      "match": "all",
+      "conditions": []
+     }
+    ]
+   },
+   "expect": [
+    "i4"
+   ]
+  },
+  {
+   "name": "group-only filter",
+   "filter": {
+    "match": "all",
+    "conditions": [],
+    "groups": [
+     {
+      "match": "all",
+      "conditions": [
+       {
+        "field": "priority",
+        "op": "in",
+        "values": [
+         "3"
+        ]
+       }
+      ]
+     },
+     {
+      "match": "all",
+      "conditions": [
+       {
+        "field": "statusType",
+        "op": "notIn",
+        "values": [
+         "canceled"
+        ]
+       }
+      ]
+     }
+    ]
+   },
+   "expect": [
+    "m1",
+    "o1"
+   ]
+  },
+  {
+   "name": "created after a week ago (boundary is inclusive)",
+   "filter": {
+    "match": "all",
+    "conditions": [
+     {
+      "field": "createdAt",
+      "op": "after",
+      "values": [
+       "-P1W"
+      ]
+     }
+    ]
+   },
+   "expect": [
+    "i2",
+    "m1",
+    "o1"
+   ]
+  },
+  {
+   "name": "created before a civil date",
+   "filter": {
+    "match": "all",
+    "conditions": [
+     {
+      "field": "createdAt",
+      "op": "before",
+      "values": [
+       "2026-12-01"
+      ]
+     }
+    ]
+   },
+   "expect": [
+    "i1",
+    "i3",
+    "i4",
+    "i5"
+   ]
+  },
+  {
+   "name": "created after a timestamp",
+   "filter": {
+    "match": "all",
+    "conditions": [
+     {
+      "field": "createdAt",
+      "op": "after",
+      "values": [
+       "2026-12-07T23:00:00Z"
+      ]
+     }
+    ]
+   },
+   "expect": [
+    "i2"
+   ]
+  },
+  {
+   "name": "created on the day of a timestamp",
+   "filter": {
+    "match": "all",
+    "conditions": [
+     {
+      "field": "createdAt",
+      "op": "on",
+      "values": [
+       "2026-12-02T10:00:00Z"
+      ]
+     }
+    ]
+   },
+   "expect": [
+    "o1"
+   ]
+  },
+  {
+   "name": "overdue: due before today",
+   "filter": {
+    "match": "all",
+    "conditions": [
+     {
+      "field": "dueDate",
+      "op": "before",
+      "values": [
+       "P0D"
+      ]
+     }
+    ]
+   },
+   "expect": [
+    "i4"
+   ]
+  },
+  {
+   "name": "due today (UTC)",
+   "filter": {
+    "match": "all",
+    "conditions": [
+     {
+      "field": "dueDate",
+      "op": "on",
+      "values": [
+       "today"
+      ]
+     }
+    ]
+   },
+   "expect": [
+    "i1"
+   ]
+  },
+  {
+   "name": "due today in the creator's zone (Los Angeles)",
+   "filter": {
+    "match": "all",
+    "conditions": [
+     {
+      "field": "dueDate",
+      "op": "on",
+      "values": [
+       "today"
+      ]
+     }
+    ],
+    "timeZone": "America/Los_Angeles"
+   },
+   "expect": [
+    "i4"
+   ]
+  },
+  {
+   "name": "started today, creator in Zurich",
+   "filter": {
+    "match": "all",
+    "conditions": [
+     {
+      "field": "startedAt",
+      "op": "on",
+      "values": [
+       "today"
+      ]
+     }
+    ],
+    "timeZone": "Europe/Zurich"
+   },
+   "expect": []
+  },
+  {
+   "name": "started yesterday, creator in Zurich",
+   "filter": {
+    "match": "all",
+    "conditions": [
+     {
+      "field": "startedAt",
+      "op": "on",
+      "values": [
+       "yesterday"
+      ]
+     }
+    ],
+    "timeZone": "Europe/Zurich"
+   },
+   "expect": [
+    "i1",
+    "m1"
+   ]
+  },
+  {
+   "name": "started today, no creator zone: viewer in Los Angeles",
+   "filter": {
+    "match": "all",
+    "conditions": [
+     {
+      "field": "startedAt",
+      "op": "on",
+      "values": [
+       "today"
+      ]
+     }
+    ]
+   },
+   "expect": [
+    "i1"
+   ],
+   "timeZone": "America/Los_Angeles"
+  },
+  {
+   "name": "started yesterday, viewer in Los Angeles",
+   "filter": {
+    "match": "all",
+    "conditions": [
+     {
+      "field": "startedAt",
+      "op": "on",
+      "values": [
+       "yesterday"
+      ]
+     }
+    ]
+   },
+   "expect": [
+    "m1"
+   ],
+   "timeZone": "America/Los_Angeles"
+  },
+  {
+   "name": "creator zone wins over the viewer's",
+   "filter": {
+    "match": "all",
+    "conditions": [
+     {
+      "field": "startedAt",
+      "op": "on",
+      "values": [
+       "today"
+      ]
+     }
+    ],
+    "timeZone": "Europe/Zurich"
+   },
+   "expect": [],
+   "timeZone": "America/Los_Angeles"
+  },
+  {
+   "name": "today rolls forward: same filter a day earlier",
+   "filter": {
+    "match": "all",
+    "conditions": [
+     {
+      "field": "startedAt",
+      "op": "on",
+      "values": [
+       "today"
+      ]
+     }
+    ],
+    "timeZone": "Europe/Zurich"
+   },
+   "expect": [
+    "i1",
+    "m1"
+   ],
+   "now": "2026-12-07T12:00:00Z"
+  },
+  {
+   "name": "yesterday rolls forward: same filter a day later",
+   "filter": {
+    "match": "all",
+    "conditions": [
+     {
+      "field": "startedAt",
+      "op": "on",
+      "values": [
+       "yesterday"
+      ]
+     }
+    ],
+    "timeZone": "Europe/Zurich"
+   },
+   "expect": [],
+   "now": "2026-12-09T12:00:00Z"
+  },
+  {
+   "name": "nested groups use the outermost zone",
+   "filter": {
+    "match": "all",
+    "conditions": [],
+    "groups": [
+     {
+      "match": "all",
+      "conditions": [
+       {
+        "field": "startedAt",
+        "op": "on",
+        "values": [
+         "today"
+        ]
+       }
+      ],
+      "timeZone": "UTC"
+     }
+    ],
+    "timeZone": "America/Los_Angeles"
+   },
+   "expect": [
+    "i1"
+   ]
+  },
+  {
+   "name": "unknown zone falls back to the viewer's",
+   "filter": {
+    "match": "all",
+    "conditions": [
+     {
+      "field": "startedAt",
+      "op": "on",
+      "values": [
+       "today"
+      ]
+     }
+    ],
+    "timeZone": "Mars/Olympus"
+   },
+   "expect": [
+    "i1"
+   ],
+   "timeZone": "America/Los_Angeles"
+  },
+  {
+   "name": "completed after yesterday (Los Angeles)",
+   "filter": {
+    "match": "all",
+    "conditions": [
+     {
+      "field": "completedAt",
+      "op": "after",
+      "values": [
+       "yesterday"
+      ]
+     }
+    ],
+    "timeZone": "America/Los_Angeles"
+   },
+   "expect": [
+    "i3"
+   ]
+  },
+  {
+   "name": "not completed",
+   "filter": {
+    "match": "all",
+    "conditions": [
+     {
+      "field": "completedAt",
+      "op": "empty",
+      "values": []
+     }
+    ]
+   },
+   "expect": [
+    "i1",
+    "i2",
+    "i4",
+    "i5",
+    "m1",
+    "o1"
+   ]
+  },
+  {
+   "name": "canceled before today",
+   "filter": {
+    "match": "all",
+    "conditions": [
+     {
+      "field": "canceledAt",
+      "op": "before",
+      "values": [
+       "today"
+      ]
+     }
+    ]
+   },
+   "expect": [
+    "i5"
+   ]
+  },
+  {
+   "name": "canceled on a civil date",
+   "filter": {
+    "match": "all",
+    "conditions": [
+     {
+      "field": "canceledAt",
+      "op": "on",
+      "values": [
+       "2026-12-06"
+      ]
+     }
+    ]
+   },
+   "expect": [
+    "i5"
+   ]
+  },
+  {
+   "name": "started at all",
+   "filter": {
+    "match": "all",
+    "conditions": [
+     {
+      "field": "startedAt",
+      "op": "notEmpty",
+      "values": []
+     }
+    ]
+   },
+   "expect": [
+    "i1",
+    "m1"
+   ]
+  },
+  {
+   "name": "updated today falls back to created",
+   "filter": {
+    "match": "all",
+    "conditions": [
+     {
+      "field": "updatedAt",
+      "op": "on",
+      "values": [
+       "today"
+      ]
+     }
+    ]
+   },
+   "expect": [
+    "i3"
+   ]
+  },
+  {
+   "name": "date filter with no value fails closed",
+   "filter": {
+    "match": "all",
+    "conditions": [
+     {
+      "field": "dueDate",
+      "op": "before",
+      "values": []
+     }
+    ]
+   },
+   "expect": []
+  },
+  {
+   "name": "added to its cycle after the cycle started",
+   "filter": {
+    "match": "all",
+    "conditions": [
+     {
+      "field": "cycleAdded",
+      "op": "in",
+      "values": [
+       "added"
+      ]
+     }
+    ]
+   },
+   "expect": [
+    "i1"
+   ]
+  },
+  {
+   "name": "planned into its cycle before it started",
+   "filter": {
+    "match": "all",
+    "conditions": [
+     {
+      "field": "cycleAdded",
+      "op": "in",
+      "values": [
+       "planned"
+      ]
+     }
+    ]
+   },
+   "expect": [
+    "i3"
+   ]
+  },
+  {
+   "name": "not added after its cycle started",
+   "filter": {
+    "match": "all",
+    "conditions": [
+     {
+      "field": "cycleAdded",
+      "op": "notIn",
+      "values": [
+       "added"
+      ]
+     }
+    ]
+   },
+   "expect": [
+    "i2",
+    "i3",
+    "i4",
+    "i5",
+    "m1",
+    "o1"
+   ]
+  },
+  {
+   "name": "linked source is any of",
+   "filter": {
+    "match": "all",
+    "conditions": [
+     {
+      "field": "source",
+      "op": "in",
+      "values": [
+       "zendesk",
+       "intercom"
+      ]
+     }
+    ]
+   },
+   "expect": [
+    "i1",
+    "i2"
+   ]
+  },
+  {
+   "name": "linked sources include all of",
+   "filter": {
+    "match": "all",
+    "conditions": [
+     {
+      "field": "source",
+      "op": "includesAll",
+      "values": [
+       "zendesk",
+       "discord"
+      ]
+     }
+    ]
+   },
+   "expect": [
+    "i1"
+   ]
+  },
+  {
+   "name": "linked source is none of",
+   "filter": {
+    "match": "all",
+    "conditions": [
+     {
+      "field": "source",
+      "op": "notIn",
+      "values": [
+       "zendesk"
+      ]
+     }
+    ]
+   },
+   "expect": [
+    "i2",
+    "i3",
+    "i4",
+    "i5",
+    "m1",
+    "o1"
+   ]
+  },
+  {
+   "name": "no linked source",
+   "filter": {
+    "match": "all",
+    "conditions": [
+     {
+      "field": "source",
+      "op": "empty",
+      "values": []
+     }
+    ]
+   },
+   "expect": [
+    "i3",
+    "i4",
+    "i5",
+    "m1",
+    "o1"
+   ]
+  },
+  {
+   "name": "linked source or no linked source",
+   "filter": {
+    "match": "all",
+    "conditions": [
+     {
+      "field": "source",
+      "op": "in",
+      "values": [
+       "discord",
+       null
+      ]
+     }
+    ]
+   },
+   "expect": [
+    "i1",
+    "i3",
+    "i4",
+    "i5",
+    "m1",
+    "o1"
+   ]
+  },
+  {
+   "name": "customers: customer is Acme",
+   "filter": {
+    "match": "all",
+    "conditions": [
+     {
+      "field": "customer",
+      "op": "in",
+      "values": [
+       "acme"
+      ]
+     }
+    ]
+   },
+   "expect": [
+    "i1"
+   ]
+  },
+  {
+   "name": "customers: customer is Globex",
+   "filter": {
+    "match": "all",
+    "conditions": [
+     {
+      "field": "customer",
+      "op": "in",
+      "values": [
+       "globex"
+      ]
+     }
+    ]
+   },
+   "expect": [
+    "i1",
+    "i2"
+   ]
+  },
+  {
+   "name": "customers: no customer",
+   "filter": {
+    "match": "all",
+    "conditions": [
+     {
+      "field": "customer",
+      "op": "empty",
+      "values": []
+     }
+    ]
+   },
+   "expect": [
+    "i3",
+    "i4",
+    "i5",
+    "m1",
+    "o1"
+   ]
+  },
+  {
+   "name": "customers: customer count more than 1",
+   "filter": {
+    "match": "all",
+    "conditions": [
+     {
+      "field": "customerCount",
+      "op": "gt",
+      "values": [
+       "1"
+      ]
+     }
+    ]
+   },
+   "expect": [
+    "i1"
+   ]
+  },
+  {
+   "name": "customers: customer count less than 1",
+   "filter": {
+    "match": "all",
+    "conditions": [
+     {
+      "field": "customerCount",
+      "op": "lt",
+      "values": [
+       "1"
+      ]
+     }
+    ]
+   },
+   "expect": [
+    "i3",
+    "i4",
+    "i5",
+    "m1",
+    "o1"
+   ]
+  },
+  {
+   "name": "customers: important count more than 0",
+   "filter": {
+    "match": "all",
+    "conditions": [
+     {
+      "field": "customerImportantCount",
+      "op": "gt",
+      "values": [
+       "0"
+      ]
+     }
+    ]
+   },
+   "expect": [
+    "i1",
+    "i2"
+   ]
+  },
+  {
+   "name": "customers: tier is Tier 1",
+   "filter": {
+    "match": "all",
+    "conditions": [
+     {
+      "field": "customerTier",
+      "op": "in",
+      "values": [
+       "tier1"
+      ]
+     }
+    ]
+   },
+   "expect": [
+    "i1"
+   ]
+  },
+  {
+   "name": "customers: status is churned",
+   "filter": {
+    "match": "all",
+    "conditions": [
+     {
+      "field": "customerStatus",
+      "op": "in",
+      "values": [
+       "st-churned"
+      ]
+     }
+    ]
+   },
+   "expect": [
+    "i1",
+    "i2"
+   ]
+  },
+  {
+   "name": "customers: status is not churned",
+   "filter": {
+    "match": "all",
+    "conditions": [
+     {
+      "field": "customerStatus",
+      "op": "notIn",
+      "values": [
+       "st-churned"
+      ]
+     }
+    ]
+   },
+   "expect": [
+    "i3",
+    "i4",
+    "i5",
+    "m1",
+    "o1"
+   ]
+  },
+  {
+   "name": "customers: revenue more than 100000",
+   "filter": {
+    "match": "all",
+    "conditions": [
+     {
+      "field": "customerRevenue",
+      "op": "gt",
+      "values": [
+       "100000"
+      ]
+     }
+    ]
+   },
+   "expect": [
+    "i1"
+   ]
+  },
+  {
+   "name": "customers: size less than 100",
+   "filter": {
+    "match": "all",
+    "conditions": [
+     {
+      "field": "customerSize",
+      "op": "lt",
+      "values": [
+       "100"
+      ]
+     }
+    ]
+   },
+   "expect": [
+    "i1",
+    "i2"
+   ]
+  },
+  {
+   "name": "salesforce: case origin is Phone (any linked case)",
+   "filter": {
+    "match": "all",
+    "conditions": [
+     {
+      "field": "salesforceCaseOrigin",
+      "op": "in",
+      "values": [
+       "Phone"
+      ]
+     }
+    ]
+   },
+   "expect": [
+    "i1",
+    "i2"
+   ]
+  },
+  {
+   "name": "salesforce: case origin is not Phone (no case counts as not)",
+   "filter": {
+    "match": "all",
+    "conditions": [
+     {
+      "field": "salesforceCaseOrigin",
+      "op": "notIn",
+      "values": [
+       "Phone"
+      ]
+     }
+    ]
+   },
+   "expect": [
+    "i3",
+    "i4",
+    "i5",
+    "m1",
+    "o1"
+   ]
+  },
+  {
+   "name": "salesforce: case priorities include Low and Medium",
+   "filter": {
+    "match": "all",
+    "conditions": [
+     {
+      "field": "salesforceCasePriority",
+      "op": "includesAll",
+      "values": [
+       "Low",
+       "Medium"
+      ]
+     }
+    ]
+   },
+   "expect": [
+    "i2"
+   ]
+  },
+  {
+   "name": "salesforce: case status Escalated",
+   "filter": {
+    "match": "all",
+    "conditions": [
+     {
+      "field": "salesforceCaseStatus",
+      "op": "in",
+      "values": [
+       "Escalated"
+      ]
+     }
+    ]
+   },
+   "expect": [
+    "i1"
+   ]
+  },
+  {
+   "name": "salesforce: no case reason",
+   "filter": {
+    "match": "all",
+    "conditions": [
+     {
+      "field": "salesforceCaseReason",
+      "op": "empty",
+      "values": []
+     }
+    ]
+   },
+   "expect": [
+    "i2",
+    "i3",
+    "i4",
+    "i5",
+    "m1",
+    "o1"
+   ]
+  },
+  {
+   "name": "salesforce: case type Question and origin Phone",
+   "filter": {
+    "match": "all",
+    "conditions": [
+     {
+      "field": "salesforceCaseType",
+      "op": "in",
+      "values": [
+       "Question"
+      ]
+     },
+     {
+      "field": "salesforceCaseOrigin",
+      "op": "in",
+      "values": [
+       "Phone"
+      ]
+     }
+    ]
+   },
+   "expect": [
+    "i2"
+   ]
+  },
+  {
+   "name": "salesforce: has a case priority",
+   "filter": {
+    "match": "all",
+    "conditions": [
+     {
+      "field": "salesforceCasePriority",
+      "op": "notEmpty",
+      "values": []
+     }
+    ]
+   },
+   "expect": [
+    "i1",
+    "i2"
+   ]
+  },
+  {
+   "name": "estimate gt 3",
+   "filter": {
+    "match": "all",
+    "conditions": [
+     {
+      "field": "estimate",
+      "op": "gt",
+      "values": [
+       "3"
+      ]
+     }
+    ]
+   },
+   "expect": [
+    "i3"
+   ]
+  },
+  {
+   "name": "estimate gte 3",
+   "filter": {
+    "match": "all",
+    "conditions": [
+     {
+      "field": "estimate",
+      "op": "gte",
+      "values": [
+       "3"
+      ]
+     }
+    ]
+   },
+   "expect": [
+    "i2",
+    "i3"
+   ]
+  },
+  {
+   "name": "estimate lte 3",
+   "filter": {
+    "match": "all",
+    "conditions": [
+     {
+      "field": "estimate",
+      "op": "lte",
+      "values": [
+       "3"
+      ]
+     }
+    ]
+   },
+   "expect": [
+    "i1",
+    "i2"
+   ]
+  },
+  {
+   "name": "estimate lt 0.5",
+   "filter": {
+    "match": "all",
+    "conditions": [
+     {
+      "field": "estimate",
+      "op": "lt",
+      "values": [
+       "0.5"
+      ]
+     }
+    ]
+   },
+   "expect": [
+    "i1"
+   ]
+  },
+  {
+   "name": "estimate in 0",
+   "filter": {
+    "match": "all",
+    "conditions": [
+     {
+      "field": "estimate",
+      "op": "in",
+      "values": [
+       "0"
+      ]
+     }
+    ]
+   },
+   "expect": [
+    "i1"
+   ]
+  },
+  {
+   "name": "estimate empty only",
+   "filter": {
+    "match": "all",
+    "conditions": [
+     {
+      "field": "estimate",
+      "op": "empty",
+      "values": []
+     }
+    ]
+   },
+   "expect": [
+    "i4",
+    "i5",
+    "m1",
+    "o1"
+   ]
+  }
+ ]
+}

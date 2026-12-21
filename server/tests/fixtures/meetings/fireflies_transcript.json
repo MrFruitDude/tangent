@@ -1,0 +1,4 @@
+{"data": {"transcript": {"id": "ff-01", "title": "Acme escalation", "date": 1894716000000, "duration": 31.5, "transcript_url": "https://app.fireflies.ai/view/ff-01",
+ "participants": ["sam@example.com", "dana@acme.com"],
+ "meeting_attendees": [{"displayName": "Sam Lee", "email": "sam@example.com", "name": "Sam Lee"}, {"displayName": "Dana Ruiz", "email": "dana@acme.com", "name": "Dana Ruiz"}],
+ "summary": {"overview": "Acme's exports break on accented names; a fix is ready for review.", "action_items": "**Sam Lee**\nShip the CSV encoding fix to Acme (03:10)\nWrite the release note for the fix (12:40)\n\n**Dana Ruiz**\nSend sample export files (05:02)\n"}}}}

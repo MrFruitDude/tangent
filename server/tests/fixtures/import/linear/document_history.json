@@ -1,0 +1,27 @@
+{
+ "data": {
+  "documentContentHistory": {
+   "success": true,
+   "history": [
+    {
+     "id": "dh-2",
+     "createdAt": "2026-11-14T09:00:00.000Z",
+     "contentDataSnapshotAt": "2026-11-14T09:00:00.000Z",
+     "actorIds": [
+      "u-eve"
+     ],
+     "documentContentId": "content-1"
+    },
+    {
+     "id": "dh-1",
+     "createdAt": "2026-11-10T09:00:00.000Z",
+     "contentDataSnapshotAt": "2026-11-10T09:00:00.000Z",
+     "actorIds": [
+      "u-ada"
+     ],
+     "documentContentId": "content-1"
+    }
+   ]
+  }
+ }
+}

@@ -1,0 +1,53 @@
+{
+  "action": "review_requested",
+  "number": 7,
+  "pull_request": {
+    "id": 880007,
+    "number": 7,
+    "html_url": "https://github.com/tangent-dev/tangent/pull/7",
+    "state": "open",
+    "draft": false,
+    "merged": false,
+    "merged_at": null,
+    "closed_at": null,
+    "updated_at": "2026-12-01T10:00:00Z",
+    "title": "Speed up sync bootstrap",
+    "body": "Fixes TNG-2.\n\nWhile here I noticed TNG-3 needs a cleanup too.",
+    "user": {
+      "login": "maya",
+      "id": 5001
+    },
+    "head": {
+      "ref": "maya/tng-1-sync-bootstrap",
+      "sha": "a1b2c3d"
+    },
+    "base": {
+      "ref": "main",
+      "sha": "0f9e8d7"
+    },
+    "requested_reviewers": [
+      {
+        "login": "sam",
+        "id": 5002
+      }
+    ],
+    "requested_teams": []
+  },
+  "repository": {
+    "id": 901,
+    "name": "tangent",
+    "full_name": "tangent-dev/tangent",
+    "private": false
+  },
+  "installation": {
+    "id": 4100
+  },
+  "sender": {
+    "login": "maya",
+    "id": 5001
+  },
+  "requested_reviewer": {
+    "login": "sam",
+    "id": 5002
+  }
+}

@@ -1,0 +1,20 @@
+{
+  "type": "message_action",
+  "token": "verification-token-unused",
+  "action_ts": "1765230000.100000",
+  "team": { "id": "T0ACME", "domain": "acme" },
+  "user": { "id": "U0ADA", "username": "ada", "team_id": "T0ACME", "name": "ada" },
+  "channel": { "id": "C0SUPPORT", "name": "support" },
+  "is_enterprise_install": false,
+  "callback_id": "create_issue",
+  "trigger_id": "13345224609.738474920.8088930838d88f008e0",
+  "response_url": "https://hooks.slack.com/app-actions/T0ACME/1/abc",
+  "message_ts": "1765229000.000200",
+  "message": {
+    "type": "message",
+    "user": "U0JO",
+    "ts": "1765229000.000200",
+    "text": "Checkout fails with a 500 when the cart has a <https://shop.example/gift|gift card>.\nSteps: add a gift card, press Pay.",
+    "team": "T0ACME"
+  }
+}

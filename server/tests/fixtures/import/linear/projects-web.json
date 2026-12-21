@@ -1,0 +1,48 @@
+{
+ "data": {
+  "team": {
+   "projects": {
+    "nodes": [
+     {
+      "id": "pr-web",
+      "name": "Error states",
+      "description": "Friendly errors.",
+      "state": "planned",
+      "startDate": null,
+      "targetDate": null,
+      "projectMilestones": {
+       "nodes": [],
+       "pageInfo": {
+        "hasNextPage": false,
+        "endCursor": null
+       }
+      },
+      "projectUpdates": {
+       "nodes": [],
+       "pageInfo": {
+        "hasNextPage": false,
+        "endCursor": null
+       }
+      },
+      "comments": {
+       "nodes": [],
+       "pageInfo": {
+        "hasNextPage": false,
+        "endCursor": null
+       }
+      },
+      "priority": 3,
+      "lead": null,
+      "status": {
+       "type": "planned"
+      }
+     }
+    ],
+    "pageInfo": {
+     "hasNextPage": false,
+     "endCursor": null
+    }
+   }
+  }
+ }
+}

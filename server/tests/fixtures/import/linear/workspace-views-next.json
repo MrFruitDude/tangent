@@ -1,0 +1,69 @@
+{
+ "data": {
+  "customViews": {
+   "nodes": [
+    {
+     "id": "v-todo-across-teams",
+     "name": "Todo across teams",
+     "organizationViewPreferences": {
+      "preferences": {
+       "layout": "board",
+       "issueGrouping": "priority",
+       "issueSubGrouping": "team",
+       "viewOrdering": "dateCreated",
+       "viewOrderingDirection": "desc",
+       "showEmptyGroupsBoard": true,
+       "showEmptySubGroupsBoard": true,
+       "showEmptySubGroupsList": false,
+       "fieldDateCreated": false,
+       "fieldProject": true
+      }
+     },
+     "shared": true,
+     "team": null,
+     "modelName": "Issue",
+     "filterData": {
+      "state": {
+       "name": {
+        "eq": "Todo"
+       }
+      }
+     }
+    },
+    {
+     "id": "v-outside-project",
+     "name": "Outside project",
+     "organizationViewPreferences": {
+      "preferences": {
+       "layout": "board",
+       "issueGrouping": "project"
+      }
+     },
+     "shared": true,
+     "team": null,
+     "modelName": "Issue",
+     "filterData": {
+      "or": [
+       {
+        "priority": {
+         "eq": 2
+        }
+       },
+       {
+        "project": {
+         "id": {
+          "eq": "outside"
+         }
+        }
+       }
+      ]
+     }
+    }
+   ],
+   "pageInfo": {
+    "hasNextPage": false,
+    "endCursor": null
+   }
+  }
+ }
+}

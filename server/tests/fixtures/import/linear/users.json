@@ -1,0 +1,21 @@
+{
+ "data": {
+  "users": {
+   "nodes": [
+    {
+     "id": "u-ada",
+     "name": "Ada Admin",
+     "displayName": "ada",
+     "email": "ada@example.com",
+     "admin": true,
+     "owner": false,
+     "guest": false
+    }
+   ],
+   "pageInfo": {
+    "hasNextPage": true,
+    "endCursor": "users-next-cursor"
+   }
+  }
+ }
+}

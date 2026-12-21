@@ -1,0 +1,32 @@
+[
+ {
+  "method": "POST",
+  "path": "/app/installations/77/access_tokens",
+  "file": "token.json",
+  "auth": "Bearer ey"
+ },
+ {
+  "method": "GET",
+  "path": "/repos/acme/api/issues",
+  "match": "page=1",
+  "file": "issues.json",
+  "auth": "Bearer ghs_recordedInstallationToken"
+ },
+ {
+  "method": "GET",
+  "path": "/repos/acme/api/issues/1/sub_issues",
+  "file": "sub_issues.json"
+ },
+ {
+  "method": "GET",
+  "path": "/repos/acme/api/issues/comments",
+  "match": "page=1",
+  "file": "comments.json"
+ },
+ {
+  "method": "POST",
+  "path": "/graphql",
+  "match": "projectsV2",
+  "file": "projects.json"
+ }
+]

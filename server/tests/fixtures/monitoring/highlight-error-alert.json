@@ -1,0 +1,11 @@
+{
+  "Event": "ERRORS_ALERT",
+  "AlertName": "New errors alert",
+  "ErrorCount": 3,
+  "ErrorTitle": "Oh no! Payment widget crashed",
+  "ErrorURL": "https://app.highlight.io/1/errors/hzK9Ab3/instances/8812",
+  "ErrorResolveURL": "https://app.highlight.io/1/errors/hzK9Ab3/instances/8812?action=resolved",
+  "SessionURL": "https://app.highlight.io/1/sessions/sess77",
+  "UserIdentifier": "lee@example.com",
+  "VisitedURL": "https://shop.example.com/pay"
+}

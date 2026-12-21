@@ -1,0 +1,109 @@
+{
+ "data": {
+  "customViews": {
+   "nodes": [
+    {
+     "id": "t-team",
+     "name": "Client priorities",
+     "description": null,
+     "filterData": {
+      "priority": {
+       "eq": 3
+      }
+     },
+     "projectFilterData": null,
+     "modelName": "Issue",
+     "team": {
+      "id": "t-web"
+     },
+     "shared": true,
+     "organizationViewPreferences": {
+      "preferences": {
+       "layout": "board",
+       "issueGrouping": "priority"
+      }
+     }
+    },
+    {
+     "id": "t-hidden",
+     "name": "Hidden queue",
+     "description": null,
+     "filterData": {},
+     "projectFilterData": null,
+     "modelName": "Issue",
+     "team": {
+      "id": "other"
+     },
+     "shared": true,
+     "organizationViewPreferences": null
+    },
+    {
+     "id": "t-unscoped",
+     "name": "Wrong scope",
+     "description": null,
+     "filterData": {},
+     "projectFilterData": null,
+     "modelName": "Issue",
+     "team": null,
+     "shared": true,
+     "organizationViewPreferences": null
+    },
+    {
+     "id": "t-wrong",
+     "name": "Wrong model",
+     "description": null,
+     "filterData": {},
+     "projectFilterData": {},
+     "modelName": "Initiative",
+     "team": {
+      "id": "t-web"
+     },
+     "shared": true,
+     "organizationViewPreferences": null
+    },
+    {
+     "id": "t-personal",
+     "name": "Personal team",
+     "description": null,
+     "filterData": {},
+     "projectFilterData": null,
+     "modelName": "Issue",
+     "team": {
+      "id": "t-plat"
+     },
+     "shared": false,
+     "organizationViewPreferences": null
+    },
+    {
+     "id": "t-web-projects",
+     "name": "Client plans",
+     "description": "Planned work",
+     "team": {
+      "id": "t-web"
+     },
+     "shared": true,
+     "modelName": "Project",
+     "filterData": {},
+     "projectFilterData": {
+      "status": {
+       "type": {
+        "eq": "planned"
+       }
+      }
+     },
+     "organizationViewPreferences": {
+      "preferences": {
+       "projectLayout": "board",
+       "projectGrouping": "statusType",
+       "showCompletedProjects": "all"
+      }
+     }
+    }
+   ],
+   "pageInfo": {
+    "hasNextPage": false,
+    "endCursor": null
+   }
+  }
+ }
+}

@@ -1,0 +1,22 @@
+{
+  "pullRequest": {
+    "id": "pr_01k2ja2000e0080000000000d4",
+    "number": "17",
+    "state": "open",
+    "draft": false,
+    "merged": false,
+    "title": "Add launch telemetry",
+    "body": "Adds structured launch telemetry.",
+    "head": { "ref": "add-telemetry", "sha": "9a41f0c3d2b8e7f6a5c4d3e2f1b0a9c8d7e6f5a4" },
+    "base": { "ref": "main", "sha": "3b1f9c2d8a7e6f5049c8b7a6d5e4f3a2b1c0d9e8" },
+    "author": { "user": { "id": "user_01maya", "email": "maya@example.com", "displayName": "Maya Member", "handle": "maya" } },
+    "createdAt": "2026-08-01T09:30:00Z",
+    "updatedAt": "2026-08-02T14:45:00Z",
+    "additions": 128,
+    "deletions": 46,
+    "changedFiles": 5,
+    "webUrl": "https://cursor.com/codebase/acme/rocket/pull/17",
+    "version": { "number": "3", "headSha": "9a41f0c3d2b8e7f6a5c4d3e2f1b0a9c8d7e6f5a4", "baseSha": "3b1f9c2d8a7e6f5049c8b7a6d5e4f3a2b1c0d9e8", "createdAt": "2026-08-01T09:30:00Z" }
+  },
+  "repository": { "id": "repo_01k2ja2000e0080000000000q4", "name": "rocket", "owner": { "slug": "acme", "id": "ns_01k2ja2000e0080000000000p3", "type": "team" } }
+}

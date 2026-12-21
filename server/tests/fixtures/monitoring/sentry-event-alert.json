@@ -1,0 +1,40 @@
+{
+  "action": "triggered",
+  "installation": {
+    "uuid": "inst-1"
+  },
+  "actor": {
+    "type": "application",
+    "id": "sentry",
+    "name": "Sentry"
+  },
+  "data": {
+    "event": {
+      "event_id": "e1",
+      "issue_id": "1170820242",
+      "title": "ZeroDivisionError: division by zero",
+      "culprit": "billing.tasks in compute_tax",
+      "level": "error",
+      "platform": "python",
+      "environment": "production",
+      "message": "",
+      "project": 5,
+      "web_url": "https://acme.sentry.io/issues/1170820242/events/e1/",
+      "issue_url": "https://sentry.io/api/0/issues/1170820242/"
+    },
+    "triggered_rule": "New errors in billing",
+    "issue_alert": {
+      "title": "New errors in billing",
+      "settings": [
+        {
+          "name": "team",
+          "value": "TNG"
+        },
+        {
+          "name": "priority",
+          "value": "2"
+        }
+      ]
+    }
+  }
+}

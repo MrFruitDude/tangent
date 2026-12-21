@@ -1,0 +1,4 @@
+Title,Description,Status,Priority,Assignee,Labels,Estimate,Due Date,Created,Completed
+Set up the staging database,"Provision it and seed **sample data**.",Todo,High,ada@example.com,"Infra, Backend",3,2026-12-31,2026-11-02,
+Write the onboarding guide,,Done,Low,,Docs,1,,2026-10-15,2026-10-20
+Fix flaky login test,"Fails about 1 in 20 runs, with ""timeout"".",In Progress,Urgent,Hank Helper,Backend,2,,2026-11-20,

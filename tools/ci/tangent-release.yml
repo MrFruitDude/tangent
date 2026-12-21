@@ -1,0 +1,28 @@
+# Example workflow: report every push to main to a Tangent release pipeline (RLS-17).
+# Copy it to .github/workflows/ in the repository you ship from, add the pipeline's access key
+# as the secret TANGENT_RELEASE_KEY and your server's address as the variable TANGENT_URL.
+#
+# Continuous pipelines: each push makes one shipped release named after the commit.
+# Scheduled pipelines: pushes add issues to the current release; run the `complete` job (for
+# example on a tag) to ship it, which runs release automations and carries open issues forward.
+name: Tangent release
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      command:
+        description: sync, complete or update
+        default: complete
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # the CLI reads every commit since the last release
+      - uses: MrFruitDude/tangent/tools/ci/tangent-release@main
+        with:
+          server: ${{ vars.TANGENT_URL }}
+          access_key: ${{ secrets.TANGENT_RELEASE_KEY }}
+          command: ${{ github.event.inputs.command || 'sync' }}

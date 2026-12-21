@@ -1,0 +1,13 @@
+[
+ {
+  "id": 9001,
+  "issue_url": "https://api.github.com/repos/acme/api/issues/1",
+  "user": {
+   "login": "octocat",
+   "id": 583231,
+   "type": "User"
+  },
+  "body": "I can reproduce this on Safari 18.",
+  "created_at": "2026-11-06T09:00:00Z"
+ }
+]

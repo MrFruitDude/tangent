@@ -1,0 +1,10 @@
+{"id": 4821, "name": "Initech onboarding", "createdAt": "2030-01-15T14:00:00.000Z", "duration": 1500, "url": "https://meet.google.com/abc-defg-hij", "recordingUrl": null, "tags": ["Customer"], "icalUid": "evt-1",
+ "attendees": [{"name": "Sam Lee", "email": "sam@example.com"}, {"name": "Priya Shah", "email": "priya@initech.com"}],
+ "notes": "#### Overview\n- Initech starts with 40 seats.\n- SSO is required before rollout.",
+ "actionItems": [
+  {"id": 1, "title": "Send Initech the SSO setup guide", "description": "Include the SCIM section.", "assignee": {"name": "Sam Lee", "email": "sam@example.com"}, "status": "PENDING"},
+  {"id": 2, "title": "Schedule the admin training", "description": "Two sessions, US and EU time zones.", "assignee": {"name": "Priya Shah", "email": "priya@initech.com"}, "status": "PENDING"},
+  {"id": 3, "title": "Share the security questionnaire", "description": "", "assignee": null, "status": "DONE"}
+ ],
+ "transcript": [{"speaker": "Sam Lee", "text": "Welcome aboard.", "timestamp": 2.5}, {"speaker": "Priya Shah", "text": "We need SSO first.", "timestamp": 61.0}],
+ "insights": {}}

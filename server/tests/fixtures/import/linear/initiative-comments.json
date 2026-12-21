@@ -1,0 +1,21 @@
+{
+ "data": {
+  "comments": {
+   "nodes": [
+    {
+     "id": "ic-1",
+     "body": "Is EU in scope for H1?",
+     "createdAt": "2026-11-18T09:00:00.000Z",
+     "user": {
+      "id": "u-ada"
+     },
+     "parent": null
+    }
+   ],
+   "pageInfo": {
+    "hasNextPage": false,
+    "endCursor": null
+   }
+  }
+ }
+}

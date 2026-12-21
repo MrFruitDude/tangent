@@ -1,0 +1,74 @@
+{
+ "data": {
+  "initiatives": {
+   "nodes": [
+    {
+     "id": "in-1",
+     "name": "Scale the platform",
+     "description": "H1 goal",
+     "projects": {
+      "nodes": [
+       {
+        "id": "pr-1"
+       }
+      ],
+      "pageInfo": {
+       "hasNextPage": true,
+       "endCursor": "initiative-projects-cursor"
+      }
+     },
+     "initiativeUpdates": {
+      "nodes": [
+       {
+        "id": "iu-1",
+        "body": "Two of three projects started.",
+        "health": "offTrack",
+        "createdAt": "2026-11-25T08:00:00.000Z",
+        "user": {
+         "id": "u-ada"
+        },
+        "comments": {
+         "nodes": [
+          {
+           "id": "iuc-1",
+           "body": "What is blocking the third?",
+           "createdAt": "2026-11-25T09:30:00.000Z",
+           "user": {
+            "id": "u-eve"
+           },
+           "parent": null
+          }
+         ],
+         "pageInfo": {
+          "hasNextPage": false,
+          "endCursor": null
+         }
+        }
+       }
+      ],
+      "pageInfo": {
+       "hasNextPage": false,
+       "endCursor": null
+      }
+     },
+     "status": "Active",
+     "priority": 2,
+     "visibility": "public",
+     "leadTeam": {
+      "id": "t-plat",
+      "visibility": "public"
+     },
+     "owner": {
+      "id": "u-ada"
+     },
+     "targetDate": "2027-06-30",
+     "targetDateResolution": "halfYear"
+    }
+   ],
+   "pageInfo": {
+    "hasNextPage": false,
+    "endCursor": null
+   }
+  }
+ }
+}

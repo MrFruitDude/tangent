@@ -1,0 +1,18 @@
+{
+  "event": "incident.triggered",
+  "incident": {
+    "_id": "65f0c0ffee",
+    "counterId": "ops-116",
+    "counter": 116,
+    "message": "Checkout CPU at 98% on prod-web-3",
+    "status": "NACK",
+    "priority": "p1",
+    "severity": "sev1",
+    "service": {
+      "_id": "s1",
+      "name": "checkout-api",
+      "counterId": 4
+    },
+    "url": "https://app.spike.sh/incidents/ops-116"
+  }
+}

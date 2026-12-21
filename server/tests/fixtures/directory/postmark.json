@@ -1,0 +1,57 @@
+{
+  "FromName": "Pat Customer",
+  "MessageStream": "inbound",
+  "From": "pat@customer.test",
+  "FromFull": {
+    "Email": "Pat@Customer.test",
+    "Name": "Pat Customer",
+    "MailboxHash": ""
+  },
+  "To": "\"Tangent bugs\" <tng-bugs+urgent@intake.tangent.test>",
+  "ToFull": [
+    {
+      "Email": "tng-bugs+urgent@intake.tangent.test",
+      "Name": "Tangent bugs",
+      "MailboxHash": "urgent"
+    }
+  ],
+  "Cc": "",
+  "CcFull": [],
+  "Bcc": "",
+  "BccFull": [],
+  "OriginalRecipient": "tng-bugs+urgent@intake.tangent.test",
+  "Subject": "Re: Sync stalls after sleep",
+  "MessageID": "73e6d360-66eb-11e1-8e72-a8904824019b",
+  "ReplyTo": "",
+  "MailboxHash": "urgent",
+  "Date": "Tue, 8 Dec 2026 09:12:00 +0000",
+  "TextBody": "After waking the laptop, nothing syncs until I restart the app.\n\nLogs attached.",
+  "HtmlBody": "<p>After waking the laptop, nothing syncs until I restart the app.</p>",
+  "StrippedTextReply": "",
+  "Tag": "",
+  "Headers": [
+    {
+      "Name": "Message-ID",
+      "Value": "<CAF=sync-stall-001@mail.customer.test>"
+    },
+    {
+      "Name": "X-Spam-Status",
+      "Value": "No"
+    }
+  ],
+  "Attachments": [
+    {
+      "Name": "sync.log",
+      "Content": "MDk6MDEgd3MgY2xvc2VkCjA5OjAyIHJldHJ5Cg==",
+      "ContentType": "text/plain",
+      "ContentLength": 28
+    },
+    {
+      "Name": "screen.png",
+      "Content": "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==",
+      "ContentType": "image/png",
+      "ContentLength": 70,
+      "ContentID": "ii_123"
+    }
+  ]
+}

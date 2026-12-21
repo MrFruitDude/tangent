@@ -1,0 +1,25 @@
+{
+ "data": {
+  "document": {
+   "comments": {
+    "nodes": [
+     {
+      "id": "dc-2",
+      "body": "Per second, yes.",
+      "createdAt": "2026-11-20T10:00:00.000Z",
+      "user": {
+       "id": "u-ada"
+      },
+      "parent": {
+       "id": "dc-1"
+      }
+     }
+    ],
+    "pageInfo": {
+     "hasNextPage": false,
+     "endCursor": null
+    }
+   }
+  }
+ }
+}

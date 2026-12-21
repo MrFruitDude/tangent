@@ -1,0 +1,64 @@
+[package]
+name = "tangent-server"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.89"  # rusqlite 0.43 requires 1.89
+license = "MIT OR Apache-2.0"
+description = "Self-hostable sync server for Tangent, an open-source issue tracker"
+
+[[bin]]
+name = "tangent-server"
+path = "src/main.rs"
+
+# The open-source CI release reporter (RLS-17): scans commits for issue keys and reports releases.
+# Its own package lives in tools/tangent-release (what CI installs, without the server); the
+# server builds the same source too, for its end-to-end test (tests/release_cli.rs).
+[[bin]]
+name = "tangent-release"
+path = "../tools/tangent-release/src/main.rs"
+
+[dependencies]
+axum = { version = "0.8", features = ["ws", "http2"] }
+tokio = { version = "1", features = ["full"] }
+rusqlite = { version = "0.43", features = ["bundled", "serde_json"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+uuid = { version = "1", features = ["v4"] }
+futures-util = "0.3"
+sha2 = "0.10"
+sha1 = "0.10"
+tower-http = { version = "0.6", features = ["cors"] }
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+anyhow = "1"
+async-graphql = { version = "~7.0.17", default-features = false, features = ["dynamic-schema"] }
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "http2"] }
+hmac = "0.12"
+# Target-branch PR rules are regular expressions (codehost.rs); already in the tree via async-graphql.
+regex = "1"
+# Connector credentials are encrypted at rest (connections.rs); already built for rustls.
+ring = "0.17"
+base64 = "0.22"
+serde_urlencoded = "0.7"
+# Calendar-day filter values (`today`) resolve in a view creator's IANA time zone (viewfilter.rs).
+jiff = { version = "0.2", features = ["tzdb-bundle-always"] }
+# Invite and sign-in email (auth/mail.rs): SMTP over rustls with ring, plus .eml files for dev.
+# Built-in HTTPS (security/tls.rs, SEC-21): all already in the tree via reqwest and axum.
+tokio-rustls = { version = "0.26", default-features = false, features = ["ring", "tls12", "logging"] }
+rustls-pki-types = { version = "1", features = ["std"] }
+hyper = { version = "1", features = ["server", "http1", "http2"] }
+hyper-util = { version = "0.1", features = ["server-auto", "tokio", "service"] }
+tower-service = "0.3"
+lettre = { version = "0.11", default-features = false, features = ["builder", "smtp-transport", "pool", "hostname", "tokio1", "tokio1-rustls-tls", "file-transport"] }
+# SAML single sign-on (identity/xmldsig.rs): a read-only XML tree with byte positions, no
+# dependencies, DTDs refused. Signatures are checked with ring, which is already here.
+roxmltree = "0.20"
+
+[features]
+# Encrypt the database at rest with SQLCipher (security/encryption.rs, docs/security.md).
+sqlcipher = ["rusqlite/bundled-sqlcipher"]
+
+[dev-dependencies]
+tokio-tungstenite = "0.26"
+tower = { version = "0.5", features = ["util"] }
+http-body-util = "0.1"

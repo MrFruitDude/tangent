@@ -1,0 +1,31 @@
+{
+ "data": [
+  {
+   "gid": "1401",
+   "type": "comment",
+   "resource_subtype": "comment_added",
+   "text": "Variant B looks great.",
+   "created_at": "2026-11-05T10:00:00.000Z",
+   "created_by": {
+    "gid": "1202",
+    "name": "Ada Admin",
+    "email": "ada@example.com",
+    "resource_type": "user"
+   }
+  },
+  {
+   "gid": "1402",
+   "type": "system",
+   "resource_subtype": "assigned",
+   "text": "assigned to Dana Designer",
+   "created_at": "2026-11-04T10:00:00.000Z",
+   "created_by": {
+    "gid": "1202",
+    "name": "Ada Admin",
+    "email": "ada@example.com",
+    "resource_type": "user"
+   }
+  }
+ ],
+ "next_page": null
+}

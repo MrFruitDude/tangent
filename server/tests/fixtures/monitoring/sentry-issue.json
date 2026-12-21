@@ -1,0 +1,12 @@
+{
+  "id": "1170820242",
+  "shortId": "BILLING-7",
+  "title": "ZeroDivisionError: division by zero",
+  "culprit": "billing.tasks in compute_tax",
+  "level": "error",
+  "count": "214",
+  "userCount": 31,
+  "firstSeen": "2026-12-08T09:00:00Z",
+  "lastSeen": "2026-12-10T07:55:00Z",
+  "permalink": "https://acme.sentry.io/issues/1170820242/"
+}

@@ -1,0 +1,9 @@
+{"session_id": "01JREAD", "trigger": "meeting_end", "title": "Pricing review", "start_time": "2030-01-15T16:00:00Z", "end_time": "2030-01-15T16:40:00Z",
+ "participants": [{"name": "Ada Admin", "email": "ada@example.com"}, {"name": "Sam Lee", "email": "sam@example.com"}],
+ "owner": {"name": "Ada Admin", "email": "ada@example.com"},
+ "summary": "The team reviewed the pricing experiment. Annual plans converted better in the EU.",
+ "action_items": [{"text": "Share the pricing experiment results"}, {"text": "Draft the EU annual plan page"}],
+ "key_questions": [], "topics": [{"text": "Pricing"}],
+ "report_url": "https://app.read.ai/analytics/meetings/01JREAD",
+ "transcript": {"speakers": [{"name": "Ada Admin"}, {"name": "Sam Lee"}], "speaker_blocks": [{"start_time": 1894723200000, "end_time": 1894723205000, "speaker": {"name": "Ada Admin"}, "words": "Let's look at the numbers."}]},
+ "platform": "zoom", "platform_meeting_id": "123"}

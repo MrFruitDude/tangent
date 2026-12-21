@@ -1,0 +1,21 @@
+{
+ "data": {
+  "issue": {
+   "relations": {
+    "nodes": [
+     {
+      "type": "related",
+      "relatedIssue": {
+       "id": "i-other-team"
+      },
+      "id": "issue-relations-0"
+     }
+    ],
+    "pageInfo": {
+     "hasNextPage": false,
+     "endCursor": null
+    }
+   }
+  }
+ }
+}

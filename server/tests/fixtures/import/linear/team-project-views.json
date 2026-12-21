@@ -1,0 +1,148 @@
+{
+ "data": {
+  "customViews": {
+   "nodes": [
+    {
+     "id": "pv-platform-roadmap",
+     "name": "Platform roadmap",
+     "team": {
+      "id": "t-plat"
+     },
+     "shared": true,
+     "modelName": "Project",
+     "filterData": {},
+     "projectFilterData": {},
+     "organizationViewPreferences": {
+      "preferences": {
+       "projectLayout": "list",
+       "projectGrouping": "statusType",
+       "projectViewOrdering": "updatedAt",
+       "showCompletedProjects": "all"
+      }
+     }
+    },
+    {
+     "id": "pv-web-delivery",
+     "name": "Web delivery",
+     "team": {
+      "id": "t-web"
+     },
+     "shared": true,
+     "modelName": "Project",
+     "filterData": {},
+     "projectFilterData": {
+      "initiatives": {
+       "some": {
+        "id": {
+         "eq": "in-1"
+        }
+       }
+      }
+     },
+     "organizationViewPreferences": {
+      "preferences": {
+       "projectLayout": "board",
+       "projectGrouping": "statusType",
+       "projectViewOrdering": "updatedAt",
+       "showCompletedProjects": "all"
+      }
+     }
+    },
+    {
+     "id": "pv-combined-projects",
+     "name": "Combined projects",
+     "team": {
+      "id": "t-web"
+     },
+     "shared": true,
+     "modelName": "Project",
+     "filterData": {},
+     "projectFilterData": {
+      "accessibleTeams": {
+       "some": {
+        "id": {
+         "eq": "t-plat"
+        }
+       }
+      }
+     },
+     "organizationViewPreferences": {
+      "preferences": {
+       "projectLayout": "list",
+       "projectGrouping": "statusType",
+       "projectViewOrdering": "updatedAt",
+       "showCompletedProjects": "all"
+      }
+     }
+    },
+    {
+     "id": "pv-former-team",
+     "name": "Former team",
+     "team": {
+      "id": "t-web"
+     },
+     "shared": true,
+     "modelName": "Project",
+     "filterData": {},
+     "projectFilterData": {
+      "accessibleTeams": {
+       "some": {
+        "id": {
+         "eq": "t-gone"
+        }
+       }
+      }
+     },
+     "organizationViewPreferences": {
+      "preferences": {
+       "projectLayout": "list",
+       "projectGrouping": "statusType",
+       "projectViewOrdering": "updatedAt",
+       "showCompletedProjects": "all"
+      }
+     }
+    },
+    {
+     "id": "pv-hidden-source",
+     "name": "Hidden source",
+     "team": null,
+     "shared": true,
+     "modelName": "Project",
+     "filterData": {},
+     "projectFilterData": {},
+     "organizationViewPreferences": {
+      "preferences": {
+       "projectLayout": "list",
+       "projectGrouping": "statusType",
+       "projectViewOrdering": "updatedAt",
+       "showCompletedProjects": "all"
+      }
+     }
+    },
+    {
+     "id": "pv-private-source",
+     "name": "Private source",
+     "team": {
+      "id": "t-plat"
+     },
+     "shared": false,
+     "modelName": "Project",
+     "filterData": {},
+     "projectFilterData": {},
+     "organizationViewPreferences": {
+      "preferences": {
+       "projectLayout": "list",
+       "projectGrouping": "statusType",
+       "projectViewOrdering": "updatedAt",
+       "showCompletedProjects": "all"
+      }
+     }
+    }
+   ],
+   "pageInfo": {
+    "hasNextPage": false,
+    "endCursor": null
+   }
+  }
+ }
+}

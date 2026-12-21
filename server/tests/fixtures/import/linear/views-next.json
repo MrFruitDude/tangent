@@ -1,0 +1,94 @@
+{
+ "data": {
+  "customViews": {
+   "nodes": [
+    {
+     "id": "v-3",
+     "name": "Web board",
+     "organizationViewPreferences": {
+      "preferences": {
+       "layout": "board",
+       "issueGrouping": "priority",
+       "viewOrdering": "title",
+       "viewOrderingDirection": "asc",
+       "showEmptyGroupsBoard": true,
+       "showEmptyGroupsList": false,
+       "fieldId": true,
+       "fieldEstimate": true
+      }
+     },
+     "description": null,
+     "shared": true,
+     "team": {
+      "id": "t-web"
+     },
+     "filterData": {
+      "project": {
+       "id": {
+        "eq": "pr-web"
+       }
+      },
+      "priority": {
+       "in": [
+        1,
+        2
+       ]
+      },
+      "state": {
+       "id": {
+        "eq": "s-todo"
+       }
+      }
+     },
+     "modelName": "Issue"
+    },
+    {
+     "id": "v-5",
+     "name": "Former project",
+     "team": {
+      "id": "t-web"
+     },
+     "shared": true,
+     "filterData": {
+      "project": {
+       "id": {
+        "eq": "no-such-project"
+       }
+      }
+     },
+     "modelName": "Issue"
+    },
+    {
+     "id": "v-projects",
+     "name": "Roadmap",
+     "team": {
+      "id": "t-web"
+     },
+     "shared": true,
+     "modelName": "Project",
+     "filterData": {}
+    },
+    {
+     "id": "v-foreign",
+     "name": "Foreign status",
+     "team": {
+      "id": "t-web"
+     },
+     "shared": true,
+     "modelName": "Issue",
+     "filterData": {
+      "state": {
+       "id": {
+        "eq": "s-queued"
+       }
+      }
+     }
+    }
+   ],
+   "pageInfo": {
+    "hasNextPage": false,
+    "endCursor": null
+   }
+  }
+ }
+}

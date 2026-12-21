@@ -1,0 +1,10 @@
+{
+  "type": "block_suggestion",
+  "user": { "id": "U0ADA", "username": "ada", "team_id": "T0ACME" },
+  "team": { "id": "T0ACME", "domain": "acme" },
+  "api_app_id": "A0TANGENT",
+  "action_id": "issue",
+  "block_id": "issue",
+  "value": "__QUERY__",
+  "view": { "id": "V0LINK", "type": "modal", "callback_id": "link_issue" }
+}

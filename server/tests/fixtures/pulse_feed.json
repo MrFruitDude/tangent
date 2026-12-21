@@ -1,0 +1,517 @@
+{
+ "description": "Shared update-feed cases, run by server/tests/pulse_fixture.rs (cargo test, server/src/pulse.rs) and apple/TangentKit/Tests/TangentKitTests/PulseFixtureTests.swift (swift test, TangentKit Pulse.swift), so the two implementations of the feed rules can't drift. Each case gives a viewer (default: the top-level one), that viewer's pulse preference, whether initiatives are switched on (default true), a tab, an optional feed id from the preference, an optional now, and the update ids the feed lists, in order. Every team is public, so what a person may see is the same in a replica and on the server.",
+ "now": "2026-12-09T09:00:00.000Z",
+ "viewer": "mia",
+ "entities": {
+  "users": [
+   {
+    "id": "mia",
+    "name": "Mia Park",
+    "role": "member",
+    "active": true,
+    "created_at": "2026-12-01T00:00:00.000Z"
+   },
+   {
+    "id": "ned",
+    "name": "Ned Stone",
+    "role": "member",
+    "active": true,
+    "created_at": "2026-12-01T00:00:00.000Z"
+   },
+   {
+    "id": "adam",
+    "name": "Adam Fox",
+    "role": "admin",
+    "active": true,
+    "created_at": "2026-12-01T00:00:00.000Z"
+   },
+   {
+    "id": "olga",
+    "name": "Olga Berg",
+    "role": "owner",
+    "active": true,
+    "created_at": "2026-12-01T00:00:00.000Z"
+   }
+  ],
+  "teams": [
+   {
+    "id": "tng",
+    "key": "TNG",
+    "name": "Tangent",
+    "created_at": "2026-12-01T00:00:00.000Z"
+   },
+   {
+    "id": "app",
+    "key": "APP",
+    "name": "Apps",
+    "created_at": "2026-12-01T00:00:00.000Z"
+   }
+  ],
+  "projects": [
+   {
+    "id": "sync",
+    "name": "Sync",
+    "status": "started",
+    "team_ids": [
+     "tng"
+    ],
+    "member_ids": [
+     "mia"
+    ],
+    "created_at": "2026-12-01T00:00:00.000Z",
+    "updated_at": "2026-12-01T00:00:00.000Z"
+   },
+   {
+    "id": "billing",
+    "name": "Billing",
+    "status": "started",
+    "team_ids": [
+     "tng"
+    ],
+    "member_ids": [],
+    "created_at": "2026-12-01T00:00:00.000Z",
+    "updated_at": "2026-12-01T00:00:00.000Z"
+   },
+   {
+    "id": "mac",
+    "name": "Mac app",
+    "status": "started",
+    "team_ids": [
+     "app"
+    ],
+    "member_ids": [],
+    "lead_id": "ned",
+    "created_at": "2026-12-01T00:00:00.000Z",
+    "updated_at": "2026-12-01T00:00:00.000Z"
+   },
+   {
+    "id": "gone",
+    "name": "Gone",
+    "status": "started",
+    "team_ids": [
+     "tng"
+    ],
+    "member_ids": [
+     "mia"
+    ],
+    "deleted_at": "2026-12-01T00:00:00.000Z",
+    "created_at": "2026-12-01T00:00:00.000Z",
+    "updated_at": "2026-12-01T00:00:00.000Z"
+   }
+  ],
+  "initiatives": [
+   {
+    "id": "grow",
+    "name": "Grow",
+    "status": "active",
+    "owner_id": "olga",
+    "number": 1,
+    "identifier": "INIT-1",
+    "created_at": "2026-12-01T00:00:00.000Z",
+    "updated_at": "2026-12-01T00:00:00.000Z"
+   },
+   {
+    "id": "apps",
+    "name": "Apps",
+    "status": "active",
+    "owner_id": "olga",
+    "parent_id": "grow",
+    "number": 2,
+    "identifier": "INIT-2",
+    "created_at": "2026-12-01T00:00:00.000Z",
+    "updated_at": "2026-12-01T00:00:00.000Z"
+   }
+  ],
+  "initiative_parents": [
+   {
+    "id": "e1",
+    "initiative_id": "apps",
+    "parent_id": "grow",
+    "sort_order": 1,
+    "created_at": "2026-12-01T00:00:00.000Z"
+   }
+  ],
+  "initiative_projects": [
+   {
+    "id": "l1",
+    "initiative_id": "grow",
+    "project_id": "billing",
+    "sort_order": 1,
+    "created_at": "2026-12-01T00:00:00.000Z"
+   },
+   {
+    "id": "l2",
+    "initiative_id": "apps",
+    "project_id": "mac",
+    "sort_order": 1,
+    "created_at": "2026-12-01T00:00:00.000Z"
+   }
+  ],
+  "project_subscriptions": [
+   {
+    "id": "s1",
+    "project_id": "billing",
+    "user_id": "ned",
+    "created_at": "2026-12-01T00:00:00.000Z"
+   }
+  ],
+  "project_updates": [
+   {
+    "id": "u-sync",
+    "project_id": "sync",
+    "user_id": "adam",
+    "health": "on_track",
+    "body": "Fine",
+    "created_at": "2026-12-08T10:00:00.000Z",
+    "updated_at": "2026-12-08T10:00:00.000Z"
+   },
+   {
+    "id": "u-billing",
+    "project_id": "billing",
+    "user_id": "adam",
+    "health": "at_risk",
+    "body": "Slipping",
+    "created_at": "2026-12-08T11:00:00.000Z",
+    "updated_at": "2026-12-08T11:00:00.000Z"
+   },
+   {
+    "id": "u-mac",
+    "project_id": "mac",
+    "user_id": "ned",
+    "health": "off_track",
+    "body": "Behind",
+    "created_at": "2026-12-08T12:00:00.000Z",
+    "updated_at": "2026-12-08T12:00:00.000Z"
+   },
+   {
+    "id": "u-gone",
+    "project_id": "gone",
+    "user_id": "adam",
+    "health": "on_track",
+    "body": "x",
+    "created_at": "2026-12-08T13:00:00.000Z",
+    "updated_at": "2026-12-08T13:00:00.000Z"
+   },
+   {
+    "id": "u-old",
+    "project_id": "sync",
+    "user_id": "adam",
+    "health": "on_track",
+    "body": "Long ago",
+    "created_at": "2026-10-01T10:00:00.000Z",
+    "updated_at": "2026-10-01T10:00:00.000Z"
+   }
+  ],
+  "initiative_updates": [
+   {
+    "id": "i-grow",
+    "initiative_id": "grow",
+    "user_id": "olga",
+    "health": "on_track",
+    "body": "Good",
+    "created_at": "2026-12-08T14:00:00.000Z",
+    "updated_at": "2026-12-08T14:00:00.000Z"
+   },
+   {
+    "id": "i-apps",
+    "initiative_id": "apps",
+    "user_id": "olga",
+    "health": "at_risk",
+    "body": "Apps wobble",
+    "created_at": "2026-12-08T09:00:00.000Z",
+    "updated_at": "2026-12-08T09:00:00.000Z"
+   }
+  ],
+  "reactions": [
+   {
+    "id": "r1",
+    "emoji": "🎉",
+    "user_id": "olga",
+    "project_update_id": "u-sync",
+    "created_at": "2026-12-08T15:00:00.000Z"
+   },
+   {
+    "id": "r2",
+    "emoji": "👀",
+    "user_id": "mia",
+    "initiative_update_id": "i-apps",
+    "created_at": "2026-12-08T15:00:00.000Z"
+   },
+   {
+    "id": "r3",
+    "emoji": "👍",
+    "user_id": "ned",
+    "initiative_update_id": "i-apps",
+    "created_at": "2026-12-08T15:01:00.000Z"
+   }
+  ],
+  "comments": [
+   {
+    "id": "c1",
+    "project_update_id": "u-mac",
+    "user_id": "olga",
+    "body": "Help?",
+    "created_at": "2026-12-08T15:00:00.000Z",
+    "updated_at": "2026-12-08T15:00:00.000Z"
+   }
+  ]
+ },
+ "cases": [
+  {
+   "name": "recent lists every live update, newest first",
+   "tab": "recent",
+   "expect": [
+    "i-grow",
+    "u-mac",
+    "u-billing",
+    "u-sync",
+    "i-apps",
+    "u-old"
+   ]
+  },
+  {
+   "name": "for me: projects I'm a member of",
+   "tab": "for_me",
+   "expect": [
+    "u-sync",
+    "u-old"
+   ]
+  },
+  {
+   "name": "for me: a project I lead or follow, and the initiative it rolls up to",
+   "viewer": "ned",
+   "tab": "for_me",
+   "expect": [
+    "u-mac",
+    "u-billing",
+    "i-apps"
+   ]
+  },
+  {
+   "name": "for me: initiative owner gets its tree and their projects",
+   "viewer": "olga",
+   "tab": "for_me",
+   "expect": [
+    "i-grow",
+    "u-mac",
+    "u-billing",
+    "i-apps"
+   ]
+  },
+  {
+   "name": "for me: subscribing to a team",
+   "prefs": {
+    "teams": [
+     "tng"
+    ]
+   },
+   "tab": "for_me",
+   "expect": [
+    "u-billing",
+    "u-sync",
+    "u-old"
+   ]
+  },
+  {
+   "name": "for me: subscribing to an initiative",
+   "prefs": {
+    "initiatives": [
+     "apps"
+    ]
+   },
+   "tab": "for_me",
+   "expect": [
+    "u-mac",
+    "u-sync",
+    "i-apps",
+    "u-old"
+   ]
+  },
+  {
+   "name": "popular: comments weigh twice, decayed by age, last 30 days",
+   "tab": "popular",
+   "expect": [
+    "u-mac",
+    "i-apps",
+    "u-sync",
+    "i-grow",
+    "u-billing"
+   ]
+  },
+  {
+   "name": "popular forgets everything after 30 days",
+   "tab": "popular",
+   "now": "2027-01-20T09:00:00.000Z",
+   "expect": []
+  },
+  {
+   "name": "feed: health",
+   "prefs": {
+    "feeds": [
+     {
+      "id": "f1",
+      "name": "Risky",
+      "filter": {
+       "health": [
+        "at_risk",
+        "off_track"
+       ]
+      }
+     }
+    ]
+   },
+   "tab": "recent",
+   "feed": "f1",
+   "expect": [
+    "u-mac",
+    "u-billing",
+    "i-apps"
+   ]
+  },
+  {
+   "name": "feed: team",
+   "prefs": {
+    "feeds": [
+     {
+      "id": "f1",
+      "name": "Apps team",
+      "filter": {
+       "teams": [
+        "app"
+       ]
+      }
+     }
+    ]
+   },
+   "tab": "recent",
+   "feed": "f1",
+   "expect": [
+    "u-mac",
+    "i-apps"
+   ]
+  },
+  {
+   "name": "feed: initiatives of a team",
+   "prefs": {
+    "feeds": [
+     {
+      "id": "f1",
+      "name": "Core",
+      "filter": {
+       "kinds": [
+        "initiative"
+       ],
+       "teams": [
+        "tng"
+       ]
+      }
+     }
+    ]
+   },
+   "tab": "recent",
+   "feed": "f1",
+   "expect": [
+    "i-grow"
+   ]
+  },
+  {
+   "name": "feed: author",
+   "prefs": {
+    "feeds": [
+     {
+      "id": "f1",
+      "name": "Ned",
+      "filter": {
+       "authors": [
+        "ned"
+       ]
+      }
+     }
+    ]
+   },
+   "tab": "recent",
+   "feed": "f1",
+   "expect": [
+    "u-mac"
+   ]
+  },
+  {
+   "name": "feed: project",
+   "prefs": {
+    "feeds": [
+     {
+      "id": "f1",
+      "name": "Sync",
+      "filter": {
+       "projects": [
+        "sync"
+       ]
+      }
+     }
+    ]
+   },
+   "tab": "recent",
+   "feed": "f1",
+   "expect": [
+    "u-sync",
+    "u-old"
+   ]
+  },
+  {
+   "name": "feed narrows for me",
+   "prefs": {
+    "teams": [
+     "tng",
+     "app"
+    ],
+    "feeds": [
+     {
+      "id": "f1",
+      "name": "Bad",
+      "filter": {
+       "health": [
+        "off_track"
+       ]
+      }
+     }
+    ]
+   },
+   "tab": "for_me",
+   "feed": "f1",
+   "expect": [
+    "u-mac"
+   ]
+  },
+  {
+   "name": "initiatives off: recent leaves initiative updates out",
+   "initiatives": false,
+   "tab": "recent",
+   "expect": [
+    "u-mac",
+    "u-billing",
+    "u-sync",
+    "u-old"
+   ]
+  },
+  {
+   "name": "initiatives off: for me keeps the projects, not the initiative updates",
+   "initiatives": false,
+   "viewer": "olga",
+   "tab": "for_me",
+   "expect": [
+    "u-mac",
+    "u-billing"
+   ]
+  },
+  {
+   "name": "initiatives off: popular",
+   "initiatives": false,
+   "tab": "popular",
+   "expect": [
+    "u-mac",
+    "u-sync",
+    "u-billing"
+   ]
+  }
+ ]
+}

@@ -1,0 +1,37 @@
+{
+ "data": {
+  "teams": {
+   "nodes": [
+    {
+     "id": "t-web",
+     "key": "WEB",
+     "name": "Web",
+     "defaultIssueState": {
+      "id": "s-todo"
+     },
+     "triageEnabled": false,
+     "requirePriorityToLeaveTriage": false,
+     "issueEstimationType": "tShirt",
+     "issueEstimationExtended": true,
+     "issueEstimationAllowZero": false,
+     "parent": null,
+     "inheritWorkflowStatuses": false,
+     "inheritIssueEstimation": false,
+     "visibility": "public",
+     "timezone": "UTC",
+     "cyclesEnabled": false,
+     "cycleDuration": 2,
+     "cycleStartDay": 1,
+     "cycleCooldownTime": 1,
+     "upcomingCycleCount": 3,
+     "cycleIssueAutoAssignStarted": true,
+     "cycleIssueAutoAssignCompleted": true
+    }
+   ],
+   "pageInfo": {
+    "hasNextPage": false,
+    "endCursor": null
+   }
+  }
+ }
+}

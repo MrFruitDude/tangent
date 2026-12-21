@@ -1,0 +1,8 @@
+{
+  "comments": [
+    {"id": 1, "author_id": 101, "public": true, "plain_body": "After my laptop wakes from sleep, sync stops until I restart the app.\nIt started with 2.4.", "attachments": [{"file_name": "sync-error.png", "content_url": "https://acme.zendesk.com/attachments/token/abc/?name=sync-error.png"}]},
+    {"id": 2, "author_id": 202, "public": false, "plain_body": "Internal: reproduced on macOS 15.2", "attachments": []},
+    {"id": 3, "author_id": 202, "public": true, "plain_body": "Thanks Jane, we're looking into it.", "attachments": []}
+  ],
+  "users": [{"id": 202, "name": "Sam Agent", "email": "sam@acme.com"}]
+}

@@ -1,0 +1,25 @@
+{
+  "type": "view_submission",
+  "team": { "id": "T0ACME", "domain": "acme" },
+  "user": { "id": "U0ADA", "username": "ada", "name": "ada", "team_id": "T0ACME" },
+  "api_app_id": "A0TANGENT",
+  "trigger_id": "12466734323.1395872398.ad9b4e8bf4ad6e8f3e3d0bc8ab6f3b4e",
+  "view": {
+    "id": "V0MODAL",
+    "team_id": "T0ACME",
+    "type": "modal",
+    "callback_id": "create_issue",
+    "private_metadata": "{\"channel\":\"C0SUPPORT\",\"ts\":\"1765229000.000200\",\"thread_ts\":\"1765229000.000200\",\"author\":\"U0JO\"}",
+    "state": {
+      "values": {
+        "team": { "team": { "type": "static_select", "selected_option": { "text": { "type": "plain_text", "text": "Tangent (TNG)" }, "value": "__TEAM__" } } },
+        "title": { "title": { "type": "plain_text_input", "value": "Checkout fails with gift cards" } },
+        "description": { "description": { "type": "plain_text_input", "value": "Checkout fails with a 500 when the cart has a [gift card](https://shop.example/gift)." } },
+        "priority": { "priority": { "type": "static_select", "selected_option": { "text": { "type": "plain_text", "text": "High" }, "value": "2" } } },
+        "assignee": { "assignee": { "type": "static_select", "selected_option": { "text": { "type": "plain_text", "text": "Unassigned" }, "value": "none" } } },
+        "sync": { "sync": { "type": "checkboxes", "selected_options": [{ "text": { "type": "plain_text", "text": "Sync comments with this thread" }, "value": "yes" }] } }
+      }
+    },
+    "hash": "156772938.1827394"
+  }
+}

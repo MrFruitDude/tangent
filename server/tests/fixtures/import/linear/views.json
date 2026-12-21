@@ -1,0 +1,118 @@
+{
+ "data": {
+  "customViews": {
+   "nodes": [
+    {
+     "id": "v-1",
+     "name": "Platform features",
+     "organizationViewPreferences": {
+      "preferences": {
+       "layout": "list",
+       "issueGrouping": "assignee",
+       "viewOrdering": "dateUpdated",
+       "viewOrderingDirection": "asc",
+       "showSubIssues": true,
+       "issueNesting": "showMatching",
+       "showCompletedIssues": "none",
+       "fieldDateCreated": false,
+       "fieldDueDate": true
+      }
+     },
+     "description": "Open features",
+     "shared": true,
+     "team": {
+      "id": "t-plat"
+     },
+     "filterData": {
+      "labels": {
+       "some": {
+        "id": {
+         "eq": "l-feature"
+        }
+       }
+      },
+      "state": {
+       "type": {
+        "nin": [
+         "completed",
+         "canceled"
+        ]
+       }
+      },
+      "or": [
+       {
+        "priority": {
+         "in": [
+          1,
+          2
+         ]
+        }
+       },
+       {
+        "cycle": {
+         "null": true
+        }
+       }
+      ]
+     },
+     "modelName": "Issue"
+    },
+    {
+     "id": "v-2",
+     "name": "Mine",
+     "description": null,
+     "shared": false,
+     "team": {
+      "id": "t-plat"
+     },
+     "filterData": {},
+     "modelName": "Issue"
+    },
+    {
+     "id": "v-unsupported",
+     "name": "Unsupported mix",
+     "team": {
+      "id": "t-plat"
+     },
+     "shared": true,
+     "filterData": {
+      "or": [
+       {
+        "estimate": {
+         "gte": 3
+        }
+       },
+       {
+        "unknownField": {
+         "eq": 1
+        }
+       }
+      ]
+     },
+     "modelName": "Issue"
+    },
+    {
+     "id": "v-4",
+     "name": "Large tasks",
+     "team": {
+      "id": "t-plat"
+     },
+     "shared": true,
+     "filterData": {
+      "estimate": {
+       "gte": 3
+      },
+      "priority": {
+       "eq": 2
+      }
+     },
+     "modelName": "Issue"
+    }
+   ],
+   "pageInfo": {
+    "hasNextPage": true,
+    "endCursor": "views-next"
+   }
+  }
+ }
+}

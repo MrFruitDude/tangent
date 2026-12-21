@@ -1,0 +1,29 @@
+{
+  "data": {
+    "id": "88123401",
+    "type": "incident",
+    "attributes": {
+      "name": "api.example.test",
+      "url": "https://api.example.test/health",
+      "http_method": "get",
+      "cause": "Status 503",
+      "incident_group_id": null,
+      "started_at": "2026-12-08T12:00:00.000Z",
+      "acknowledged_at": null,
+      "acknowledged_by": null,
+      "resolved_at": null,
+      "resolved_by": null,
+      "response_content": "upstream connect error or disconnect/reset before headers",
+      "response_options": "",
+      "regions": ["us", "eu"],
+      "response_url": "https://uptime.betterstack.test/files/responses/88123401.txt",
+      "screenshot_url": "https://uptime.betterstack.test/files/screenshots/88123401.png",
+      "escalation_policy_id": null,
+      "call": true,
+      "sms": false,
+      "email": true,
+      "push": true
+    },
+    "relationships": {"monitor": {"data": {"id": "2001", "type": "monitor"}}}
+  }
+}

@@ -1,0 +1,46 @@
+{
+ "data": [
+  {
+   "gid": "1302",
+   "resource_type": "task",
+   "name": "Export hero assets",
+   "notes": "",
+   "completed": false,
+   "completed_at": null,
+   "created_at": "2026-11-02T10:00:00.000Z",
+   "modified_at": "2026-11-22T10:00:00.000Z",
+   "due_on": null,
+   "assignee": {
+    "gid": "1202",
+    "name": "Ada Admin",
+    "email": "ada@example.com",
+    "resource_type": "user"
+   },
+   "created_by": {
+    "gid": "1202",
+    "name": "Ada Admin",
+    "email": "ada@example.com",
+    "resource_type": "user"
+   },
+   "tags": [],
+   "memberships": [
+    {
+     "project": {
+      "gid": "1100"
+     },
+     "section": {
+      "gid": "s-To do",
+      "name": "To do"
+     }
+    }
+   ],
+   "dependencies": [],
+   "num_subtasks": 0,
+   "parent": {
+    "gid": "1301"
+   },
+   "permalink_url": "https://app.asana.com/0/1100/1302"
+  }
+ ],
+ "next_page": null
+}

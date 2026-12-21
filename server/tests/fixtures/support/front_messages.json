@@ -1,0 +1,4 @@
+{"_results": [
+  {"id": "msg_2", "type": "email", "is_inbound": false, "text": "Thanks Ana, we'll check.", "body": "<p>Thanks Ana, we'll check.</p>", "author": {"id": "tea_1", "first_name": "Sam", "last_name": "Agent", "email": "sam@acme.com"}, "recipients": [{"role": "to", "handle": "ana@umbrella.org", "name": "Ana Ruiz"}], "attachments": []},
+  {"id": "msg_1", "type": "email", "is_inbound": true, "text": "The invoices page shows nothing since this morning.", "body": "<p>The invoices page shows nothing since this morning.</p>", "author": null, "recipients": [{"role": "from", "handle": "ana@umbrella.org", "name": "Ana Ruiz"}], "attachments": [{"filename": "blank.png", "url": "https://api2.frontapp.com/download/fil_1"}]}
+]}

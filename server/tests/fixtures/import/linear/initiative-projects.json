@@ -1,0 +1,17 @@
+{
+ "data": {
+  "initiative": {
+   "projects": {
+    "nodes": [
+     {
+      "id": "pr-web"
+     }
+    ],
+    "pageInfo": {
+     "hasNextPage": false,
+     "endCursor": null
+    }
+   }
+  }
+ }
+}

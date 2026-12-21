@@ -1,0 +1,20 @@
+{
+  "event_name": "new_item",
+  "data": {
+    "url": "https://rollbar.com/acme/web/items/4/",
+    "item": {
+      "id": 272716944,
+      "counter": 4,
+      "title": "TypeError: Cannot read properties of undefined (reading 'id')",
+      "environment": "production",
+      "level": 40,
+      "status": 1,
+      "project_id": 90,
+      "total_occurrences": 1,
+      "last_occurrence": {
+        "language": "javascript",
+        "level": "error"
+      }
+    }
+  }
+}

@@ -1,0 +1,177 @@
+{
+ "data": {
+  "customViews": {
+   "nodes": [
+    {
+     "id": "piv-mine",
+     "name": "My active goals",
+     "description": "Personal initiative list",
+     "owner": {
+      "id": "u-eve"
+     },
+     "shared": false,
+     "team": null,
+     "modelName": "Initiative",
+     "initiativeFilterData": {
+      "owner": {
+       "id": {
+        "eq": "u-eve"
+       }
+      },
+      "status": {
+       "eq": "Active"
+      }
+     },
+     "viewPreferencesValues": {
+      "initiativeGrouping": "owner",
+      "initiativesViewOrdering": "priority"
+     }
+    },
+    {
+     "id": "piv-platform",
+     "name": "My platform goals",
+     "description": "Personal initiative list",
+     "owner": {
+      "id": "u-eve"
+     },
+     "shared": false,
+     "team": null,
+     "modelName": "Initiative",
+     "initiativeFilterData": {
+      "owner": {
+       "id": {
+        "eq": "u-eve"
+       }
+      },
+      "leadTeam": {
+       "id": {
+        "eq": "t-plat"
+       }
+      }
+     },
+     "viewPreferencesValues": {
+      "initiativeGrouping": "health",
+      "initiativesViewOrdering": "updatedAt"
+     }
+    },
+    {
+     "id": "piv-done",
+     "name": "My finished goals",
+     "description": "Personal initiative list",
+     "owner": {
+      "id": "u-eve"
+     },
+     "shared": false,
+     "team": null,
+     "modelName": "Initiative",
+     "initiativeFilterData": {
+      "owner": {
+       "id": {
+        "eq": "u-eve"
+       }
+      },
+      "status": {
+       "eq": "Completed"
+      }
+     },
+     "viewPreferencesValues": {
+      "initiativeGrouping": "status",
+      "initiativesViewOrdering": "priority"
+     }
+    },
+    {
+     "id": "piv-guest",
+     "name": "Guest goals",
+     "description": "Personal initiative list",
+     "owner": {
+      "id": "u-gus"
+     },
+     "shared": false,
+     "team": null,
+     "modelName": "Initiative",
+     "initiativeFilterData": {},
+     "viewPreferencesValues": {
+      "initiativeGrouping": "none",
+      "initiativesViewOrdering": "priority"
+     }
+    },
+    {
+     "id": "piv-unknown",
+     "name": "Missing teammate",
+     "description": "Personal initiative list",
+     "owner": {
+      "id": "u-eve"
+     },
+     "shared": false,
+     "team": null,
+     "modelName": "Initiative",
+     "initiativeFilterData": {
+      "owner": {
+       "id": {
+        "eq": "u-unknown"
+       }
+      }
+     },
+     "viewPreferencesValues": {
+      "initiativeGrouping": "none",
+      "initiativesViewOrdering": "priority"
+     }
+    },
+    {
+     "id": "piv-other",
+     "name": "Unrequested project",
+     "description": "Personal initiative list",
+     "owner": {
+      "id": "u-eve"
+     },
+     "shared": false,
+     "team": null,
+     "modelName": "Project",
+     "initiativeFilterData": {},
+     "viewPreferencesValues": {
+      "initiativeGrouping": "none",
+      "initiativesViewOrdering": "priority"
+     }
+    },
+    {
+     "id": "piv-team",
+     "name": "Team initiative tab",
+     "description": "Personal initiative list",
+     "owner": {
+      "id": "u-eve"
+     },
+     "shared": false,
+     "team": {
+      "id": "t-plat"
+     },
+     "modelName": "Initiative",
+     "initiativeFilterData": {},
+     "viewPreferencesValues": {
+      "initiativeGrouping": "none",
+      "initiativesViewOrdering": "priority"
+     }
+    },
+    {
+     "id": "piv-shared",
+     "name": "Unexpected public goals",
+     "description": "Personal initiative list",
+     "owner": {
+      "id": "u-eve"
+     },
+     "shared": true,
+     "team": null,
+     "modelName": "Initiative",
+     "initiativeFilterData": {},
+     "viewPreferencesValues": {
+      "initiativeGrouping": "none",
+      "initiativesViewOrdering": "priority"
+     }
+    }
+   ],
+   "pageInfo": {
+    "hasNextPage": false,
+    "endCursor": null
+   }
+  }
+ }
+}

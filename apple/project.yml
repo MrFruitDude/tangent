@@ -1,0 +1,122 @@
+name: Tangent
+options:
+  bundleIdPrefix: org.tangent
+  deploymentTarget:
+    macOS: "15.0"
+    iOS: "18.0"
+  createIntermediateGroups: true
+settings:
+  base:
+    SWIFT_VERSION: "6.0"
+    MARKETING_VERSION: "0.1.0"
+    CURRENT_PROJECT_VERSION: "1"
+    DEVELOPMENT_TEAM: ""
+    CODE_SIGN_STYLE: Automatic
+    ENABLE_USER_SCRIPT_SANDBOXING: YES
+packages:
+  TangentKit:
+    path: TangentKit
+  # Background app updates for the Mac app (MOB-06, macOS/AppUpdates.swift). MIT licensed.
+  Sparkle:
+    url: https://github.com/sparkle-project/Sparkle
+    exactVersion: 2.10.1
+targets:
+  Tangent-macOS:
+    type: application
+    platform: macOS
+    sources:
+      - path: macOS
+      - path: Shared
+        excludes: ["Resources/**"]
+      - path: Shared/Resources/Fonts
+        buildPhase: resources
+      - path: Shared/Resources/Icons.xcassets
+      - path: Shared/Resources/LICENSE-lucide.txt
+        buildPhase: resources
+      - path: Shared/Resources/Mermaid
+        buildPhase: resources
+    dependencies:
+      - package: TangentKit
+      - package: Sparkle
+    settings:
+      base:
+        PRODUCT_NAME: Tangent
+        PRODUCT_BUNDLE_IDENTIFIER: org.tangent.Tangent
+        CODE_SIGN_IDENTITY: "-"
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        GENERATE_INFOPLIST_FILE: YES
+        INFOPLIST_KEY_CFBundleDisplayName: Tangent
+        INFOPLIST_KEY_LSApplicationCategoryType: public.app-category.developer-tools
+        INFOPLIST_KEY_NSHumanReadableCopyright: "MIT OR Apache-2.0"
+        # App updates (MOB-06, macOS/AppUpdates.swift): a release build sets its feed and the
+        # base64 EdDSA public key that signs its archives. Empty: updates are off for this build.
+        TANGENT_UPDATE_FEED_URL: ""
+        TANGENT_UPDATE_PUBLIC_KEY: ""
+      configs:
+        Release:
+          # Extensions to the DEBUG-only test controller must stay out of installed builds.
+          EXCLUDED_SOURCE_FILE_NAMES: "Automation+*.swift AutomationAreas.swift"
+    info:
+      path: macOS/Info.plist
+      properties:
+        CFBundleDisplayName: Tangent
+        SUFeedURL: $(TANGENT_UPDATE_FEED_URL)
+        SUPublicEDKey: $(TANGENT_UPDATE_PUBLIC_KEY)
+        SUScheduledCheckInterval: 14400
+        CFBundleURLTypes:
+          - CFBundleURLName: org.tangent.connect
+            CFBundleURLSchemes: [tangent]
+        NSAppTransportSecurity:
+          NSAllowsArbitraryLoads: true
+          NSAllowsLocalNetworking: true
+  Tangent-iOS:
+    type: application
+    platform: iOS
+    sources:
+      - path: iOS
+      - path: Shared
+        excludes: ["Resources/**"]
+      - path: Shared/Resources/Fonts
+        buildPhase: resources
+      - path: Shared/Resources/Icons.xcassets
+      - path: Shared/Resources/LICENSE-lucide.txt
+        buildPhase: resources
+    dependencies:
+      - package: TangentKit
+    settings:
+      base:
+        PRODUCT_NAME: Tangent
+        PRODUCT_BUNDLE_IDENTIFIER: org.tangent.Tangent
+        TARGETED_DEVICE_FAMILY: "1,2"
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        GENERATE_INFOPLIST_FILE: YES
+    # Push (INBOX-18): lets PushRegistration get an APNs device token once the server has an
+    # APNs key (TANGENT_APNS_*). Development environment; an App Store build would use production.
+    entitlements:
+      path: iOS/Tangent.entitlements
+      properties:
+        aps-environment: development
+    info:
+      path: iOS/Info.plist
+      properties:
+        CFBundleDisplayName: Tangent
+        CFBundleURLTypes:
+          - CFBundleURLName: org.tangent.connect
+            CFBundleURLSchemes: [tangent]
+        UILaunchScreen: {}
+        # The device check (INBOX-18): a silent push wakes the app to echo its code.
+        UIBackgroundModes: [remote-notification]
+        UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]
+        NSAppTransportSecurity:
+          NSAllowsArbitraryLoads: true
+          NSAllowsLocalNetworking: true
+        NSLocalNetworkUsageDescription: Tangent connects to your self-hosted server on the local network.
+schemes:
+  Tangent-macOS:
+    build:
+      targets:
+        Tangent-macOS: all
+  Tangent-iOS:
+    build:
+      targets:
+        Tangent-iOS: all

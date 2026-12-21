@@ -1,0 +1,16 @@
+From: Bob Stone <bob@acme.test>
+To: IT help <help@acme.test>
+Subject: Re: VPN drops every hour
+Date: Fri, 15 Jan 2027 10:30:00 +0000
+Message-ID: <reply-1@mail.acme.test>
+In-Reply-To: <{IN_REPLY_TO}>
+References: <req-1@mail.acme.test> <{IN_REPLY_TO}>
+MIME-Version: 1.0
+Content-Type: text/plain; charset=utf-8
+
+It happened again at 10:15, right after I reconnected.
+
+On Fri, 15 Jan 2027 at 10:05, IT help <help@acme.test> wrote:
+> Hi Bob,
+>
+> Could you tell us when it happens next?

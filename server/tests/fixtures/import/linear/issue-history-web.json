@@ -1,0 +1,51 @@
+{
+ "data": {
+  "issue": {
+   "history": {
+    "nodes": [
+     {
+      "id": "web-h17",
+      "createdAt": "2026-11-17T10:00:00.000Z",
+      "actor": {
+       "id": "u-old",
+       "name": "Former teammate"
+      },
+      "removedLabelIds": [
+       "deleted-label"
+      ],
+      "removedLabels": []
+     },
+     {
+      "id": "web-h15",
+      "createdAt": "2026-11-15T10:00:00.000Z",
+      "actor": {
+       "id": "u-ada",
+       "name": "Ada Admin"
+      },
+      "fromSlaType": "all",
+      "toSlaType": "onlyBusinessDays",
+      "toSlaBreachesAt": "2026-11-20T10:00:00.000Z"
+     },
+     {
+      "id": "web-h14",
+      "createdAt": "2026-11-14T10:00:00.000Z",
+      "triageResponsibilityTeam": {
+       "name": "Web"
+      },
+      "triageResponsibilityNotifiedUsers": [
+       {
+        "id": "u-eve",
+        "name": "Eve Engineer"
+       }
+      ],
+      "triageResponsibilityAutoAssigned": true
+     }
+    ],
+    "pageInfo": {
+     "hasNextPage": false,
+     "endCursor": null
+    }
+   }
+  }
+ }
+}

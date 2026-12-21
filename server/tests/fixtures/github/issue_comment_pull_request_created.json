@@ -1,0 +1,42 @@
+{
+  "action": "created",
+  "issue": {
+    "id": 880007,
+    "number": 7,
+    "title": "Speed up sync bootstrap",
+    "state": "open",
+    "html_url": "https://github.com/tangent-dev/tangent/pull/7",
+    "pull_request": {
+      "url": "https://api.github.com/repos/tangent-dev/tangent/pulls/7",
+      "html_url": "https://github.com/tangent-dev/tangent/pull/7"
+    },
+    "user": {
+      "login": "maya",
+      "id": 5001
+    }
+  },
+  "comment": {
+    "id": 990001,
+    "body": "Can we cache the team list here as well?",
+    "html_url": "https://github.com/tangent-dev/tangent/pull/7#issuecomment-990001",
+    "user": {
+      "login": "sam",
+      "id": 5002,
+      "type": "User"
+    }
+  },
+  "repository": {
+    "id": 901,
+    "name": "tangent",
+    "full_name": "tangent-dev/tangent",
+    "private": false
+  },
+  "installation": {
+    "id": 4100
+  },
+  "sender": {
+    "login": "sam",
+    "id": 5002,
+    "type": "User"
+  }
+}

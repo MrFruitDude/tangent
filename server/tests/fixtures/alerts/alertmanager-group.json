@@ -1,0 +1,10 @@
+{
+  "receiver": "tangent",
+  "status": "firing",
+  "groupKey": "{}:{alertname=\"NodeDiskPressure\"}",
+  "externalURL": "https://alerts.example.test",
+  "alerts": [
+    {"status": "firing", "labels": {"alertname": "NodeDiskPressure", "cluster": "prod-eu", "pod": "node-a", "severity": "warning"}, "annotations": {"summary": "Disk 91% full on node-a"}, "startsAt": "2026-12-08T13:00:00Z", "generatorURL": "https://grafana.example.test/alerting/1", "fingerprint": "d1e2f3"},
+    {"status": "firing", "labels": {"alertname": "NodeDiskPressure", "cluster": "prod-eu", "pod": "node-b", "severity": "warning"}, "annotations": {"summary": "Disk 88% full on node-b"}, "startsAt": "2026-12-08T13:00:00Z", "generatorURL": "https://grafana.example.test/alerting/1", "fingerprint": "d1e2f4"}
+  ]
+}

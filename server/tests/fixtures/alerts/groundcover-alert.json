@@ -1,0 +1,14 @@
+{
+  "status": "alerting",
+  "alertname": "High p99 latency",
+  "fingerprint": "a3f9c2e11b7d4e60",
+  "value": "2.41",
+  "threshold": "1.5",
+  "timestamp": "2026-12-08T13:10:00Z",
+  "labels": {"cluster": "prod-eu", "namespace": "checkout", "workload": "cart-api", "severity": "critical"},
+  "annotations": {"description": "p99 latency of cart-api has been above 1.5s for 5 minutes."},
+  "urls": {
+    "issue": "https://app.groundcover.test/issues/latency?workload=cart-api",
+    "monitor": "https://app.groundcover.test/monitors/7c1d"
+  }
+}

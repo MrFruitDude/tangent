@@ -1,0 +1,19 @@
+{
+  "event_type": "public_incident.follow_up_created_v2",
+  "public_incident.follow_up_created_v2": {
+    "id": "01FCNDV6P870EA6S7TK1DSYDG0",
+    "incident_id": "01FCNDV6P870EA6S7TK1DSYDG1",
+    "title": "Add a circuit breaker to the payments client",
+    "description": "Payments timed out for 14 minutes because retries piled up. Add a breaker with a 5s budget.",
+    "status": "outstanding",
+    "priority": {"id": "01FCNDV6P870EA6S7TK1DSYDG2", "name": "High", "description": "Do this week", "rank": 2},
+    "labels": ["Bug"],
+    "assignee": {"id": "01FCNDV6P870EA6S7TK1DSYDG3", "email": "sam@example.com", "name": "Sam Lee", "role": "owner", "slack_user_id": "U02AYNF2XJM"},
+    "assignee_team": null,
+    "creator": {"user": {"id": "01FCNDV6P870EA6S7TK1DSYDG4", "email": "ada@example.com", "name": "Ada Admin", "role": "owner"}},
+    "external_issue_reference": null,
+    "completed_at": null,
+    "created_at": "2026-12-08T09:30:00Z",
+    "updated_at": "2026-12-08T09:30:00Z"
+  }
+}

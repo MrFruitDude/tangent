@@ -1,0 +1,62 @@
+{
+ "data": {
+  "documents": {
+   "nodes": [
+    {
+     "id": "d-2",
+     "title": "Another team's page",
+     "content": "x",
+     "project": {
+      "id": "pr-web"
+     },
+     "initiative": null,
+     "comments": {
+      "nodes": [],
+      "pageInfo": {
+       "hasNextPage": false,
+       "endCursor": null
+      }
+     }
+    },
+    {
+     "id": "d-3",
+     "title": "Platform strategy",
+     "content": "Grow to ten regions.",
+     "project": null,
+     "initiative": {
+      "id": "in-1"
+     },
+     "comments": {
+      "nodes": [],
+      "pageInfo": {
+       "hasNextPage": false,
+       "endCursor": null
+      }
+     }
+    },
+    {
+     "id": "d-personal",
+     "personalUser": {
+      "id": "u-ada"
+     },
+     "title": "Private notes",
+     "content": "Personal",
+     "project": {
+      "id": "pr-1"
+     },
+     "comments": {
+      "nodes": [],
+      "pageInfo": {
+       "hasNextPage": false,
+       "endCursor": null
+      }
+     }
+    }
+   ],
+   "pageInfo": {
+    "hasNextPage": false,
+    "endCursor": null
+   }
+  }
+ }
+}

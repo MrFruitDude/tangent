@@ -1,0 +1,28 @@
+{
+  "id": "10001",
+  "key": "ENG-1",
+  "self": "https://acme.atlassian.net/rest/api/3/issue/10001",
+  "fields": {
+    "summary": "Checkout fails for EU cards",
+    "description": {"type": "doc", "version": 1, "content": [
+      {"type": "paragraph", "content": [{"type": "text", "text": "Customers in "}, {"type": "text", "text": "Austria", "marks": [{"type": "strong"}]}, {"type": "text", "text": " see a 502 on pay."}]},
+      {"type": "bulletList", "content": [
+        {"type": "listItem", "content": [{"type": "paragraph", "content": [{"type": "text", "text": "Open the cart"}]}]},
+        {"type": "listItem", "content": [{"type": "paragraph", "content": [{"type": "text", "text": "Pay with a "}, {"type": "text", "text": "SEPA", "marks": [{"type": "code"}]}, {"type": "text", "text": " card"}]}]}
+      ]}
+    ]},
+    "issuetype": {"id": "10002", "name": "Task", "subtask": false, "hierarchyLevel": 0},
+    "project": {"id": "10000", "key": "ENG", "name": "Engineering"},
+    "status": {"id": "3", "name": "In Progress", "statusCategory": {"key": "indeterminate", "name": "In Progress"}},
+    "resolution": null,
+    "priority": {"id": "2", "name": "High"},
+    "assignee": {"accountId": "acc-sam", "displayName": "Sam Jira"},
+    "reporter": {"accountId": "acc-sam", "displayName": "Sam Jira"},
+    "labels": ["Bug", "needs-repro"],
+    "components": [{"id": "10050", "name": "Backend"}],
+    "duedate": "2026-12-20",
+    "parent": null,
+    "created": "2026-12-09T09:12:00.000+0000",
+    "updated": "2026-12-09T09:12:00.000+0000"
+  }
+}

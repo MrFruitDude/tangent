@@ -1,0 +1,11 @@
+{
+  "response_id": "fc_9001",
+  "created_at": "2026-12-08T12:30:00Z",
+  "page_url": "https://app.formcrafts.com/abcd1234",
+  "form_name": "Support intake",
+  "fields": [
+    { "label": "Subject", "value": "SSO login loops" },
+    { "label": "Email", "value": "mo@corp.test" },
+    { "label": "Upload", "value": [{ "name": "har.json", "url": "https://app.formcrafts.com/protected/dashboard/file?id=42" }] }
+  ]
+}
