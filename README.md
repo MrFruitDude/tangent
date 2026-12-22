@@ -7,7 +7,7 @@
 ![Agent work in Tangent: tasks for Codex and Claude Code in queued, working, questions and review columns](docs/images/mac-agent-work.png)
 
 - **Agents work next to people.** Give an issue to Codex, Claude Code or your own worker, or
-  [split one task between two agents](docs/agent-work.md). They can run on different computers
+  [split one task between any number of agents](docs/agent-work.md). They can run on different computers
   and share one document.
 - **See what they are doing.** One board shows what is queued, running, waiting on a question or
   ready for review, with the pull request, screenshots and recordings to check.

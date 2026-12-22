@@ -3,10 +3,9 @@ use axum::extract::Query;
 use axum::response::sse::{Event, KeepAlive, Sse};
 
 pub(super) fn record(c: &Connection, w: &Work, v: &Viewer, action: &str, now: i64) -> Result<()> {
-    let participant = w.shared.assignment.as_ref().and(w.peer.as_ref());
     c.execute(
-        "INSERT OR REPLACE INTO agent_work_shared VALUES(?,?,?)",
-        params![w.id, participant, json!(w.shared).to_string()],
+        "INSERT OR REPLACE INTO agent_work_shared(task,state) VALUES(?,?)",
+        params![w.id, json!(w.shared).to_string()],
     )?;
     c.execute(
         "INSERT INTO agent_work_activity VALUES(?,?,?,?,?)",
@@ -16,7 +15,8 @@ pub(super) fn record(c: &Connection, w: &Work, v: &Viewer, action: &str, now: i6
 }
 
 pub(super) fn list_for(store: &Store, v: &Viewer) -> Result<Vec<Value>> {
-    store.with_conn(|c| read(c, v, None)?.iter().map(|w| w.view(c, v)).collect())
+    let now = store.now_ms();
+    store.with_conn(|c| read(c, v, None)?.iter().map(|w| w.view(c, v, now)).collect())
 }
 
 pub(super) fn validate_pr(link: String) -> Result<String> {
@@ -48,6 +48,8 @@ pub(crate) async fn register(State(store): State<Arc<Store>>, h: HeaderMap, Path
     if p.role.trim().is_empty() || p.role.len() > 80 || p.specialties.len() > 320 || p.preferences.len() > 320 {
         return Err(Error(StatusCode::BAD_REQUEST, "Check role and profile length"));
     }
+    // Other people's agents read this.
+    [&p.role, &p.specialties, &p.preferences].into_iter().try_for_each(|text| secrets::refuse(text))?;
     store.with_conn(|c| {
         if !v.access(c)?.sees_team(&team) {
             return Err(HIDDEN);
@@ -90,7 +92,9 @@ pub(super) fn media(c: &Connection, task: &str, round: i64) -> Result<Value> {
 
 #[derive(Deserialize)]
 pub(crate) struct Upload {
-    version: i64,
+    version: Option<i64>,
+    round: Option<i64>,
+    lease: Option<String>,
 }
 
 pub(crate) async fn proof(
@@ -108,9 +112,18 @@ pub(crate) async fn proof(
     let active = if w.worker == v.id() {
         w.summary.is_none()
     } else {
-        w.shared.peer_status.as_deref() == Some("working")
+        w.mates.iter().any(|m| m.id == v.id() && m.status == "working")
     };
-    if w.version != u.version || w.status != "working" || !active {
+    // Check before storing up to 25 MB for a process that has to stop. `apply` checks again.
+    store.with_conn(|c| channel::hold(c, &w.id, v.id(), u.lease.as_deref(), store.now_ms()))?;
+    let cmd = Command {
+        version: u.version,
+        round: u.round,
+        lease: u.lease,
+        action: Action::Attach { file: String::new() },
+    };
+    current(&w, &cmd)?;
+    if !(w.status == "working" || w.status == "question" && w.worker != v.id()) || !active {
         return Err(STALE);
     }
     let (kind, name) = match crate::files::sniff_image(&bytes) {
@@ -130,8 +143,8 @@ pub(crate) async fn proof(
         &v,
         &id,
         Command {
-            version: u.version,
             action: Action::Attach { file: file.into() },
+            ..cmd
         },
     );
     if result.is_err() {
@@ -173,7 +186,7 @@ pub(crate) fn command(store: &Store, caller: &compat::Caller, args: &serde_json:
 // queue, and every signal rechecks the credential and visibility before notifying the client.
 pub(crate) fn stream(store: Arc<Store>, headers: HeaderMap) -> Response {
     let rx = store.work_changed.subscribe();
-    let state = (store, headers, rx, None::<Vec<(String, i64)>>);
+    let state = (store, headers, rx, None::<Vec<(String, i64, i64)>>);
     let stream = futures_util::stream::unfold(state, |(store, headers, mut rx, previous)| async move {
         loop {
             if previous.is_some() && matches!(tokio::time::timeout(std::time::Duration::from_secs(30), rx.changed()).await, Ok(Err(_))) {
@@ -183,12 +196,15 @@ pub(crate) fn stream(store: Arc<Store>, headers: HeaderMap) -> Response {
             if !matches!(v, Viewer::Worker(_)) {
                 return None;
             }
-            let versions: Vec<_> = store
-                .with_conn(|c| read(c, &v, None))
-                .ok()?
-                .into_iter()
-                .map(|w| (w.id, w.version))
-                .collect();
+            // A message wakes its reader without changing the task's version.
+            let versions = store
+                .with_conn(|c| {
+                    read(c, &v, None)?
+                        .into_iter()
+                        .map(|w| channel::newest(c, &w.id, &v).map(|seq| (w.id, w.version, seq)))
+                        .collect::<Result<Vec<_>>>()
+                })
+                .ok()?;
             if previous.as_ref() == Some(&versions) {
                 continue;
             }

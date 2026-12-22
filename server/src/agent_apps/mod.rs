@@ -184,7 +184,7 @@ CREATE INDEX IF NOT EXISTS agent_guidance_revisions_team ON agent_guidance_revis
 "#;
 
 pub fn migrate(conn: &Connection) -> rusqlite::Result<()> {
-    conn.execute_batch(board::SCHEMA)?;
+    board::migrate(conn)?;
     let has: i64 = conn.query_row("SELECT COUNT(*) FROM pragma_table_info('app_installs') WHERE name = 'team_reach'", [], |r| r.get(0))?;
     if has == 0 {
         // NULL: every team the install sees. Otherwise a JSON list of team ids.
@@ -785,9 +785,22 @@ pub fn timing_due(c: &Connection) -> rusqlite::Result<bool> {
     c.query_row("SELECT EXISTS(SELECT 1 FROM agent_sessions WHERE dismissed_at IS NULL AND status IN ('pending', 'active', 'stopping'))", [], |r| r.get(0))
 }
 
+/// Leases that ran out, closed sessions and old events on agents' shared tasks.
+pub fn work_tick(store: &crate::Store) -> rusqlite::Result<()> {
+    board::tick(store)
+}
+
+/// Before the first `work_tick` of a server that was down.
+pub fn work_restarted(store: &crate::Store) -> rusqlite::Result<()> {
+    board::restarted(store)
+}
+
 /// The timing loop: every two seconds while sessions are open, so "unresponsive" shows close to
 /// the 10-second mark (the minute tick in `store.rs` also runs it).
 pub fn spawn_timing(store: std::sync::Arc<crate::Store>) -> tokio::task::JoinHandle<()> {
+    if let Err(e) = work_restarted(&store) {
+        tracing::warn!("agent work could not restart its clock: {e}");
+    }
     tokio::spawn(async move {
         let mut every = tokio::time::interval(std::time::Duration::from_secs(2));
         loop {
@@ -798,6 +811,9 @@ pub fn spawn_timing(store: std::sync::Arc<crate::Store>) -> tokio::task::JoinHan
                     && let Err(e) = s.write_internal("", tick)
                 {
                     tracing::warn!("agent session timing failed: {e}");
+                }
+                if let Err(e) = work_tick(&s) {
+                    tracing::warn!("agent work timing failed: {e}");
                 }
             })
             .await;

@@ -96,14 +96,14 @@ struct AgentWorkPage: View {
                         HStack {
                             Text(app.workspace.issues[item.issueId].map { app.workspace.identifier($0) } ?? "Issue")
                             Spacer()
-                            Text(item.shared?.together == true ? "2 agents" : app.workspace.users[item.worker]?.name ?? "Agent").lineLimit(1)
+                            Text(item.shared?.together == true ? "\(item.teammates.count + 1) agents" : app.workspace.users[item.worker]?.name ?? "Agent").lineLimit(1)
                         }.font(.inter(12)).foregroundStyle(Color.cText2)
                         Text(item.shared?.together == true ? app.workspace.issues[item.issueId]?.title ?? item.brief : item.brief)
                             .font(.inter(13.5, .medium)).lineLimit(3)
                         if item.shared?.together == true && status == .working {
-                            Text(item.shared?.peerStatus == "queued" ? "Waiting for teammate" :
-                                    item.shared?.assignment == nil ? "Planning the split" :
-                                    item.summary != nil || item.shared?.peerSummary != nil ? "1 of 2 finished" : "Working together")
+                            Text(item.shared?.assignment == nil ? "Planning the split" :
+                                    item.progress.finished > 0 ? "\(item.progress.finished) of \(item.progress.total) finished" :
+                                    item.teammates.contains { $0.state == "queued" } ? "Waiting for teammates" : "Working together")
                                 .font(.inter(12)).foregroundStyle(Color.cText2)
                         }
                         if item.shared?.pullRequest != nil || item.media?.isEmpty == false {
@@ -162,7 +162,7 @@ private struct WorkEditor: View {
     @State private var search = ""
     @State private var issue: Issue?
     @State private var worker = ""
-    @State private var peer = ""
+    @State private var peers: [String] = []
     @State private var text = ""
     @State private var saving = false
     @State private var error: String?
@@ -204,7 +204,7 @@ private struct WorkEditor: View {
     @ViewBuilder private var compose: some View {
         if let issue {
             let agents = AgentSessionRules.agents(app.workspace.agentUsers, team: issue.teamId)
-            Button("\(app.workspace.identifier(issue))   \(issue.title)") { self.issue = nil; worker = ""; peer = "" }
+            Button("\(app.workspace.identifier(issue))   \(issue.title)") { self.issue = nil; worker = ""; peers = [] }
                 .buttonStyle(.plain).lineLimit(2).help("Change issue")
             if agents.isEmpty {
                 Text("No assignable agents for this team. Check Settings › Agents.").foregroundStyle(Color.cText2)
@@ -212,18 +212,27 @@ private struct WorkEditor: View {
                 Picker("Lead", selection: $worker) {
                     Text("Choose agent").tag("")
                     ForEach(agents) { Text(profileLabel($0)).tag($0.id) }
-                }.onChange(of: worker) { peer = "" }
-                Picker("Teammate", selection: $peer) {
-                    Text("No other agent").tag("")
-                    ForEach(agents.filter { $0.id != worker }) { Text(profileLabel($0)).tag($0.id) }
+                }.onChange(of: worker) { peers.removeAll { $0 == worker } }
+                let others = agents.filter { $0.id != worker }
+                if !worker.isEmpty && !others.isEmpty {
+                    Text("Teammates").foregroundStyle(Color.cText2)
+                    ScrollView {
+                        VStack(alignment: .leading, spacing: 6) {
+                            ForEach(others) { agent in
+                                Toggle(profileLabel(agent), isOn: Binding(
+                                    get: { peers.contains(agent.id) },
+                                    set: { on in peers.removeAll { $0 == agent.id }; if on { peers.append(agent.id) } }))
+                            }
+                        }.frame(maxWidth: .infinity, alignment: .leading)
+                    }.frame(height: min(CGFloat(others.count) * 24, 144))
                 }
-                if !peer.isEmpty {
+                if !peers.isEmpty {
                     Picker("Mode", selection: $together) {
                         Text("Work together").tag(true)
                         Text("Allow handoff").tag(false)
                     }.pickerStyle(.segmented)
                 }
-                ForEach([worker, peer].filter { !$0.isEmpty }, id: \.self) { id in
+                ForEach([worker].filter { !$0.isEmpty }, id: \.self) { id in
                     if let profile = profiles[id] {
                         Text([profile.role, profile.specialties, profile.preferences].filter { !$0.isEmpty }.joined(separator: " · "))
                             .font(.inter(12)).foregroundStyle(Color.cText2).lineLimit(2)
@@ -234,11 +243,11 @@ private struct WorkEditor: View {
                 }
                 TextField("Describe the task and what to verify", text: $text, axis: .vertical).lineLimit(3...7)
                 Toggle("Require a GitHub pull request for review", isOn: $requirePR)
-                Text(!peer.isEmpty && together ? "Both agents share this brief and a document. Review starts when both finish." : "Shares the brief and issue ID with the assigned agent.").foregroundStyle(Color.cText2)
+                Text(!peers.isEmpty && together ? "All \(peers.count + 1) agents share this brief and a document. Review starts when all of them finish." : "Shares the brief and issue ID with the assigned agent.").foregroundStyle(Color.cText2)
                 HStack {
                     Spacer()
                     Button("Publish task") {
-                        save { try await AgentAppsAPI.publish($0, issue: issue.id, worker: worker, peer: peer.isEmpty ? nil : peer, brief: text, together: together && !peer.isEmpty, requirePR: requirePR) }
+                        save { try await AgentAppsAPI.publish($0, issue: issue.id, worker: worker, peers: peers, brief: text, together: together && !peers.isEmpty, requirePR: requirePR) }
                     }.disabled(blank || worker.isEmpty || text.utf8.count > 4096).buttonStyle(.borderedProminent)
                 }
             }
@@ -269,14 +278,16 @@ private struct WorkEditor: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 10) {
                 Text(item.brief).font(.inter(14, .medium))
-                if let peer = item.peer, item.shared?.together == true {
-                    Label([item.worker, peer].compactMap { app.workspace.users[$0]?.name }.joined(separator: " + "),
+                if item.shared?.together == true, let team = item.team {
+                    Label(team.compactMap { $0.name ?? app.workspace.users[$0.id]?.name }.joined(separator: ", "),
                           systemImage: "person.2").font(.inter(12)).foregroundStyle(Color.cText2).lineLimit(2)
                 }
                 if let question = item.question { Text("Question").foregroundStyle(Color.cText3); Text(question) }
                 if let feedback = item.feedback { Text("Your feedback").foregroundStyle(Color.cText3); Text(feedback) }
                 if let summary = item.summary { Text("Result").foregroundStyle(Color.cText3); Text(summary) }
-                if let summary = item.shared?.peerSummary { Text(summary) }
+                ForEach(item.teammates.filter { $0.summary != nil }) { mate in
+                    Text("\(mate.name ?? "Agent"): \(mate.summary ?? "")")
+                }
                 if let link = item.shared?.pullRequest, let ref = PRRef(link), ReviewEvidence.matches(link, ref: ref),
                    let url = URL(string: link), url.host == "github.com" {
                     Link("Review \(ref.repo) #\(ref.number) ↗", destination: url)
@@ -292,10 +303,12 @@ private struct WorkEditor: View {
                         }
                     }
                 }
-                if item.evidence != nil || item.shared?.peerEvidence != nil {
+                if item.evidence != nil || item.teammates.contains(where: { $0.evidence != nil }) {
                     DisclosureGroup("Agent-reported evidence") {
                         if let evidence = item.evidence { Text(evidence) }
-                        if let evidence = item.shared?.peerEvidence { Text(evidence) }
+                        ForEach(item.teammates.filter { $0.evidence != nil }) { mate in
+                            Text("\(mate.name ?? "Agent"): \(mate.evidence ?? "")")
+                        }
                     }
                 }
                 if let document = item.shared?.document {
@@ -304,7 +317,9 @@ private struct WorkEditor: View {
                 if let events = item.activity, !events.isEmpty {
                     DisclosureGroup("Agent activity · \(events.count)") {
                         VStack(alignment: .leading, spacing: 8) {
-                            if let assignment = item.shared?.assignment { Text(assignment).font(.inter(13, .medium)) }
+                            ForEach(item.teammates.filter { $0.assignment != nil }) { mate in
+                                Text("\(mate.name ?? "Agent"): \(mate.assignment ?? "")").font(.inter(13, .medium))
+                            }
                             ForEach(events) { event in
                                 HStack(alignment: .firstTextBaseline) {
                                     Text(app.workspace.users[event.actor]?.name ?? "Agent").lineLimit(1)

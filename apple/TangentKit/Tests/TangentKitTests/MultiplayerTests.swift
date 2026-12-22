@@ -8,11 +8,16 @@ import Testing
     let item = try decoder.decode(AgentWorkItem.self, from: Data("""
     {"id":"w","issue_id":"i","brief":"Requirements","worker":"a","version":9,"status":"review",
      "shared":{"together":true,"require_pr":true,"peer_status":"done","document":"Plan","pull_request":"https://github.com/example/app/pull/3"},
+     "team":[{"id":"a","role":"lead","name":"Coder","state":"working"},
+      {"id":"b","role":"peer","name":"QA","state":"done","assignment":"Test","summary":"One order","evidence":"Log"},
+      {"id":"c","role":"peer","name":"Docs","state":"queued","assignment":"Explain"},{"id":"d","role":"peer","name":null,"state":"approved"}],
      "activity":[{"version":9,"actor":"a","action":"submitted a result","at_ms":123}],
      "media":[{"id":"4b4243bc-c9bb-4dd9-93ff-37dfafd5c90b","actor":"b","filename":"Recording.mp4","version":8}]}
     """.utf8))
     #expect(item.shared?.requirePr == true)
     #expect(item.shared?.peerStatus == "done")
+    #expect(item.teammates.map(\.id) == ["b", "c", "d"] && item.teammates[0].summary == "One order")
+    #expect(item.progress == (1, 3))
     #expect(item.activity?.first?.atMs == 123)
     let url = try #require(URL(string: "https://tangent.example"))
     let file = try #require(item.media?.first?.preview(server: url))

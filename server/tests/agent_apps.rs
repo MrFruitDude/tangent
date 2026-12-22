@@ -913,6 +913,8 @@ async fn multiplayer_is_private_versioned_and_requires_both_results() {
     let skills = json!({"role":"QA","specialties":"Mobile","preferences":"Regression tests"});
     assert_eq!(a.call(Some(&qa), "PUT", &profile, Some(skills.clone())).await.0, StatusCode::OK);
     assert_eq!(a.send(&a.mia, "GET", &profile, None).await.1[&peer], skills);
+    let leak = json!({"role":"QA","specialties":format!("{}{}", "tangent_oauth_", "a1b2c3d4".repeat(4)),"preferences":""});
+    assert_eq!(a.call(Some(&qa), "PUT", &profile, Some(leak)).await.0, StatusCode::UNPROCESSABLE_ENTITY);
     let task = a
         .send(
             &a.mia,
@@ -1073,6 +1075,1023 @@ async fn multiplayer_is_private_versioned_and_requires_both_results() {
     std::fs::remove_dir_all(dir).unwrap();
 }
 
+/// A task Mia published for two agents, claimed by the lead and split.
+struct Pair {
+    a: App,
+    lead: String,
+    peer: String,
+    lead_id: String,
+    peer_id: String,
+    owner: String,
+    path: String,
+    issue: String,
+}
+
+impl Pair {
+    async fn new() -> Self {
+        let a = app().await;
+        let (_, _, lead, lead_id) = install_coder(&a).await;
+        let (_, _, peer, peer_id) = install_agent(&a, "QA", "read,app:assignable").await;
+        let issue = a.issue_in(&a.tng, "Prevent duplicate orders");
+        let task = json!({"issue_id":issue,"brief":"Stop duplicate orders","worker":lead_id,"peer":peer_id,"together":true});
+        let task = a.send(&a.mia, "POST", WORK, Some(task)).await.1;
+        let path = format!("{WORK}/{}", task["id"].as_str().unwrap());
+        let owner = format!("Bearer {}", a.tok[&a.mia]);
+        Self { a, lead, peer, lead_id, peer_id, owner, path, issue }
+    }
+    async fn act(&self, who: &str, body: Value) -> (StatusCode, Value) {
+        self.a.call(Some(who), "POST", &self.path, Some(body)).await
+    }
+    async fn to(&self, who: &str, what: &str, body: Value) -> (StatusCode, Value) {
+        self.a.call(Some(who), "POST", &format!("{}/{what}", self.path), Some(body)).await
+    }
+    async fn item(&self, who: &str) -> Value {
+        self.a.call(Some(who), "GET", WORK, None).await.1[0].clone()
+    }
+}
+
+#[tokio::test]
+async fn agents_on_one_task_talk_wait_and_never_deadlock() {
+    let p = Pair::new().await;
+    assert_eq!(p.to(&p.lead, "messages", json!({"kind":"note","body":"early"})).await.0, StatusCode::CONFLICT);
+    assert_eq!(p.act(&p.lead, json!({"action":"claim","version":1})).await.0, StatusCode::OK);
+    // Nobody else is on the task yet: waiting would be pointless, and says so at once.
+    assert_eq!(p.to(&p.lead, "wait", json!({"seconds":50})).await.1["reason"], "nobody_to_answer");
+    assert_eq!(p.to(&p.peer, "wait", json!({})).await.0, StatusCode::NOT_FOUND);
+    assert_eq!(p.act(&p.lead, json!({"action":"split","version":2,"assignment":"Test double taps"})).await.0, StatusCode::OK);
+    assert_eq!(p.act(&p.peer, json!({"action":"claim","version":3})).await.0, StatusCode::OK);
+
+    // A question wakes the waiting teammate well before its deadline.
+    let started = std::time::Instant::now();
+    let (heard, asked) = tokio::join!(p.to(&p.peer, "wait", json!({"seconds":30})), async {
+        tokio::time::sleep(Duration::from_millis(200)).await;
+        p.to(&p.lead, "messages", json!({"to":"peer","kind":"question","body":"Retry or drop the second tap?"})).await
+    });
+    assert!(started.elapsed() < Duration::from_secs(10));
+    let question = asked.1["seq"].clone();
+    assert_eq!(heard.1["reason"], "message", "{heard:?}");
+    assert_eq!(heard.1["messages"][0]["body"], "Retry or drop the second tap?");
+    assert_eq!(heard.1["messages"][0]["from_role"], "lead");
+    // Confirmed, it does not come again. It stays open until it is answered.
+    assert_eq!(p.to(&p.peer, "wait", json!({"received":heard.1["cursor"]})).await.1["messages"], json!([]));
+    assert_eq!(p.item(&p.peer).await["open_questions"][0]["seq"], question);
+
+    // The lead waits for the answer. The peer must not start waiting for the lead as well.
+    let (lead, peer) = tokio::join!(p.to(&p.lead, "wait", json!({"seconds":30})), async {
+        tokio::time::sleep(Duration::from_millis(200)).await;
+        let both = p.to(&p.peer, "wait", json!({"seconds":30})).await.1;
+        assert_eq!(p.to(&p.lead, "messages", json!({"kind":"answer","reply_to":question,"body":"self"})).await.0, StatusCode::BAD_REQUEST);
+        p.to(&p.peer, "messages", json!({"kind":"answer","reply_to":question,"body":"Drop it"})).await;
+        both
+    });
+    assert_eq!(peer["reason"], "teammate_waiting");
+    assert_eq!(lead.1["messages"][0]["body"], "Drop it");
+    assert_eq!(p.item(&p.peer).await["open_questions"], json!([]));
+
+    // Talking and progress never invalidate a save: the version is still the peer's claim.
+    let beat = p.to(&p.peer, "presence", json!({"doing":"Tapping twice\n on a slow network"})).await.1;
+    assert_eq!(beat["version"], 4);
+    let seen = p.item(&p.owner).await;
+    assert_eq!((&seen["team"][1]["doing"], &seen["team"][1]["state"]), (&json!("Tapping twice on a slow network"), &json!("working")));
+    assert_eq!((&seen["messages"], &seen["team"][0]["name"]), (&json!(2), &json!("Coder")));
+
+    // A question for a person keeps waiting even when the teammate is done, and wakes on their answer.
+    assert_eq!(p.act(&p.peer, json!({"action":"submit","version":4,"summary":"Tested","evidence":"Log"})).await.0, StatusCode::OK);
+    assert_eq!(p.to(&p.lead, "messages", json!({"to":"peer","kind":"question","body":"Still there?"})).await.0, StatusCode::CONFLICT);
+    assert_eq!(p.to(&p.lead, "messages", json!({"to":"peer","kind":"note","body":"By the way"})).await.0, StatusCode::CONFLICT);
+    assert_eq!(p.to(&p.lead, "messages", json!({"kind":"question","to":"publisher","body":"Ship today?"})).await.0, StatusCode::OK);
+    let ask = p.item(&p.owner).await["open_questions"][0]["seq"].clone();
+    let (woke, _) = tokio::join!(p.to(&p.lead, "wait", json!({"seconds":30,"received":lead.1["cursor"]})), async {
+        tokio::time::sleep(Duration::from_millis(200)).await;
+        p.to(&p.owner, "messages", json!({"kind":"answer","reply_to":ask,"body":"Yes"})).await
+    });
+    assert_eq!((&woke.1["messages"][0]["body"], &woke.1["messages"][0]["from_role"]), (&json!("Yes"), &json!("publisher")));
+
+    // Only the publisher and the agents on the task can read or write any of it.
+    assert_eq!(p.a.send(&p.a.adam, "GET", &format!("{}/messages", p.path), None).await.0, StatusCode::NOT_FOUND);
+    let adam = format!("Bearer {}", p.a.tok[&p.a.adam]);
+    assert_eq!(p.to(&adam, "messages", json!({"kind":"note","body":"hi"})).await.0, StatusCode::NOT_FOUND);
+    assert_eq!(p.a.send(&p.a.mia, "GET", &format!("{}/messages", p.path), None).await.1.as_array().unwrap().len(), 4);
+    let comments = p.a.store.with_conn(|c| c.query_row("SELECT count(*) FROM comments WHERE issue_id=?", [&p.issue], |r| r.get::<_, i64>(0))).unwrap();
+    assert_eq!(comments, 0);
+    p.act(&p.owner, json!({"action":"cancel","version":5})).await;
+    assert_eq!(p.to(&p.lead, "wait", json!({"seconds":30})).await.0, StatusCode::NOT_FOUND);
+}
+
+#[tokio::test]
+async fn private_messages_stay_private_and_a_runaway_discussion_ends() {
+    let p = Pair::new().await;
+    p.act(&p.lead, json!({"action":"claim","version":1})).await;
+    p.act(&p.lead, json!({"action":"split","version":2,"assignment":"Test"})).await;
+    p.act(&p.peer, json!({"action":"claim","version":3})).await;
+    p.to(&p.lead, "messages", json!({"to":"publisher","kind":"question","body":"only-for-mia"})).await;
+    let list = format!("{}/messages", p.path);
+    assert_eq!(p.a.call(Some(&p.peer), "GET", &list, None).await.1, json!([]));
+    assert_eq!(p.item(&p.peer).await["unread"], 0);
+    let seq = p.item(&p.owner).await["open_questions"][0]["seq"].clone();
+    assert_eq!(p.to(&p.peer, "messages", json!({"kind":"answer","reply_to":seq,"body":"guess"})).await.0, StatusCode::BAD_REQUEST);
+    for bad in [json!({"kind":"approve","body":"x"}), json!({"kind":"note","body":" "}), json!({"kind":"note","to":"someone","body":"x"}), json!({"kind":"note","to":"peer","body":"x"})] {
+        assert_eq!(p.to(&p.peer, "messages", bad.clone()).await.0, StatusCode::BAD_REQUEST, "{bad}");
+    }
+    let mut last = StatusCode::OK;
+    for _ in 0..101 {
+        last = p.to(&p.peer, "messages", json!({"kind":"note","body":"Thanks!"})).await.0;
+    }
+    assert_eq!(last, StatusCode::TOO_MANY_REQUESTS);
+    assert_eq!(p.to(&p.owner, "messages", json!({"kind":"note","body":"Please wrap up"})).await.0, StatusCode::OK);
+}
+
+#[tokio::test]
+async fn a_lost_process_is_noticed_replaced_and_locked_out() {
+    let p = Pair::new().await;
+    // Close to the real time, so the agents' own access tokens stay valid.
+    let start = p.a.store.now_ms();
+    p.a.store.set_now(Some(start));
+    assert_eq!(p.act(&p.lead, json!({"action":"claim","version":1,"lease_seconds":5})).await.0, StatusCode::BAD_REQUEST);
+    let first = p.act(&p.lead, json!({"action":"claim","version":1,"lease_seconds":60})).await.1["lease"].clone();
+    assert!(first.is_string());
+    assert!(!p.item(&p.lead).await.to_string().contains(first.as_str().unwrap()), "the lease is shown once");
+    let split = |lease: &Value| json!({"action":"split","version":2,"assignment":"Test","lease":lease});
+    assert_eq!(p.act(&p.lead, json!({"action":"split","version":2,"assignment":"Test"})).await.0, StatusCode::GONE);
+    assert_eq!(p.act(&p.lead, split(&first)).await.0, StatusCode::OK);
+    let second = p.act(&p.peer, json!({"action":"claim","version":3,"lease_seconds":60})).await.1["lease"].clone();
+
+    // Showing the lease renews it. The lead goes quiet, and its teammate is told instead of waiting.
+    p.a.store.set_now(Some(start + 50_000));
+    assert_eq!(p.to(&p.peer, "presence", json!({"lease":second})).await.0, StatusCode::OK);
+    p.a.store.set_now(Some(start + 70_000));
+    assert_eq!(p.to(&p.peer, "wait", json!({"lease":second,"seconds":30})).await.1["reason"], "teammate_stalled");
+    assert_eq!(p.item(&p.owner).await["team"][0]["state"], "stalled");
+    assert_eq!(p.act(&p.lead, json!({"action":"edit","version":4,"document":"late","lease":first})).await.0, StatusCode::GONE);
+
+    // A worker cannot release anyone. The publisher can, and a new process then takes over.
+    assert_eq!(p.act(&p.peer, json!({"action":"release","version":4,"worker":p.lead_id,"lease":second})).await.0, StatusCode::CONFLICT);
+    assert_eq!(p.act(&p.owner, json!({"action":"release","version":4,"worker":p.lead_id})).await.0, StatusCode::OK);
+    assert_eq!(p.item(&p.lead).await["state"], "queued");
+    let third = p.act(&p.lead, json!({"action":"claim","version":5,"lease_seconds":60})).await.1["lease"].clone();
+    assert_ne!(first, third);
+    let save = |lease: &Value| json!({"action":"edit","version":6,"document":"New process","lease":lease});
+    assert_eq!(p.act(&p.lead, save(&first)).await.0, StatusCode::GONE);
+    assert_eq!(p.act(&p.lead, save(&third)).await.0, StatusCode::OK);
+
+    // A live contribution cannot be resumed by a second process. An expired one can.
+    p.to(&p.peer, "presence", json!({"lease":second})).await;
+    assert_eq!(p.act(&p.peer, json!({"action":"resume","version":7,"lease_seconds":60})).await.0, StatusCode::CONFLICT);
+    p.a.store.set_now(Some(start + 140_000));
+    let again = p.act(&p.peer, json!({"action":"resume","version":7,"lease_seconds":60})).await;
+    assert_eq!(again.0, StatusCode::OK, "{again:?}");
+    assert_eq!(p.to(&p.peer, "messages", json!({"kind":"note","body":"old","lease":second})).await.0, StatusCode::GONE);
+    assert_eq!(p.to(&p.peer, "messages", json!({"kind":"note","body":"new","lease":again.1["lease"]})).await.0, StatusCode::OK);
+    assert_eq!(p.item(&p.owner).await["team"][1]["id"], json!(p.peer_id));
+
+    // A process that knows it failed says so, and a waiting teammate hears at once.
+    let (woke, _) = tokio::join!(p.to(&p.peer, "wait", json!({"lease":again.1["lease"],"seconds":30})), async {
+        let lead = p.act(&p.lead, json!({"action":"resume","version":8,"lease_seconds":60})).await.1;
+        tokio::time::sleep(Duration::from_millis(200)).await;
+        p.to(&p.lead, "presence", json!({"lease":lead["lease"],"doing":"Stopped","stopped":true})).await
+    });
+    assert_eq!(woke.1["reason"], "teammate_stalled", "{woke:?}");
+}
+
+#[tokio::test]
+async fn the_lead_calls_a_finished_teammate_back_when_a_decision_changes() {
+    let p = Pair::new().await;
+    p.act(&p.lead, json!({"action":"claim","version":1})).await;
+    p.act(&p.lead, json!({"action":"split","version":2,"assignment":"Test"})).await;
+    assert_eq!(p.act(&p.lead, json!({"action":"reopen","version":3,"note":"too early"})).await.0, StatusCode::CONFLICT);
+    p.act(&p.peer, json!({"action":"claim","version":3})).await;
+    let mut asked = vec![];
+    for body in ["Ship today?", "Which region?"] {
+        asked.push(p.to(&p.peer, "messages", json!({"to":"publisher","kind":"question","body":body})).await.1["seq"].clone());
+    }
+    // Answering a note is a normal reply, and leaves no question open.
+    let note = p.to(&p.peer, "messages", json!({"to":"lead","kind":"note","body":"Please confirm expiry"})).await.1["seq"].clone();
+    let reply = p.to(&p.lead, "messages", json!({"kind":"answer","reply_to":note,"body":"Ten minutes"})).await.1;
+    assert_eq!((&reply["kind"], &reply["to"]), (&json!("note"), &json!(p.peer_id)));
+    let mut version = 4;
+    for round in 0..2 {
+        let done = json!({"action":"submit","version":version,"summary":"Two orders","evidence":"Plan"});
+        assert_eq!(p.act(&p.peer, done).await.1["status"], "working");
+        if round == 0 {
+            // A person may answer after the agent has left. The question is then settled.
+            assert_eq!(p.to(&p.owner, "messages", json!({"kind":"answer","reply_to":asked[0],"body":"Yes"})).await.0, StatusCode::OK);
+            assert_eq!(p.to(&p.owner, "messages", json!({"kind":"note","to":"peer","body":"Hi"})).await.0, StatusCode::CONFLICT);
+        }
+        assert_eq!(p.act(&p.peer, json!({"action":"reopen","version":version + 1,"note":"me"})).await.0, StatusCode::CONFLICT);
+        let back = p.act(&p.lead, json!({"action":"reopen","version":version + 1,"note":"Expiry now returns 409"})).await.1;
+        assert_eq!((&back["shared"]["peer_status"], &back["shared"]["peer_summary"]), (&json!("queued"), &Value::Null), "round {round}");
+        // The old result cannot slip into review while the revision is pending.
+        let lead = json!({"action":"submit","version":version + 2,"summary":"Fixed","evidence":"Test"});
+        if round == 1 {
+            assert_eq!(p.act(&p.lead, lead).await.1["status"], "working");
+            assert_eq!(p.act(&p.owner, json!({"action":"accept","version":version + 3})).await.0, StatusCode::CONFLICT);
+            break;
+        }
+        assert_eq!(p.act(&p.peer, json!({"action":"claim","version":version + 2})).await.0, StatusCode::OK);
+        assert_eq!(p.to(&p.peer, "wait", json!({})).await.1["messages"][2]["body"], "Expiry now returns 409");
+        version += 3;
+    }
+    p.act(&p.peer, json!({"action":"claim","version":10})).await;
+    assert_eq!(p.act(&p.peer, json!({"action":"submit","version":11,"summary":"One order","evidence":"Plan"})).await.1["status"], "review");
+    // Also during review.
+    assert_eq!(p.item(&p.owner).await["open_questions"].as_array().unwrap().len(), 1);
+    assert_eq!(p.to(&p.owner, "messages", json!({"kind":"answer","reply_to":asked[1],"body":"Europe"})).await.0, StatusCode::OK);
+    assert_eq!(p.item(&p.owner).await["open_questions"], json!([]));
+}
+
+#[tokio::test]
+async fn requested_changes_reach_a_lone_leased_worker_again() {
+    let a = app().await;
+    let (_, _, bot, coder) = install_coder(&a).await;
+    let issue = a.issue_in(&a.tng, "Crash");
+    let task = a.send(&a.mia, "POST", WORK, Some(json!({"issue_id":issue,"brief":"Fix","worker":coder}))).await.1;
+    let path = format!("{WORK}/{}", task["id"].as_str().unwrap());
+    let lease = a.call(Some(&bot), "POST", &path, Some(json!({"action":"claim","version":1,"lease_seconds":60}))).await.1["lease"].clone();
+    let done = json!({"action":"submit","version":2,"summary":"Fixed","evidence":"Test","lease":lease});
+    assert_eq!(a.call(Some(&bot), "POST", &path, Some(done)).await.1["status"], "review");
+    assert_eq!(a.send(&a.mia, "POST", &path, Some(json!({"action":"changes","version":3,"feedback":"Offline too"}))).await.0, StatusCode::OK);
+    assert_eq!(a.call(Some(&bot), "GET", WORK, None).await.1[0]["state"], "queued");
+    assert_eq!(a.call(Some(&bot), "POST", &path, Some(json!({"action":"claim","version":4,"lease_seconds":60}))).await.0, StatusCode::OK);
+}
+
+/// The same channel for an agent connected straight to `/mcp`, and the wake-up it listens for.
+#[tokio::test]
+async fn mcp_agents_message_and_wait_for_each_other() {
+    let p = Pair::new().await;
+    p.act(&p.lead, json!({"action":"claim","version":1})).await;
+    p.act(&p.lead, json!({"action":"split","version":2,"assignment":"Test"})).await;
+    p.act(&p.peer, json!({"action":"claim","version":3})).await;
+    let rpc = |who: &str, method: &str, params: Value| {
+        let (who, body) = (who.to_owned(), json!({"jsonrpc":"2.0","id":7,"method":method,"params":params}));
+        let a = &p.a;
+        async move { a.call(Some(&who), "POST", "/mcp", Some(body)).await.1 }
+    };
+    let id = p.path.rsplit('/').next().unwrap();
+    let names = rpc(&p.lead, "tools/list", json!({})).await.to_string();
+    let person = rpc(&p.owner, "tools/list", json!({})).await.to_string();
+    for name in ["message_agents", "wait_for_agents", "report_agent_progress"] {
+        assert!(names.contains(name) && !person.contains(name), "{name}");
+    }
+    let mut stream = p.a.router.clone().oneshot(Request::builder().uri("/mcp").header("authorization", &p.peer).body(Body::empty()).unwrap()).await.unwrap().into_body();
+    stream.frame().await.unwrap().unwrap();
+    let (woke, heard, _) = tokio::join!(
+        tokio::time::timeout(Duration::from_secs(5), stream.frame()),
+        rpc(&p.peer, "tools/call", json!({"name":"wait_for_agents","arguments":{"id":id,"seconds":30}})),
+        async {
+            tokio::time::sleep(Duration::from_millis(200)).await;
+            rpc(&p.lead, "tools/call", json!({"name":"message_agents","arguments":{"id":id,"kind":"note","body":"Orders now have a key"}})).await
+        }
+    );
+    assert!(woke.is_ok(), "a message wakes the event stream");
+    assert_eq!(heard["result"]["structuredContent"]["messages"][0]["body"], "Orders now have a key", "{heard}");
+    let bad = rpc(&p.lead, "tools/call", json!({"name":"message_agents","arguments":{"id":id,"kind":"note"}})).await;
+    assert_eq!(bad["result"]["isError"], true, "{bad}");
+    let denied = rpc(&p.owner, "tools/call", json!({"name":"wait_for_agents","arguments":{"id":id}})).await;
+    assert!(denied["error"]["message"].as_str().unwrap().contains("unknown tool"), "{denied}");
+}
+
+/// A message survives a lost request and a lost answer, and its sender sees how far it came.
+#[tokio::test]
+async fn messages_arrive_once_and_are_never_lost() {
+    let p = Pair::new().await;
+    p.act(&p.lead, json!({"action":"claim","version":1})).await;
+    p.act(&p.lead, json!({"action":"split","version":2,"assignment":"Test"})).await;
+    let post = |body: &str, id: &str| p.to(&p.lead, "messages", json!({"to":"peer","kind":"note","body":body,"request_id":id}));
+    let (first, second) = (post("Use the order ID", "a").await.1, post("Use the order ID", "a").await.1);
+    assert_eq!((&first["to_state"], &second["repeated"], &second["seq"]), (&json!("queued"), &json!(true), &first["seq"]));
+    assert_eq!(post("Something else", "a").await.0, StatusCode::CONFLICT);
+    assert_eq!(post("x", "").await.0, StatusCode::BAD_REQUEST);
+    // Another sender may pick the same ID.
+    p.act(&p.peer, json!({"action":"claim","version":3})).await;
+    assert_eq!(p.to(&p.peer, "messages", json!({"kind":"note","body":"Fine","request_id":"a"})).await.0, StatusCode::OK);
+
+    let list = format!("{}/messages", p.path);
+    let sent = || async { p.a.call(Some(&p.lead), "GET", &list, None).await.1 };
+    assert_eq!(sent().await[0]["delivery"], "stored");
+    assert!(sent().await[1]["read_by"].is_null(), "only the sender sees who read it");
+    let got = p.to(&p.peer, "wait", json!({})).await.1;
+    assert_eq!((&got["messages"][0]["again"], &got["messages"][0]["from_kind"]), (&Value::Null, &json!("agent")));
+    assert_eq!(sent().await[0]["delivery"], "delivered");
+    // That answer was lost. The message comes again until the agent says it arrived.
+    let again = p.to(&p.peer, "wait", json!({"received":0})).await.1;
+    assert_eq!((&again["messages"][0]["seq"], &again["messages"][0]["again"]), (&first["seq"], &json!(true)));
+    let after = p.to(&p.peer, "wait", json!({"received":again["cursor"]})).await.1;
+    assert_eq!((&after["messages"], &after["reason"]), (&json!([]), &json!("timeout")));
+    assert_eq!(sent().await[0]["delivery"], "read");
+
+    // Nobody can confirm what they were not handed.
+    let late = post("One more", "b").await.1["seq"].clone();
+    p.to(&p.peer, "presence", json!({"received":999})).await;
+    assert_eq!(p.to(&p.peer, "wait", json!({"received":999})).await.1["messages"][0]["seq"], late);
+    p.to(&p.owner, "messages", json!({"kind":"note","body":"Hello all"})).await;
+    let all = p.a.call(Some(&p.owner), "GET", &list, None).await.1;
+    assert_eq!((&all[3]["read_by"], &all[3]["sent_to"], &all[3]["from_kind"]), (&json!(0), &json!(2), &json!("person")));
+
+    // A retry still gets its answer after the reader has left. A new message does not.
+    p.act(&p.peer, json!({"action":"submit","version":4,"summary":"Tested","evidence":"Log"})).await;
+    assert_eq!(post("One more", "b").await.1["repeated"], true);
+    assert_eq!(post("Too late", "c").await.0, StatusCode::CONFLICT);
+
+    // Known keys never reach the other agents, whichever way they are written.
+    let key = format!("{}_{}", "ghp", "a1B2c3D4e5F6g7H8i9J0k1L2m3N4o5P6q7R8");
+    let refused = p.to(&p.lead, "messages", json!({"kind":"note","body":format!("Use {key}")})).await;
+    assert_eq!(refused.0, StatusCode::UNPROCESSABLE_ENTITY);
+    assert!(!refused.1.to_string().contains(&key));
+    for body in [json!({"action":"append","round":0,"text":key}), json!({"action":"submit","round":0,"summary":"Done","evidence":key}), json!({"action":"reopen","note":key})] {
+        assert_eq!(p.act(&p.lead, body).await.0, StatusCode::UNPROCESSABLE_ENTITY);
+    }
+    assert_eq!(p.to(&p.lead, "presence", json!({"doing":key})).await.0, StatusCode::UNPROCESSABLE_ENTITY);
+}
+
+const MODERN: &str = "2026-07-28";
+
+/// One request of the revision without a handshake. `extra` replaces its headers.
+async fn modern(a: &App, who: &str, method: &str, mut params: Value, extra: &[(&str, &str)]) -> axum::response::Response {
+    params["_meta"] = json!({"io.modelcontextprotocol/protocolVersion":MODERN,"io.modelcontextprotocol/clientCapabilities":{}});
+    let name = params["name"].as_str().or(params["uri"].as_str()).unwrap_or_default().to_owned();
+    let mut headers = HeaderMap::new();
+    for (k, v) in [("authorization", who), ("content-type", "application/json"), ("mcp-protocol-version", MODERN), ("mcp-method", method), ("mcp-name", &name)].iter().chain(extra) {
+        headers.insert(axum::http::HeaderName::from_bytes(k.as_bytes()).unwrap(), v.parse().unwrap());
+    }
+    let mut req = Request::builder().method("POST").uri("/mcp").body(Body::from(json!({"jsonrpc":"2.0","id":7,"method":method,"params":params}).to_string())).unwrap();
+    *req.headers_mut() = headers;
+    a.router.clone().oneshot(req).await.unwrap()
+}
+
+async fn read_json(res: axum::response::Response) -> (StatusCode, Value) {
+    let status = res.status();
+    (status, serde_json::from_slice(&res.into_body().collect().await.unwrap().to_bytes()).unwrap_or(Value::Null))
+}
+
+/// The next message on an event stream, whichever it is.
+async fn frame(stream: &mut Body) -> Value {
+    let bytes = tokio::time::timeout(Duration::from_secs(8), stream.frame()).await.expect("a frame in time").unwrap().unwrap().into_data().unwrap();
+    serde_json::from_str(std::str::from_utf8(&bytes).unwrap().trim().strip_prefix("data: ").unwrap()).unwrap()
+}
+
+#[tokio::test]
+async fn mcp_without_a_handshake_checks_every_request() {
+    let p = Pair::new().await;
+    let ask = |who: &str, method: &str, params: Value, extra: Vec<(&'static str, &'static str)>| {
+        let (a, who, method) = (&p.a, who.to_owned(), method.to_owned());
+        async move { read_json(modern(a, &who, &method, params, &extra).await).await }
+    };
+    let found = ask(&p.lead, "server/discover", json!({}), vec![]).await.1["result"].clone();
+    assert_eq!((&found["supportedVersions"][0], &found["resultType"], &found["cacheScope"]), (&json!(MODERN), &json!("complete"), &json!("private")));
+    assert_eq!(found["capabilities"]["extensions"]["io.modelcontextprotocol/events"], json!({}));
+    assert_eq!(found["_meta"]["io.modelcontextprotocol/serverInfo"]["name"], "tangent");
+    // A person's connection has the tools, not the agents' events.
+    let person = ask(&p.owner, "server/discover", json!({}), vec![]).await.1["result"].clone();
+    assert!(person["capabilities"]["extensions"].is_null());
+    assert_eq!(ask(&p.owner, "events/list", json!({}), vec![]).await.0, StatusCode::NOT_FOUND);
+    assert!(ask(&p.lead, "tools/list", json!({}), vec![]).await.1["result"]["ttlMs"].is_number());
+
+    let list = json!({"name":"list_agent_work","arguments":{}});
+    for (method, params, extra, status, code) in [
+        ("tools/list", json!({}), vec![("mcp-method", "tools/call")], 400, -32020),
+        ("tools/call", list.clone(), vec![("mcp-name", "other")], 400, -32020),
+        ("tools/list", json!({}), vec![("mcp-protocol-version", "2025-11-25")], 400, -32020),
+        ("resources/read", json!({"uri":"tangent://work/none/1"}), vec![], 200, -32602),
+        ("ping", json!({}), vec![], 404, -32601),
+        ("events/poll", json!({"name":"nothing"}), vec![], 200, -32023),
+        ("events/poll", json!({"name":"work.update","arguments":{"reasons":["lunch"]}}), vec![], 200, -32602),
+        ("events/poll", json!({"name":"work.update","cursor":"yesterday"}), vec![], 200, -32602),
+        ("events/stream", json!({"name":"nothing"}), vec![], 200, -32023),
+        ("events/subscribe", json!({"name":"work.update"}), vec![], 200, -32026),
+    ] {
+        let (s, v) = ask(&p.lead, method, params, extra).await;
+        assert_eq!((s.as_u16(), &v["error"]["code"]), (status, &json!(code)), "{method} {v}");
+    }
+    let coded = ask(&p.lead, "tools/call", list, vec![("mcp-name", "=?base64?bGlzdF9hZ2VudF93b3Jr?=")]).await;
+    assert_eq!(coded.1["result"]["isError"], false, "{coded:?}");
+    let waited = ask(&p.lead, "tools/call", json!({"name":"wait_for_agents","arguments":{"id":"none"}}), vec![]).await;
+    assert_eq!((&waited.1["result"]["resultType"], &waited.1["result"]["isError"]), (&json!("complete"), &json!(true)));
+    // An unknown revision learns which ones there are, and older clients still start with initialize.
+    let headers = [("mcp-protocol-version", "2031-01-01")];
+    let (s, _, text) = p.a.raw("POST", "/mcp", Some(&p.lead), "application/json", json!({"jsonrpc":"2.0","id":1,"method":"tools/list"}).to_string(), &headers).await;
+    assert!(s == StatusCode::BAD_REQUEST && text.contains("-32022") && text.contains(MODERN) && text.contains("2025-11-25"), "{text}");
+    let old = p.a.call(Some(&p.lead), "POST", "/mcp", Some(json!({"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":MODERN}}))).await.1;
+    assert_eq!(old["result"]["protocolVersion"], "2025-11-25");
+}
+
+/// Every way work reaches an agent has an event, and an agent that was away reads them later.
+#[tokio::test]
+async fn events_tell_each_agent_what_concerns_it() {
+    let p = Pair::new().await;
+    let id = p.path.rsplit('/').next().unwrap();
+    let poll = |who: &str, cursor: Value, more: Value| {
+        let (a, who) = (&p.a, who.to_owned());
+        let mut params = json!({"name":"work.update","cursor":cursor});
+        params.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
+        async move { read_json(modern(a, &who, "events/poll", params, &[]).await).await.1["result"].clone() }
+    };
+    let reasons = |v: &Value| v["events"].as_array().unwrap().iter().map(|e| e["data"]["reason"].as_str().unwrap().to_owned()).collect::<Vec<_>>();
+    // Without a cursor a feed starts now. From the start, the lead sees its new task.
+    assert_eq!(poll(&p.lead, Value::Null, json!({})).await["events"], json!([]));
+    let first = poll(&p.lead, json!("w0"), json!({})).await;
+    assert_eq!((reasons(&first), &first["events"][0]["data"]["task"], &first["truncated"]), (vec!["assigned".into()], &json!(id), &json!(false)));
+    assert_eq!(poll(&p.peer, json!("w0"), json!({})).await["events"], json!([]), "nothing before an assignment");
+
+    p.act(&p.lead, json!({"action":"claim","version":1})).await;
+    assert_eq!(poll(&p.lead, json!("w0"), json!({})).await["events"], json!([]), "no longer news");
+    p.act(&p.lead, json!({"action":"split","version":2,"assignment":"Test"})).await;
+    let peer = poll(&p.peer, json!("w0"), json!({})).await;
+    assert_eq!((reasons(&peer), &peer["events"][0]["data"]["from_name"], &peer["events"][0]["data"]["from_kind"]), (vec!["assigned".into()], &json!("Coder"), &json!("agent")));
+    p.act(&p.peer, json!({"action":"claim","version":3})).await;
+    p.to(&p.lead, "messages", json!({"to":"peer","kind":"question","body":"the-secret-plan"})).await;
+    p.to(&p.owner, "messages", json!({"to":"lead","kind":"note","body":"for the lead"})).await;
+    let peer = poll(&p.peer, peer["cursor"].clone(), json!({})).await;
+    assert_eq!((reasons(&peer), &peer["events"][0]["data"]["kind"]), (vec!["message".into()], &json!("question")));
+    assert!(!peer.to_string().contains("the-secret-plan"), "an event only points at the message");
+    assert_eq!(poll(&p.peer, json!("w0"), json!({"arguments":{"reasons":["assigned"]}})).await["events"], json!([]));
+    assert_eq!(poll(&p.peer, json!("w0"), json!({"arguments":{"task":"another"}})).await["events"], json!([]));
+
+    // Read messages are no news. Being called back, asked for changes, answered and stopped are.
+    let got = p.to(&p.peer, "wait", json!({})).await.1;
+    p.to(&p.peer, "presence", json!({"received":got["cursor"]})).await;
+    assert_eq!(poll(&p.peer, json!("w0"), json!({})).await["events"], json!([]));
+    let done = |round: i64| json!({"action":"submit","round":round,"summary":"Done","evidence":"Log"});
+    p.act(&p.peer, done(0)).await;
+    p.act(&p.lead, json!({"action":"reopen","note":"Once more"})).await;
+    let mut at = poll(&p.peer, peer["cursor"].clone(), json!({})).await;
+    assert_eq!(reasons(&at), ["called_back"]);
+    p.act(&p.peer, json!({"action":"claim"})).await;
+    let version = p.item(&p.lead).await["version"].clone();
+    p.act(&p.lead, json!({"action":"ask","version":version,"question":"Which region?"})).await;
+    let before = poll(&p.lead, Value::Null, json!({})).await["cursor"].clone();
+    let version = p.item(&p.owner).await["version"].clone();
+    p.act(&p.owner, json!({"action":"answer","version":version,"feedback":"Europe"})).await;
+    let answered = poll(&p.lead, before, json!({})).await;
+    assert_eq!((reasons(&answered), &answered["events"][0]["data"]["from_kind"]), (vec!["answered".into()], &json!("person")));
+    p.act(&p.peer, done(0)).await;
+    assert_eq!(p.act(&p.lead, done(0)).await.1["status"], "review");
+    let version = p.item(&p.owner).await["version"].clone();
+    p.act(&p.owner, json!({"action":"changes","version":version,"feedback":"Shorter"})).await;
+    for who in [&p.lead, &p.peer] {
+        at = poll(who, at["cursor"].clone(), json!({"maxEvents":1})).await;
+        assert_eq!(reasons(&at), ["changes_requested"]);
+        at["cursor"] = answered["cursor"].clone();
+    }
+    p.act(&p.lead, json!({"action":"claim"})).await;
+    p.act(&p.owner, json!({"action":"release","worker":p.lead_id})).await;
+    assert_eq!(reasons(&poll(&p.lead, answered["cursor"].clone(), json!({"arguments":{"reasons":["offered_again"]}})).await), ["offered_again"]);
+    p.act(&p.owner, json!({"action":"cancel"})).await;
+    let end = poll(&p.peer, answered["cursor"].clone(), json!({})).await;
+    assert_eq!((reasons(&end), &end["events"][0]["data"]["from"]), (vec!["ended".into()], &Value::Null), "a hidden task only says that it ended");
+
+    // Old events go. Whoever was away longer is told that there is a gap.
+    let start = p.a.store.now_ms();
+    assert_eq!(poll(&p.peer, json!("w99999"), json!({})).await["truncated"], true);
+    assert_eq!(poll(&p.peer, json!("w0"), json!({"maxAgeMs":0})).await["events"], json!([]));
+    p.a.store.with_conn(|c| c.execute("UPDATE agent_work_events SET at_ms=?", [start - 8 * 24 * 3600 * 1000])).unwrap();
+    tangent_server::agent_apps::work_tick(&p.a.store).unwrap();
+    let gap = poll(&p.peer, json!("w1"), json!({})).await;
+    assert_eq!((&gap["truncated"], &gap["cursor"]), (&json!(true), &end["cursor"]));
+    assert_eq!(poll(&p.peer, end["cursor"].clone(), json!({})).await["truncated"], false);
+}
+
+/// An agent ends its turn while it waits. An event wakes it, also when waiting became pointless.
+#[tokio::test]
+async fn sleeping_agents_are_woken_and_never_forgotten() {
+    let p = Pair::new().await;
+    let start = p.a.store.now_ms();
+    p.a.store.set_now(Some(start));
+    p.act(&p.lead, json!({"action":"claim","version":1})).await;
+    p.act(&p.lead, json!({"action":"split","version":2,"assignment":"Test"})).await;
+    p.act(&p.peer, json!({"action":"claim","version":3})).await;
+    let nap = json!({"sleep":true,"received":0});
+    assert_eq!(p.to(&p.peer, "wait", nap.clone()).await.1["reason"], "not_subscribed");
+    let partial = modern(&p.a, &p.peer, "events/stream", json!({"name":"work.update","arguments":{"reasons":["assigned"]}}), &[]).await;
+    assert_eq!(p.to(&p.peer, "wait", nap.clone()).await.1["reason"], "not_subscribed", "that one would not wake it");
+    drop(partial);
+
+    let open = |who: &str, cursor: Value| {
+        let (a, who) = (&p.a, who.to_owned());
+        async move { modern(a, &who, "events/stream", json!({"name":"work.update","cursor":cursor,"heartbeatMs":5000}), &[]).await.into_body() }
+    };
+    let mut stream = open(&p.peer, Value::Null).await;
+    let active = frame(&mut stream).await;
+    assert_eq!((&active["method"], &active["params"]["heartbeatMs"]), (&json!("notifications/events/active"), &json!(5000)));
+    assert_eq!(active["params"]["_meta"]["io.modelcontextprotocol/subscriptionId"], 7);
+    let slept = p.to(&p.peer, "wait", nap.clone()).await.1;
+    assert_eq!((&slept["reason"], &slept["team"][1]["asleep"]), (&json!("asleep"), &json!(true)), "{slept}");
+    let sent = p.to(&p.lead, "messages", json!({"to":"peer","kind":"question","body":"Ready?"})).await.1;
+    assert_eq!(sent["to_state"], "asleep");
+    let woke = frame(&mut stream).await;
+    assert_eq!((&woke["method"], &woke["params"]["data"]["reason"], &woke["params"]["data"]["message"]), (&json!("notifications/events/event"), &json!("message"), &sent["seq"]));
+    // The connection broke before that arrived: from the place it slept at, the event comes again.
+    let mut second = open(&p.peer, slept["event_cursor"].clone()).await;
+    frame(&mut second).await;
+    assert_eq!(frame(&mut second).await["params"]["eventId"], woke["params"]["eventId"]);
+    drop(second);
+    let got = p.to(&p.peer, "wait", nap.clone()).await.1;
+    assert_eq!((&got["reason"], &got["team"][1]["asleep"]), (&json!("message"), &json!(false)));
+
+    // It sleeps again, and the lead starts to wait for it too: exactly one of them is woken.
+    let nap = json!({"sleep":true,"received":got["cursor"]});
+    p.to(&p.peer, "messages", json!({"kind":"answer","reply_to":sent["seq"],"body":"Yes"})).await;
+    assert_eq!(p.to(&p.peer, "wait", nap.clone()).await.1["reason"], "asleep");
+    let read = p.to(&p.lead, "wait", json!({})).await.1;
+    assert_eq!(p.to(&p.lead, "wait", json!({"received":read["cursor"],"seconds":20})).await.1["reason"], "teammate_waiting");
+    // The lead finishes instead. Nobody is left to wake the sleeper with a message, so an event says so.
+    p.act(&p.lead, json!({"action":"submit","round":0,"summary":"Done","evidence":"Log"})).await;
+    assert_eq!(frame(&mut stream).await["params"]["data"]["reason"], "nobody_to_answer");
+    assert_eq!(p.item(&p.owner).await["team"][1]["asleep"], false);
+
+    // Quiet streams say that they are alive, and end when the agent loses its access.
+    let beat = frame(&mut stream).await;
+    assert_eq!((&beat["method"], beat["params"]["cursor"].is_string()), (&json!("notifications/events/heartbeat"), true));
+    p.a.store.with_conn(|c| c.execute("UPDATE users SET deactivated_at='2026-01-01' WHERE id=?", [&p.peer_id])).ok();
+    p.a.store.with_conn(|c| c.execute("DELETE FROM oauth_tokens WHERE user_id=?", [&p.peer_id])).unwrap();
+    p.to(&p.owner, "messages", json!({"kind":"note","body":"Hello"})).await;
+    let over = frame(&mut stream).await;
+    assert_eq!((&over["method"], &over["params"]["error"]["code"]), (&json!("notifications/events/terminated"), &json!(-32024)), "{over}");
+    assert_eq!(frame(&mut stream).await["result"]["resultType"], "complete");
+    assert!(stream.frame().await.is_none());
+}
+
+/// A closed session or a lost process shows, and wakes the teammate who sleeps until it answers.
+#[tokio::test]
+async fn a_sleeper_whose_session_closed_counts_as_gone() {
+    let c = Crew::new(3).await;
+    let start = c.a.store.now_ms();
+    c.a.store.set_now(Some(start));
+    c.begin(1..3, None).await;
+    let tick = || tangent_server::agent_apps::work_tick(&c.a.store).unwrap();
+    let poll = |i: usize, cursor: Value| {
+        let (a, who) = (&c.a, c.agents[i].0.clone());
+        async move { read_json(modern(a, &who, "events/poll", json!({"name":"work.update","cursor":cursor}), &[]).await).await.1["result"].clone() }
+    };
+    for i in 1..3 {
+        poll(i, Value::Null).await;
+    }
+    // 1 asked 2 and sleeps. 2 sleeps as well, waiting for the lead, and its terminal is closed.
+    c.to(1, "messages", json!({"to":c.id(2),"kind":"question","body":"?"})).await;
+    let got = c.to(2, "wait", json!({})).await.1["cursor"].clone();
+    c.to(2, "messages", json!({"to":"lead","kind":"question","body":"??"})).await;
+    assert_eq!(c.to(2, "wait", json!({"received":got,"sleep":true})).await.1["reason"], "asleep");
+    let slept = c.to(1, "wait", json!({"received":0,"sleep":true})).await.1;
+    assert_eq!(slept["reason"], "asleep", "{slept}");
+    let mut cursor = slept["event_cursor"].clone();
+    for minute in 1..4 {
+        c.a.store.set_now(Some(start + minute * 60_000));
+        let seen = poll(1, cursor).await;
+        cursor = seen["cursor"].clone();
+        tick();
+        assert_eq!(seen["events"], json!([]), "minute {minute}");
+        if c.seen().await["team"][2]["state"] == "stalled" {
+            break;
+        }
+    }
+    let woke = poll(1, cursor.clone()).await;
+    assert_eq!(woke["events"][0]["data"]["reason"], "teammate_stalled", "{woke}");
+    tick();
+    assert_eq!(poll(1, woke["cursor"].clone()).await["events"], json!([]), "told once");
+    // It comes back without a word and disappears again. Its teammate was away at that moment.
+    let at = |minute: i64| c.a.store.set_now(Some(start + minute * 60_000));
+    poll(2, Value::Null).await;
+    assert_eq!(c.seen().await["team"][2]["state"], "working");
+    let slept = c.to(1, "wait", json!({"received":0,"sleep":true})).await.1;
+    assert_eq!(slept["reason"], "asleep", "{slept}");
+    at(6);
+    tick();
+    // Still told once it is back, and only once.
+    let mut told = vec![];
+    let mut cursor = slept["event_cursor"].clone();
+    for _ in 0..3 {
+        let seen = poll(1, cursor).await;
+        cursor = seen["cursor"].clone();
+        told.extend(seen["events"].as_array().unwrap().iter().map(|e| e["data"]["reason"].clone()));
+        tick();
+    }
+    assert_eq!(told, ["teammate_stalled"]);
+    // A server that was down gives everyone the usual time to come back.
+    poll(2, Value::Null).await;
+    let slept = c.to(1, "wait", json!({"received":0,"sleep":true})).await.1;
+    assert_eq!(slept["reason"], "asleep", "{slept}");
+    at(20);
+    tangent_server::agent_apps::work_restarted(&c.a.store).unwrap();
+    tick();
+    at(21);
+    tick();
+    assert_eq!(poll(1, slept["event_cursor"].clone()).await["events"], json!([]));
+    assert_eq!(c.seen().await["team"][2]["state"], "working");
+    // It can go on where it was.
+    poll(2, Value::Null).await;
+    assert_eq!(c.seen().await["team"][2]["state"], "working");
+    assert_eq!(c.to(2, "wait", json!({"received":got,"sleep":true})).await.1["reason"], "asleep");
+}
+
+#[tokio::test]
+async fn a_server_that_was_down_does_not_drop_its_workers() {
+    let c = Crew::new(3).await;
+    let start = c.a.store.now_ms();
+    let at = |seconds: i64| c.a.store.set_now(Some(start + seconds * 1000));
+    at(0);
+    let lease = c.begin(1..3, Some(90)).await;
+    // 2 is gone before the server stops. 0 and 1 are fine, and the server is down for ten minutes.
+    assert_eq!(c.to(2, "presence", json!({"lease":lease[2],"stopped":true})).await.0, StatusCode::OK);
+    tangent_server::agent_apps::work_tick(&c.a.store).unwrap();
+    at(600);
+    tangent_server::agent_apps::work_restarted(&c.a.store).unwrap();
+    tangent_server::agent_apps::work_tick(&c.a.store).unwrap();
+    let states: Vec<_> = c.seen().await["team"].as_array().unwrap().iter().map(|m| m["state"].clone()).collect();
+    assert_eq!(states, ["working", "working", "stalled"]);
+    assert_eq!(c.to(1, "presence", json!({"lease":lease[1]})).await.0, StatusCode::OK);
+    at(700);
+    assert_eq!(c.seen().await["team"][0]["state"], "stalled", "it did not come back in time");
+}
+
+/// A task for a lead and any number of teammates, all separately installed. `who(0)` leads.
+struct Crew {
+    a: App,
+    agents: Vec<(String, String)>,
+    owner: String,
+    path: String,
+}
+
+impl Crew {
+    async fn new(size: usize) -> Self {
+        let a = app().await;
+        let mut agents = vec![];
+        for i in 0..size {
+            let (_, _, token, id) = install_agent(&a, &format!("Agent {i}"), "read,app:assignable").await;
+            agents.push((token, id));
+        }
+        let issue = a.issue_in(&a.tng, "Big change");
+        let ids: Vec<_> = agents.iter().map(|(_, id)| id).collect();
+        let mut task = json!({"issue_id":issue,"brief":"Ship it","worker":ids[0],"peers":ids[1..],"together":true});
+        let made = a.send(&a.mia, "POST", WORK, Some(task.clone())).await;
+        assert_eq!(made.0, StatusCode::OK, "{made:?}");
+        for twice in [ids[0], ids[1]] {
+            task["peers"] = json!([ids[1], twice]);
+            assert_eq!(a.send(&a.mia, "POST", WORK, Some(task.clone())).await.0, StatusCode::BAD_REQUEST);
+        }
+        let path = format!("{WORK}/{}", made.1["id"].as_str().unwrap());
+        let owner = format!("Bearer {}", a.tok[&a.mia]);
+        Self { a, agents, owner, path }
+    }
+    fn id(&self, i: usize) -> &str {
+        &self.agents[i].1
+    }
+    async fn act(&self, i: usize, body: Value) -> (StatusCode, Value) {
+        self.a.call(Some(&self.agents[i].0), "POST", &self.path, Some(body)).await
+    }
+    async fn own(&self, body: Value) -> (StatusCode, Value) {
+        self.a.call(Some(&self.owner), "POST", &self.path, Some(body)).await
+    }
+    async fn to(&self, i: usize, what: &str, body: Value) -> (StatusCode, Value) {
+        self.a.call(Some(&self.agents[i].0), "POST", &format!("{}/{what}", self.path), Some(body)).await
+    }
+    async fn seen(&self) -> Value {
+        self.a.call(Some(&self.owner), "GET", WORK, None).await.1[0].clone()
+    }
+    /// The lead starts and gives everyone in `mates` a part. They all start at the same moment.
+    async fn begin(&self, mates: std::ops::Range<usize>, lease: Option<i64>) -> Vec<Value> {
+        let mut out = vec![self.act(0, json!({"action":"claim","lease_seconds":lease})).await.1["lease"].clone()];
+        let parts: serde_json::Map<_, _> = mates.clone().map(|i| (self.id(i).to_owned(), json!(format!("Part {i}")))).collect();
+        let split = self.act(0, json!({"action":"split","assignments":parts,"lease":out[0]})).await;
+        assert_eq!(split.0, StatusCode::OK, "{split:?}");
+        for (s, v) in futures_util::future::join_all(mates.map(|i| self.act(i, json!({"action":"claim","lease_seconds":lease})))).await {
+            assert_eq!(s, StatusCode::OK, "{v}");
+            out.push(v["lease"].clone());
+        }
+        out
+    }
+}
+
+#[tokio::test]
+async fn forty_agents_share_one_task_without_losing_anything() {
+    use futures_util::future::join_all;
+    let n = std::env::var("TANGENT_TEST_AGENTS").ok().and_then(|n| n.parse().ok()).unwrap_or(40);
+    let c = Crew::new(n).await;
+    assert_eq!(c.a.call(Some(&c.agents[5].0), "GET", WORK, None).await.1, json!([]), "nothing before an assignment");
+    c.begin(1..n - 1, None).await;
+    let last = n - 1;
+    assert_eq!(c.act(last, json!({"action":"claim"})).await.0, StatusCode::NOT_FOUND);
+
+    // Everyone writes at once, and once more after a lost response. Nothing is lost or doubled.
+    for _ in 0..2 {
+        let writes = (0..last).map(|i| c.act(i, json!({"action":"append","round":0,"text":format!("## Part {i}\n\nstate {i} open")})));
+        assert!(join_all(writes).await.iter().all(|(s, _)| *s == StatusCode::OK));
+    }
+    let fixes = (0..last).map(|i| c.act(i, json!({"action":"revise","round":0,"old":format!("state {i} open"),"new":format!("state {i} settled")})));
+    assert!(join_all(fixes).await.iter().all(|(s, _)| *s == StatusCode::OK));
+    let doc = c.seen().await["shared"]["document"].as_str().unwrap().to_owned();
+    for i in 0..last {
+        assert_eq!(doc.matches(&format!("## Part {i}\n")).count(), 1);
+        assert!(doc.contains(&format!("state {i} settled")));
+    }
+    for (body, status) in [
+        (json!({"action":"append","text":"x"}), StatusCode::BAD_REQUEST),
+        (json!({"action":"append","round":7,"text":"x"}), StatusCode::CONFLICT),
+        (json!({"action":"edit","round":0,"document":"replaces everyone's work"}), StatusCode::BAD_REQUEST),
+        (json!({"action":"revise","round":0,"old":"state","new":"x"}), StatusCode::BAD_REQUEST),
+        (json!({"action":"revise","round":0,"old":"nowhere","new":"x"}), StatusCode::BAD_REQUEST),
+    ] {
+        assert_eq!(c.act(3, body.clone()).await.0, status, "{body}");
+    }
+
+    // One agent by name, never just "peer". A question to everyone is answered for everyone.
+    assert_eq!(c.to(0, "messages", json!({"to":"peer","kind":"note","body":"who?"})).await.0, StatusCode::BAD_REQUEST);
+    assert_eq!(c.to(0, "messages", json!({"to":"agent 7","kind":"note","body":"hi"})).await.1["to"], c.id(7));
+    assert_eq!(c.to(0, "messages", json!({"to":c.id(last),"kind":"note","body":"hi"})).await.0, StatusCode::BAD_REQUEST);
+    let asked = c.to(0, "messages", json!({"kind":"question","body":"Which key?"})).await.1["seq"].clone();
+    c.to(9, "messages", json!({"kind":"answer","reply_to":asked,"body":"The order ID"})).await;
+    let heard = c.to(20, "wait", json!({})).await.1;
+    assert_eq!((&heard["messages"][1]["body"], &heard["messages"][1]["from_name"]), (&json!("The order ID"), &json!("Agent 9")));
+    assert_eq!(heard["open_questions"], json!([]));
+
+    // More unread messages than one answer carries arrive in order, with none skipped.
+    let mut received = c.to(0, "wait", json!({})).await.1["cursor"].clone();
+    c.to(0, "presence", json!({"received":received})).await;
+    for k in 0..4 {
+        let notes = (1..last).map(|i| c.to(i, "messages", json!({"kind":"note","body":format!("{k}-{i}")})));
+        assert!(join_all(notes).await.iter().all(|(s, _)| *s == StatusCode::OK));
+    }
+    let (mut read, mut seqs) = (0, vec![]);
+    while read < 4 * (last - 1) {
+        let got = c.to(0, "wait", json!({"received":received})).await.1;
+        received = got["cursor"].clone();
+        let list = got["messages"].as_array().unwrap().clone();
+        assert!(!list.is_empty());
+        read += list.len();
+        assert_eq!(got["unread"], json!(4 * (last - 1) - read));
+        seqs.extend(list.iter().map(|m| m["seq"].as_i64().unwrap()));
+    }
+    assert!(seqs.windows(2).all(|w| w[0] < w[1]));
+
+    // The lead assigns the one left over. Review waits for every single agent.
+    assert_eq!(c.act(0, json!({"action":"split","assignments":{"Agent 3":"again"}})).await.0, StatusCode::CONFLICT);
+    assert_eq!(c.act(0, json!({"action":"split","assignments":{c.id(last):"Release notes"}})).await.0, StatusCode::OK);
+    let done = |i: usize| c.act(i, json!({"action":"submit","round":0,"summary":format!("Result {i}"),"evidence":"Log"}));
+    assert!(join_all((0..last).map(done)).await.iter().all(|(s, v)| *s == StatusCode::OK && v["status"] == "working"));
+    c.act(last, json!({"action":"claim"})).await;
+    assert_eq!(done(last).await.1["status"], "review");
+    let item = c.seen().await;
+    assert_eq!(item["team"].as_array().unwrap().len(), n);
+    for i in 1..n {
+        assert_eq!(item["team"][i]["summary"], format!("Result {i}"));
+        assert!(item["shared"]["peer_summary"].as_str().unwrap().contains(&format!("Agent {i}: Result {i}")), "older clients see every result");
+    }
+    let again = c.own(json!({"action":"changes","version":item["version"],"feedback":"Shorter"})).await.1;
+    assert!(again["team"].as_array().unwrap().iter().all(|m| m["state"] == "queued"));
+    assert_eq!(done(4).await.0, StatusCode::CONFLICT, "a result for the last round is refused");
+}
+
+#[tokio::test]
+async fn waiting_in_a_crowd_ends_only_when_nobody_can_help() {
+    let c = Crew::new(5).await;
+    let start = c.a.store.now_ms();
+    c.a.store.set_now(Some(start));
+    let lease = c.begin(1..5, Some(60)).await;
+    let ask = |i: usize, to: usize| c.to(i, "messages", json!({"to":c.id(to),"kind":"question","body":"?","lease":lease[i]}));
+    // Agent 4 goes quiet. That matters to whoever asked it, and to nobody else.
+    c.a.store.set_now(Some(start + 40_000));
+    for i in 0..4 {
+        assert_eq!(c.to(i, "presence", json!({"lease":lease[i]})).await.0, StatusCode::OK);
+    }
+    c.a.store.set_now(Some(start + 70_000));
+    assert_eq!(c.to(0, "wait", json!({"lease":lease[0]})).await.1["reason"], "timeout");
+    let lost = ask(0, 4).await.1["seq"].clone();
+    assert_eq!(c.to(0, "wait", json!({"lease":lease[0],"seconds":30})).await.1["reason"], "teammate_stalled");
+    // The lead goes on without it. Its open question is settled, and the lost process is out.
+    assert_eq!(c.act(0, json!({"action":"remove","worker":"Agent 4","lease":lease[0]})).await.0, StatusCode::OK);
+    let told = c.to(0, "wait", json!({"lease":lease[0]})).await.1;
+    assert_eq!((&told["messages"][0]["reply_to"], &told["messages"][0]["kind"]), (&lost, &json!("answer")));
+    assert_eq!(c.act(4, json!({"action":"submit","round":0,"summary":"late","evidence":"late","lease":lease[4]})).await.0, StatusCode::NOT_FOUND);
+
+    // 1 waits for 2, 2 for 3, 3 for 1. The lead still works, but none of them asked the lead.
+    let first = ask(1, 2).await.1["seq"].clone();
+    ask(2, 3).await;
+    ask(3, 1).await;
+    for i in 1..4 {
+        let got = c.to(i, "wait", json!({"lease":lease[i]})).await.1; // Take the question off the pile.
+        c.to(i, "presence", json!({"lease":lease[i],"received":got["cursor"]})).await;
+    }
+    let began = std::time::Instant::now();
+    let wait = |i: usize| c.to(i, "wait", json!({"lease":lease[i],"seconds":20}));
+    let (one, two, _) = tokio::join!(wait(1), wait(2), async {
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        assert_eq!(wait(3).await.1["reason"], "teammate_waiting", "3 closes the circle");
+        c.to(3, "messages", json!({"kind":"note","body":"I will decide","lease":lease[3]})).await;
+    });
+    assert!(began.elapsed() < Duration::from_secs(10));
+    assert_eq!((&one.1["reason"], &two.1["reason"]), (&json!("message"), &json!("message")));
+
+    // Finishing with a question still open answers it, so agent 1 does not wait for nothing.
+    c.to(1, "presence", json!({"lease":lease[1],"received":one.1["cursor"]})).await;
+    c.act(2, json!({"action":"submit","round":0,"summary":"Done","evidence":"Log","lease":lease[2]})).await;
+    let told = wait(1).await.1;
+    assert_eq!((&told["messages"][0]["reply_to"], &told["messages"][0]["from"]), (&first, &json!(c.id(2))));
+}
+
+#[tokio::test]
+async fn agents_join_and_leave_a_running_task() {
+    let c = Crew::new(5).await;
+    let (_, _, late, late_id) = install_agent(&c.a, "Late", "read,app:assignable").await;
+    let (_, _, _, spare) = install_agent(&c.a, "Spare", "read,app:assignable").await;
+    c.begin(1..3, None).await;
+    // The publisher adds one with a part of its own, and one for the lead to use.
+    assert_eq!(c.act(0, json!({"action":"add","worker":late_id})).await.0, StatusCode::CONFLICT, "agents cannot invite agents");
+    assert_eq!(c.own(json!({"action":"add","worker":late_id,"assignment":"Docs"})).await.0, StatusCode::OK);
+    assert_eq!(c.own(json!({"action":"add","worker":late_id})).await.0, StatusCode::CONFLICT);
+    assert_eq!(c.own(json!({"action":"add","worker":spare})).await.0, StatusCode::OK);
+    assert_eq!(c.to(0, "wait", json!({})).await.1["messages"][0]["from_role"], "publisher");
+    let claim = c.a.call(Some(&late), "POST", &c.path, Some(json!({"action":"claim"}))).await;
+    assert_eq!((&claim.1["shared"]["assignment"], &claim.1["shared"]["peer_status"]), (&json!("Docs"), &json!("working")), "an agent finds its own part");
+
+    // The lead asks a person. Its teammates keep working, and an answer to that question still fits.
+    let v = c.seen().await["version"].as_i64().unwrap();
+    assert_eq!(c.act(0, json!({"action":"ask","version":v,"question":"Which region?"})).await.1["status"], "question");
+    assert_eq!(c.act(1, json!({"action":"append","round":0,"text":"Meanwhile"})).await.1["status"], "question");
+    assert_eq!(c.own(json!({"action":"answer","version":v,"feedback":"early"})).await.0, StatusCode::CONFLICT);
+    assert_eq!(c.own(json!({"action":"answer","version":v + 1,"feedback":"Europe"})).await.1["status"], "working");
+
+    // The lead may only drop who never started. One missing agent does not hold up the rest.
+    assert_eq!(c.act(0, json!({"action":"remove","worker":"Agent 1"})).await.0, StatusCode::CONFLICT);
+    assert_eq!(c.act(1, json!({"action":"remove","worker":"Agent 2"})).await.0, StatusCode::CONFLICT);
+    assert_eq!(c.act(0, json!({"action":"remove","worker":"Agent 3"})).await.0, StatusCode::OK);
+    for i in 0..2 {
+        c.act(i, json!({"action":"submit","round":0,"summary":"Done","evidence":"Log"})).await;
+    }
+    c.a.call(Some(&late), "POST", &c.path, Some(json!({"action":"submit","round":0,"summary":"Done","evidence":"Log"}))).await;
+    assert_eq!(c.seen().await["status"], "working");
+    assert_eq!(c.own(json!({"action":"remove","worker":c.id(2)})).await.1["status"], "review");
+    assert_eq!(c.act(2, json!({"action":"append","round":0,"text":"late"})).await.0, StatusCode::NOT_FOUND);
+    // Stopping a busy team does not depend on having seen its latest save.
+    assert_eq!(c.own(json!({"action":"cancel","version":1})).await.1["status"], "cancelled");
+}
+
+/// Tasks from before there could be more than one teammate go on where they were.
+#[tokio::test]
+async fn old_two_agent_tasks_keep_their_teammate() {
+    let p = Pair::new().await;
+    p.act(&p.lead, json!({"action":"claim","version":1})).await;
+    let id = p.path.rsplit('/').next().unwrap();
+    let old = json!({"together":true,"round":0,"assignment":"Test","peer_status":"working","peer_summary":null,"peer_evidence":null,"document":"Plan","pull_request":null,"require_pr":false});
+    p.a.store
+        .with_conn(|c| {
+            c.execute("DELETE FROM agent_work_members", [])?;
+            c.execute("UPDATE agent_work SET peer=? WHERE id=?", [&p.peer_id, id])?;
+            c.execute("UPDATE agent_work_shared SET state=? WHERE task=?", [&old.to_string(), id])?;
+            tangent_server::agent_apps::migrate(c)?;
+            tangent_server::agent_apps::migrate(c)
+        })
+        .unwrap();
+    let item = p.item(&p.peer).await;
+    assert_eq!((&item["shared"]["assignment"], &item["shared"]["document"], &item["state"]), (&json!("Test"), &json!("Plan"), &json!("working")));
+    assert_eq!(p.act(&p.peer, json!({"action":"submit","version":2,"summary":"Tested","evidence":"Log"})).await.0, StatusCode::OK);
+    assert_eq!(p.act(&p.lead, json!({"action":"submit","version":3,"summary":"Fixed","evidence":"Log"})).await.1["status"], "review");
+    // Running it again must not bring back a teammate who was removed.
+    p.act(&p.owner, json!({"action":"changes","version":4,"feedback":"More"})).await;
+    p.act(&p.owner, json!({"action":"remove","worker":p.peer_id})).await;
+    p.a.store.with_conn(tangent_server::agent_apps::migrate).unwrap();
+    assert_eq!(p.item(&p.owner).await["team"].as_array().unwrap().len(), 1);
+}
+
+/// Nine separate worker processes on one task. The eight teammates start and save together.
+#[cfg(unix)]
+#[tokio::test]
+async fn many_local_workers_finish_one_task_together() {
+    use std::os::unix::fs::PermissionsExt;
+    let c = Crew::new(9).await;
+    let dir = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
+    std::fs::create_dir(&dir).unwrap();
+    let script = dir.join("adapter.py");
+    std::fs::write(
+        &script,
+        r#"#!/usr/bin/env python3
+import json,sys
+request=json.load(sys.stdin)
+task=request['task']
+if request['stage']=='split':
+    free=[m for m in task['team'] if m['state']=='approved' and m['available']]
+    print(json.dumps(dict(assignments={m['id']:'Part of '+m['name'] for m in free})))
+else:
+    part=task['shared']['assignment'] if task['worker']!=task['you'] else 'Lead'
+    print(json.dumps(dict(section='Section: '+part, summary='Done', evidence='fixture')))
+"#,
+    )
+    .unwrap();
+    std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o700)).unwrap();
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let server = format!("http://{}", listener.local_addr().unwrap());
+    let router = c.a.router.clone();
+    let serving = tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
+    let run = |i: usize| {
+        tokio::process::Command::new("python3")
+            .arg(concat!(env!("CARGO_MANIFEST_DIR"), "/../tools/tangent_worker.py"))
+            .args(["--server", &server, "--team", &c.a.tng, "--publisher", &c.a.mia, "--role", "Any", "--harness", "claude", "--once", "--adapter"])
+            .arg(&script)
+            .env("TANGENT_AGENT_TOKEN", c.agents[i].0.strip_prefix("Bearer ").unwrap())
+            .kill_on_drop(true)
+            .status()
+    };
+    assert!(run(0).await.unwrap().success());
+    for status in futures_util::future::join_all((1..9).map(run)).await {
+        assert!(status.unwrap().success(), "no worker lost its save to another");
+    }
+    serving.abort();
+    std::fs::remove_dir_all(&dir).unwrap();
+    let item = c.seen().await;
+    assert_eq!(item["status"], "review", "{item}");
+    let doc = item["shared"]["document"].as_str().unwrap();
+    for i in 1..9 {
+        assert_eq!(doc.matches(&format!("Section: Part of Agent {i}")).count(), 1);
+    }
+}
+
+/// Two workers, two tasks, each leads one and helps with the other, and each may run one model at a time.
+/// They only finish if a waiting agent stops, gives its place up, and is started again by an event or answer.
+#[cfg(unix)]
+#[tokio::test]
+async fn two_workers_that_wait_for_each_other_finish_both_tasks() {
+    use std::os::unix::fs::PermissionsExt;
+    let c = Crew::new(2).await;
+    let issue = c.a.issue_in(&c.a.tng, "The other way round");
+    let other = json!({"issue_id":issue,"brief":"Ship that too","worker":c.id(1),"peers":[c.id(0)],"together":true});
+    assert_eq!(c.a.send(&c.a.mia, "POST", WORK, Some(other)).await.0, StatusCode::OK);
+    let dir = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
+    std::fs::create_dir(&dir).unwrap();
+    let cli = dir.join("claude");
+    std::fs::write(
+        &cli,
+        r#"#!/usr/bin/env python3
+import json,os,pathlib,sys,urllib.request
+log=pathlib.Path(__file__).with_name('log')
+def note(what):
+    with log.open('a') as f: f.write(what+'\n')
+if sys.argv[1]=='purge':
+    note('purge'); sys.exit()
+def team(name, **args):
+    req=urllib.request.Request(os.environ['TANGENT_CHANNEL_URL'], json.dumps(dict(jsonrpc='2.0',id=1,method='tools/call',params=dict(name=name,arguments=args))).encode(), {'Authorization':'Bearer '+os.environ['TANGENT_CHANNEL_TOKEN']})
+    out=json.load(urllib.request.urlopen(req,timeout=60))['result']
+    assert not out['isError'], out
+    return json.loads(out['content'][0]['text'])
+context=json.loads(sys.stdin.read().strip().splitlines()[-1])
+if context.get('stage')=='split':
+    print(json.dumps(dict(assignments={m['id']:'Test it' for m in context['task']['team'] if m['state']=='approved'}))); sys.exit()
+task=team('read_work')
+lead=task['worker']==task['you']
+again='--resume' in sys.argv
+note(('lead' if lead else 'peer')+(' resumed' if again else ' started'))
+heard=context.get('messages') if again else team('wait_for_messages', seconds=0)['messages']
+if lead and not again:
+    team('send_message', to='peer', kind='question', body='Which screen?')
+if lead and not any(m['kind']=='answer' for m in heard or []) or not lead and not heard:
+    print('{"waiting":true}'); sys.exit()
+if not lead:
+    team('send_message', to='lead', kind='answer', reply_to=heard[0]['seq'], body='Checkout')
+print(json.dumps(dict(section='Lead: '+heard[0]['body'] if lead else 'Peer part', summary='Done', evidence='fixture')))
+"#,
+    )
+    .unwrap();
+    std::fs::set_permissions(&cli, std::fs::Permissions::from_mode(0o700)).unwrap();
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let server = format!("http://{}", listener.local_addr().unwrap());
+    let router = c.a.router.clone();
+    let serving = tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
+    let path = format!("{}:{}", dir.display(), std::env::var("PATH").unwrap());
+    let mut workers: Vec<_> = (0..2)
+        .map(|i| {
+            tokio::process::Command::new("python3")
+                .arg(concat!(env!("CARGO_MANIFEST_DIR"), "/../tools/tangent_worker.py"))
+                .args(["--server", &server, "--team", &c.a.tng, "--publisher", &c.a.mia, "--role", "Any", "--harness", "claude"])
+                .env("TANGENT_AGENT_TOKEN", c.agents[i].0.strip_prefix("Bearer ").unwrap())
+                .env("PATH", &path)
+                .kill_on_drop(true)
+                .spawn()
+                .unwrap()
+        })
+        .collect();
+    let mut items = json!([]);
+    for _ in 0..240 {
+        items = c.a.call(Some(&c.owner), "GET", WORK, None).await.1;
+        if items.as_array().unwrap().iter().all(|t| t["status"] == "review") {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(250)).await;
+    }
+    let log = || std::fs::read_to_string(dir.join("log")).unwrap_or_default();
+    for item in items.as_array().unwrap() {
+        assert_eq!(item["status"], "review", "{item}\n{}", log());
+        let doc = item["shared"]["document"].as_str().unwrap();
+        assert!(doc.contains("Lead: Checkout") && doc.contains("Peer part"), "{doc}");
+    }
+    for worker in &mut workers {
+        let pid = worker.id().unwrap().to_string();
+        assert!(std::process::Command::new("kill").args(["-TERM", &pid]).status().unwrap().success());
+        assert_eq!(worker.wait().await.unwrap().code(), Some(130), "stops when told to");
+    }
+    serving.abort();
+    let log = log();
+    std::fs::remove_dir_all(&dir).unwrap();
+    assert_eq!(log.matches("lead started").count(), 2, "{log}");
+    assert!(log.contains("lead resumed"), "{log}");
+    assert_eq!(log.matches("purge").count(), 4, "every conversation is deleted: {log}");
+}
+
 /// Exercise actual queue delivery and two local runner processes, without calling a model or GitHub.
 #[cfg(unix)]
 #[tokio::test]
@@ -1097,13 +2116,43 @@ if request['stage']=='split':
     print(json.dumps(dict(assignment='Mobile test')))
 else:
     result=dict(evidence='fixture')
+    import urllib.request
+    def team(name, **args):
+        req=urllib.request.Request(os.environ['TANGENT_CHANNEL_URL'], json.dumps(dict(jsonrpc='2.0',id=1,method='tools/call',params=dict(name=name,arguments=args))).encode(), {'Authorization':'Bearer '+os.environ['TANGENT_CHANNEL_TOKEN']})
+        out=json.load(urllib.request.urlopen(req,timeout=60))['result']
+        assert not out['isError'], out
+        return json.loads(out['content'][0]['text'])
+    assert 'lease' not in task
     if task['worker']==task['you']:
-        time.sleep(.2)
+        team('report_progress', doing='Choosing the key')
+        team('add_to_document', text='Key decided early')
+        # The teammate may not have started yet: a question waits for it.
+        asked=team('send_message', to='peer', kind='question', body='Which screen fails?')
+        for _ in range(3):
+            heard=team('wait_for_messages', seconds=20)
+            if heard['messages']: break
+        assert heard['messages'][0]['reply_to']==asked['seq'], heard
+        result['evidence']=heard['messages'][0]['body']
+        def finished(summary):
+            for _ in range(200):
+                if team('read_work')['shared'].get('peer_summary')==summary: return
+                time.sleep(.1)
+            raise AssertionError('peer never finished: '+summary)
+        finished('Tested')
+        team('call_teammate_back', note='The key is now per cart')
+        finished('Retested')
         result.update(section='Lead fix', summary='Fixed', pull_request='https://github.com/example/test/pull/45')
     else:
         assert task['shared']['assignment']=='Mobile test'
-        pathlib.Path('proof-demo.png').write_bytes(b'\x89PNG\r\n\x1a\n')
-        result.update(section='Mobile pass', summary='Tested')
+        heard=team('wait_for_messages', seconds=20)
+        if 'Mobile pass' in (task['shared'].get('document') or ''):
+            assert heard['messages'][0]['body']=='The key is now per cart', heard
+            result.update(section='Mobile pass', summary='Retested')
+        else:
+            assert 'Key decided early' in team('read_work')['shared']['document']
+            team('send_message', to='lead', kind='answer', reply_to=heard['messages'][0]['seq'], body='Checkout on iPhone')
+            pathlib.Path('proof-demo.png').write_bytes(b'\x89PNG\r\n\x1a\n')
+            result.update(section='Mobile pass', summary='Tested')
     print(json.dumps(result))
 "#,
     )
@@ -1167,7 +2216,100 @@ else:
     std::fs::remove_dir_all(&dir).unwrap();
     assert_eq!(item["status"], "review", "{item}");
     let doc = item["shared"]["document"].as_str().unwrap();
-    assert!(doc.contains("Lead fix") && doc.contains("Mobile pass"));
+    assert!(doc.contains("Lead fix") && doc.contains("Mobile pass") && doc.contains("Key decided early"));
+    assert_eq!(item["evidence"], "Checkout on iPhone", "the lead used its teammate's answer");
+    assert_eq!((&item["messages"], &item["shared"]["peer_summary"]), (&json!(3), &json!("Retested")), "called back once");
+    assert_eq!(doc.matches("Mobile pass").count(), 1, "a repeated section is saved once");
     assert_eq!(item["media"][0]["filename"], "Screenshot.png");
     assert_eq!(item["shared"]["pull_request"], "https://github.com/example/test/pull/45");
+}
+
+/// Real coding agents on one task, through the signed-in CLI on this computer. Costs a few model
+/// calls for each agent, so it only runs when asked for:
+/// `TANGENT_LIVE_HARNESS=codex TANGENT_LIVE_AGENTS=4 cargo test --test agent_apps live_agents -- --ignored --nocapture`
+/// `claude,codex` runs both. With `TANGENT_LIVE_ANSWER_AFTER=75` the lead has to ask a person who takes that
+/// many seconds, so the agents end their turns and are woken.
+#[cfg(unix)]
+#[ignore = "calls a real model"]
+#[tokio::test]
+async fn live_agents_collaborate_on_one_task() {
+    let env = |name: &str| std::env::var(name).unwrap_or_default();
+    let harness = Some(env("TANGENT_LIVE_HARNESS")).filter(|h| !h.is_empty()).unwrap_or("codex".into());
+    let harness: Vec<_> = harness.split(',').collect();
+    let answer_after: Option<u64> = env("TANGENT_LIVE_ANSWER_AFTER").parse().ok();
+    let roles = ["Engineering lead", "QA", "Customer support", "Monitoring", "Documentation", "Security"];
+    let size = env("TANGENT_LIVE_AGENTS").parse().unwrap_or(2).clamp(2, roles.len());
+    let c = Crew::new(size).await;
+    c.own(json!({"action":"cancel"})).await;
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let server = format!("http://{}", listener.local_addr().unwrap());
+    let router = c.a.router.clone();
+    let serving = tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
+    // Any extra variables the CLI needs, such as an API key, by name.
+    let (pass, model) = (env("TANGENT_LIVE_PASS_ENV"), env("TANGENT_LIVE_MODEL"));
+    let mut extra: Vec<&str> = pass.split(',').filter(|n| !n.is_empty()).flat_map(|n| ["--pass-env", n]).collect();
+    if !model.is_empty() {
+        extra.extend(["--model", &model]);
+    }
+    let mut running: Vec<_> = (0..size)
+        .map(|i| {
+            tokio::process::Command::new("python3")
+                .arg(concat!(env!("CARGO_MANIFEST_DIR"), "/../tools/tangent_worker.py"))
+                .args(["--server", &server, "--team", &c.a.tng, "--publisher", &c.a.mia, "--role", roles[i], "--harness", harness[i % harness.len()]])
+                .args(&extra)
+                .env("TANGENT_AGENT_TOKEN", c.agents[i].0.strip_prefix("Bearer ").unwrap())
+                .kill_on_drop(true)
+                .spawn()
+                .unwrap()
+        })
+        .collect();
+    let brief = "Customers who tap Pay twice get two orders. Agree on one fix. The lead alone decides which key recognises a repeated tap and how long it stays valid. Each teammate prepares what their own role needs for this fix, and it must match that decision exactly, so ask the lead before writing. Keep each section under 100 words.";
+    let brief = match answer_after {
+        Some(_) => format!("{brief} The lead must not choose the key alone: ask the publisher which one to use, and wait for that answer however long it takes. Teammates wait for the lead's decision."),
+        None => brief.to_owned(),
+    };
+    let issue = c.a.issue_in(&c.a.tng, "Two orders");
+    let peers: Vec<_> = (1..size).map(|i| c.id(i)).collect();
+    let task = json!({"issue_id":issue,"brief":brief,"worker":c.id(0),"peers":peers,"together":true});
+    let id = c.a.send(&c.a.mia, "POST", WORK, Some(task)).await.1["id"].clone();
+    let started = std::time::Instant::now();
+    let (mut item, mut before, mut asked, mut slept) = (Value::Null, Value::Null, None, false);
+    while started.elapsed() < Duration::from_secs(400) && item["status"] != "review" {
+        tokio::time::sleep(Duration::from_secs(1)).await;
+        let all = c.a.send(&c.a.mia, "GET", WORK, None).await.1;
+        item = all.as_array().unwrap().iter().find(|t| t["id"] == id).unwrap().clone();
+        let now: Value = item["team"].as_array().unwrap().iter().map(|m| json!([m["state"], m["doing"]])).collect();
+        if now != before {
+            println!("{:>4}s {now}", started.elapsed().as_secs());
+            before = now;
+        }
+        if item["team"].to_string().contains("\"stalled\"") {
+            break;
+        }
+        slept |= item["team"].to_string().contains("Waiting for a teammate");
+        if let (Some(after), Some(question)) = (answer_after, item["open_questions"].get(0)) {
+            let since = *asked.get_or_insert(started.elapsed());
+            if started.elapsed() - since >= Duration::from_secs(after) {
+                let reply = json!({"kind":"answer","reply_to":question["seq"],"body":"Use the cart ID as the key. It stays valid for 37 minutes."});
+                assert_eq!(c.a.send(&c.a.mia, "POST", &format!("{WORK}/{}/messages", id.as_str().unwrap()), Some(reply)).await.0, StatusCode::OK);
+                println!("{:>4}s answered", started.elapsed().as_secs());
+            }
+        }
+    }
+    let messages = c.a.send(&c.a.mia, "GET", &format!("{WORK}/{}/messages", id.as_str().unwrap()), None).await.1;
+    println!("{}s\n{messages:#}\n{item:#}", started.elapsed().as_secs());
+    for child in &mut running {
+        // Not a hard kill: the workers still delete the conversations they saved.
+        if let Some(pid) = child.id() {
+            std::process::Command::new("kill").args(["-TERM", &pid.to_string()]).status().unwrap();
+        }
+        let _ = tokio::time::timeout(Duration::from_secs(60), child.wait()).await;
+    }
+    serving.abort();
+    assert_eq!(item["status"], "review");
+    assert!(messages.as_array().unwrap().iter().any(|m| m["from_role"] == "lead"), "the lead talked to its teammates");
+    if answer_after.is_some() {
+        assert!(slept, "an agent ended its turn to wait");
+        assert!(item["shared"]["document"].as_str().unwrap().contains("37"), "the answer reached the document");
+    }
 }

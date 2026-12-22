@@ -422,6 +422,11 @@ public struct AgentWorkItem: Identifiable, Decodable, Sendable {
         public let together, requirePr: Bool
         public let assignment, peerStatus, peerSummary, peerEvidence, document, pullRequest: String?
     }
+    /// The lead, then every teammate with their own part and result.
+    public struct Member: Identifiable, Decodable, Sendable {
+        public let id, role, state: String
+        public let name, assignment, summary, evidence: String?
+    }
     public struct Activity: Identifiable, Decodable, Sendable {
         public let actor, action: String
         public let version: Int
@@ -437,6 +442,7 @@ public struct AgentWorkItem: Identifiable, Decodable, Sendable {
         }
     }
     public let shared: Collaboration?
+    public let team: [Member]?
     public let activity: [Activity]?
     public let media: [Media]?
     public let id, issueId, brief, worker: String
@@ -446,6 +452,13 @@ public struct AgentWorkItem: Identifiable, Decodable, Sendable {
         case queued, working, question, review, accepted, cancelled
     }
     public let status: Status
+
+    public var teammates: [Member] { (team ?? []).filter { $0.role != "lead" } }
+    /// Agents that have a part in this task, and how many of them are done.
+    public var progress: (finished: Int, total: Int) {
+        let active = (team ?? []).filter { $0.state != "approved" }
+        return (active.filter { $0.state == "done" }.count, active.count)
+    }
 }
 
 extension AgentAppsAPI {
@@ -460,11 +473,11 @@ extension AgentAppsAPI {
         try await call(c, "/api/agent-work/profiles/\(team)", "GET", nil, [String: Profile].self, session: session)
     }
 
-    public static func publish(_ c: ServerConfig, issue: String, worker: String, peer: String?, brief: String, together: Bool = false, requirePR: Bool = false, session: URLSession = .shared) async throws -> AgentWorkItem {
+    public static func publish(_ c: ServerConfig, issue: String, worker: String, peers: [String] = [], brief: String, together: Bool = false, requirePR: Bool = false, session: URLSession = .shared) async throws -> AgentWorkItem {
         var fields: [String: Any] = ["issue_id": issue, "worker": worker, "brief": brief]
         if together { fields["together"] = true }
         if requirePR { fields["require_pr"] = true }
-        fields["peer"] = peer
+        if !peers.isEmpty { fields["peers"] = peers }
         return try await call(c, "/api/agent-work", "POST", json(fields), AgentWorkItem.self, session: session)
     }
 

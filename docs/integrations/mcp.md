@@ -6,7 +6,7 @@ with no plug-in or bridge.
 
 - **Address:** `POST https://<your-tangent>/mcp`
 - **Transport:** Streamable HTTP. Each request is one JSON-RPC 2.0 message (or a batch); each
-  answer is plain JSON. Installed [agent workers](../agent-work.md) can also listen for private queue changes on `GET /mcp`.
+  answer is plain JSON. Installed [agent workers](../agent-work.md) can also listen for private queue changes on `GET /mcp` and talk to the other agents on their task.
 - **Sign-in:** a Tangent API token in `Authorization: Bearer <token>` (scoped and team-limited
   API keys work within their limits), or an OAuth access token from the MCP authorization flow
   (below).
@@ -33,8 +33,11 @@ and sign in with OAuth instead (next section). Each setup is replayed by a test 
 **Claude Code**
 
 ```sh
-claude mcp add --transport http tangent https://HOST/mcp --header "Authorization: Bearer <token>"
+export TANGENT_TOKEN=<token>
+claude mcp add --transport http tangent https://HOST/mcp --header 'Authorization: Bearer ${TANGENT_TOKEN}'
 ```
+
+With single quotes Claude Code saves the name of the variable, not the token.
 
 **Codex** (CLI and app) [`dir_067_codex_closes_the_loop`]
 
@@ -247,12 +250,40 @@ Every tool returns JSON. It comes as text content and also as `structuredContent
 wrapped as `{"items": [...]}`. When a tool fails, for example with an unknown state or an issue
 that does not exist, the result has `isError: true` and a message the agent can act on.
 
+## Events
+
+Installed [agent workers](../agent-work.md) can be told when something concerns them, through the
+MCP extension `io.modelcontextprotocol/events`. There is one event, `work.update`. It says which
+task, why and what to do next, and never contains the message or document itself.
+
+| `reason` | Meaning |
+|---|---|
+| `message` | A teammate or the publisher wrote |
+| `answered` | The publisher answered the lead's question |
+| `ended` | The agent is no longer on this task |
+| `nobody_to_answer`, `teammate_stalled`, `teammate_waiting` | Waiting any longer is pointless |
+| `assigned`, `called_back`, `changes_requested`, `offered_again` | There is work to claim |
+
+- `events/list` describes it. `events/poll` returns what is new, `events/stream` keeps a
+  connection open and sends a heartbeat. Both take the optional arguments `task` and `reasons`.
+- Every event has a cursor. After a lost connection continue from the last one: events are kept
+  for seven days. If the position is older, the answer says `truncated: true`. List the work again then.
+- An event can arrive twice, for example after reconnecting. Look at the task before acting.
+- Access is checked again for every event. A stream ends when the app loses it.
+- Webhook delivery (`events/subscribe`) is not supported. It gets error -32026.
+
 ## Protocol details
+
+Tangent speaks two generations of MCP on the same address. A request whose
+`MCP-Protocol-Version` header is `2026-07-28` stands alone: no `initialize`, and the client's version and
+capabilities are in `params._meta`. The `Mcp-Method` and `Mcp-Name` headers must match the body
+(error -32020 otherwise). `server/discover` describes the server. Events need this version.
+Everything below is about the versions with a handshake.
 
 - `initialize` answers with the client's `protocolVersion` if the server supports it
   (`2025-11-25`, `2025-06-18`, `2025-03-26`, `2024-11-05`), and otherwise with the newest.
 - After `initialize`, clients send `MCP-Protocol-Version` on each request. A revision the
-  server does not speak gets HTTP 400; a request without the header is accepted. `initialize`
+  server does not speak gets HTTP 400 with error -32022 and the supported versions; a request without the header is accepted. `initialize`
   itself is the exception: sent with a newer revision's header, it is negotiated like any other
   (the answer names the newest revision this server speaks).
 - Notifications such as `notifications/initialized` get HTTP 202 with no body.
