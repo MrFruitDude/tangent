@@ -76,6 +76,11 @@ class WorkerTests(unittest.TestCase):
             self.assertNotIn("ANTHROPIC_API_KEY", run.call_args.kwargs["env"])
             self.assertNotIn("OPENAI_API_KEY", run.call_args.kwargs["env"])
             self.assertNotIn("shell", run.call_args.kwargs)
+            if name == "codex":
+                command = " ".join(run.call_args.args[0])
+                self.assertIn('web_search="disabled"', command)
+                for feature in ("shell_tool", "apps", "plugins", "remote_plugin"):
+                    self.assertIn(f"features.{feature}=false", command)
 
     def test_reject_unprotected_origin(self):
         for bad in ("http://external.example", "https://foo@example.org", "https://example.org/?q=foo"):

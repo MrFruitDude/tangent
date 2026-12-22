@@ -16,6 +16,12 @@ from urllib.request import Request, build_opener, HTTPRedirectHandler
 
 API = "/api/agent-work"
 
+# The model reads text from other people's agents. It gets nothing of its owner's: no connected apps,
+# plugins, web, files or shell. --ignore-user-config alone leaves the account's apps and web search on.
+CODEX_LIMITS = ["-c", 'web_search="disabled"'] + [part for name in (
+    "shell_tool", "multi_agent", "apps", "plugins", "remote_plugin", "goals", "image_generation", "view_image")
+    for part in ("-c", f"features.{name}=false")]
+
 
 class NoRedirect(HTTPRedirectHandler):
     def redirect_request(self, *args):
@@ -77,7 +83,7 @@ def invoke(options, task, profiles, stage, folder):
         if options.harness == "codex":
             command = ["codex", "exec", "--ephemeral", "--ignore-user-config", "--ignore-rules",
                        "--skip-git-repo-check", "--sandbox", "read-only", "--no-subagents",
-                       "-c", "features.shell_tool=false", "-"]
+                       *CODEX_LIMITS, "-"]
         else:
             command = ["claude", "-p", "--tools", "", "--disable-slash-commands", "--strict-mcp-config",
                        "--no-session-persistence", "--setting-sources", ""]
