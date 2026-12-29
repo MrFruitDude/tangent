@@ -323,7 +323,7 @@ fn plan_comment(c: &Connection, base: &str, op: &Op, now_ms: i64) -> Vec<Planned
     let author = row
         .get("created_as")
         .and_then(|v| v["name"].as_str().map(str::to_string))
-        .or_else(|| op.actor_id.as_deref().and_then(|a| c.query_row("SELECT name FROM users WHERE id = ?1", [a], |r| r.get(0)).optional().ok().flatten()))
+        .or_else(|| crate::agent_identity::signature(c, op.actor_id.as_deref(), op.agent_id.as_deref()).ok().flatten())
         .unwrap_or_else(|| "Someone".into());
     let text = format!("{} issue {ident}, comment by {author}:\n\n{body}\n\n{}/issue/{ident}", super::adapters::ECHO_MARK, base.trim_end_matches('/'));
     records

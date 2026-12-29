@@ -67,7 +67,7 @@ struct CommentThreadCard: View {
             VStack(alignment: .leading, spacing: 6) {
                 HStack(spacing: 8) {
                     Image(systemName: "checkmark.circle.fill").font(.system(size: 13)).foregroundStyle(Color.cAccent)
-                    AuthorAvatar(user: root.userId.flatMap { ws.users[$0] }, outside: root.createdAs, size: 16)
+                    AuthorAvatar(userId: root.userId, agentId: root.agentId, outside: root.createdAs, size: 16)
                     Text(firstLine(root.body)).font(.inter(13)).foregroundStyle(Color.cText2).lineLimit(1)
                     Spacer(minLength: 8)
                     Text(replies.isEmpty ? "Resolved" : "Resolved · \(replies.count) \(replies.count == 1 ? "reply" : "replies")")
@@ -77,7 +77,7 @@ struct CommentThreadCard: View {
                 if let answer {
                     HStack(spacing: 6) {
                         Text("Answer").font(.inter(11.5, .semibold)).foregroundStyle(Color.cAccent)
-                        AuthorAvatar(user: answer.userId.flatMap { ws.users[$0] }, outside: answer.createdAs, size: 14)
+                        AuthorAvatar(userId: answer.userId, agentId: answer.agentId, outside: answer.createdAs, size: 14)
                         Text(firstLine(answer.body)).font(.inter(12.5)).foregroundStyle(Color.cText2).lineLimit(1)
                     }
                     .padding(.leading, 21)
@@ -96,7 +96,7 @@ struct CommentThreadCard: View {
         let ws = app.workspace
         return HStack(spacing: 8) {
             Image(systemName: "checkmark.circle.fill").font(.system(size: 12)).foregroundStyle(Color.cAccent)
-            Text("Resolved\(root.resolvedBy.flatMap { ws.users[$0]?.name }.map { " by \($0)" } ?? "")\(root.resolvedAt.map { " · \(DateText.relative($0))" } ?? "")")
+            Text("Resolved\(ws.author(root.resolvedBy, agent: root.resolvedByAgentId).map { " by \($0.signature)" } ?? "")\(root.resolvedAt.map { " · \(DateText.relative($0))" } ?? "")")
                 .font(.inter(12)).foregroundStyle(Color.cText3)
             Spacer()
             Button("Reopen") { ws.reopenThread(root.id) }.buttonStyle(.plain).font(.inter(12, .medium)).foregroundStyle(Color.cText2)
@@ -210,11 +210,11 @@ struct CommentEntry<Trailing: View>: View {
         VStack(alignment: .leading, spacing: 6) {
             if c.parentId == nil { AskThreadBadge(comment: c) }
             HStack(spacing: 8) {
-                AuthorAvatar(user: c.userId.flatMap { ws.users[$0] }, outside: c.createdAs, size: avatar)
-                Text(APIAccessRules.byline(c.userId.flatMap { ws.users[$0]?.name }, c.createdAs)).font(.inter(13, .medium)).foregroundStyle(Color.cText)
+                AuthorAvatar(userId: c.userId, agentId: c.agentId, outside: c.createdAs, size: avatar)
+                AuthorName(userId: c.userId, agentId: c.agentId, outside: c.createdAs)
                 Text(DateText.relative(c.createdAt)).font(.inter(12)).foregroundStyle(Color.cText3)
                 if c.isEdited {
-                    Text("(edited)").font(.inter(12)).foregroundStyle(Color.cText3)
+                    Text(ws.editor(of: c).map { "(edited by \($0.signature))" } ?? "(edited)").font(.inter(12)).foregroundStyle(Color.cText3)
                         .help(c.updatedAt.map { "Edited \(DateText.relative($0))" } ?? "Edited")
                 }
                 if isAnswer {

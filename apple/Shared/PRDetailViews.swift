@@ -477,7 +477,7 @@ struct PRAgentChip: View {
 
     var body: some View {
         HStack(spacing: 6) {
-            Circle().fill(Color(hexString: agent.color)).frame(width: 16, height: 16)
+            RoundedRectangle(cornerRadius: 4.5).fill(Color(hexString: agent.color)).frame(width: 16, height: 16)
                 .overlay(Image(systemName: "sparkle").font(.system(size: 8, weight: .bold)).foregroundStyle(.white))
             Text(agent.name).font(.inter(12, .semibold)).foregroundStyle(Color.cText)
             if let m = agent.model { Text(m).font(.inter(11.5)).foregroundStyle(Color.cText2).lineLimit(1) }

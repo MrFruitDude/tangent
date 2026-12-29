@@ -13,7 +13,7 @@
 //! and team-scoped connections are respected exactly as by the other tools. A child module of
 //! `mcp.rs`, so the edit to the shared file is one dispatch line and one `chain`.
 
-use super::{Cx, Names, ToolResult, str_of};
+use super::{Cx, ToolResult, str_of};
 use crate::documents::DOCUMENTS;
 use crate::schema;
 use rusqlite::Connection;
@@ -58,7 +58,7 @@ impl Cx<'_> {
     fn research_search(&self, args: &Map<String, Json>) -> ToolResult {
         let query = args.get("query").and_then(Json::as_str).map(str::trim).unwrap_or_default().to_string();
         self.read(|c| {
-            let names = Names::load(c)?;
+            let names = self.names(c)?;
             let mut results: Vec<Json> = vec![];
             for issue in self.matching_issues(c, &query)? {
                 let identifier = names.identifier(&issue);
@@ -181,7 +181,7 @@ impl Cx<'_> {
     fn fetch_project(&self, id: &str) -> ToolResult {
         self.read(|c| {
             let p = self.rows(c, &schema::PROJECTS, "WHERE id = ?1 AND deleted_at IS NULL", [id]).map_err(|e| e.to_string())?.pop().ok_or("no project matches that")?;
-            let names = Names::load(c)?;
+            let names = self.names(c)?;
             let issues = self.rows(c, &schema::ISSUES, "WHERE project_id = ?1 AND archived_at IS NULL AND trashed_at IS NULL ORDER BY number", [id]).map_err(|e| e.to_string())?;
             let lead = names.user(p["lead_id"].as_str());
             let mut text = format!("# {}\n\nStatus: {}", str_of(&p, "name"), p["status"].as_str().unwrap_or("backlog"));
@@ -216,13 +216,13 @@ impl Cx<'_> {
     fn fetch_document(&self, id: &str) -> ToolResult {
         self.read(|c| {
             let d = self.rows(c, &DOCUMENTS, "WHERE id = ?1", [id]).map_err(|e| e.to_string())?.pop().ok_or("no document matches that")?;
-            let names = Names::load(c)?;
+            let names = self.names(c)?;
             Ok(json!({
                 "id": format!("document:{id}"),
                 "title": str_of(&d, "title"),
                 "text": d["body"].as_str().unwrap_or_default(),
                 "url": format!("{}/document/{id}", self.public_url),
-                "metadata": { "type": "document", "location": d["location"], "creator": names.user(d["creator_id"].as_str())["name"], "updated_at": d["updated_at"] },
+                "metadata": { "type": "document", "location": d["location"], "creator": names.author(d["creator_id"].as_str(), d["agent_id"].as_str())["name"], "updated_at": d["updated_at"] },
             }))
         })
     }

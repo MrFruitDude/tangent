@@ -332,11 +332,12 @@ fn template_appliers_leave_out_an_agent_that_cannot_take_the_issue() {
     let tpl = a
         .create(&a.mia, "templates", json!({"name": "Fix it", "team_id": a.tng, "fields": {"delegate_id": coder, "priority": 2}, "children": [{"title": "Follow up", "fields": {"delegate_id": coder}}]}))
         .unwrap();
-    let apply = || {
+    let apply_as = |by: &str| {
         let mut data = json!({"team_id": a.tng, "title": "From the outside"}).as_object().cloned().unwrap();
-        let applied = a.store.with_conn(|c| tangent_server::intake_addresses::apply_template(c, &tpl, &mut data)).unwrap();
+        let applied = a.store.with_conn(|c| tangent_server::intake_addresses::apply_template(c, by, &tpl, &mut data)).unwrap();
         (data, applied)
     };
+    let apply = || apply_as("");
     let file = |data: serde_json::Map<String, Value>| {
         let system = a.store.create_user("Intake", None, "#888").unwrap();
         a.store.with_conn(|c| c.execute("UPDATE users SET kind = 'system' WHERE id = ?1", [&system])).unwrap();
@@ -347,6 +348,18 @@ fn template_appliers_leave_out_an_agent_that_cannot_take_the_issue() {
     assert_eq!(data["delegate_id"], coder.as_str());
     assert_eq!(applied.subs[0]["delegate_id"], coder.as_str());
     assert!(applied.skipped_agent.is_none());
+    // Only for the person who connected it, or paused: the issue is filed without it.
+    let set = |sql: &str| a.store.with_conn(|c| c.execute(&format!("UPDATE app_installs SET {sql} WHERE actor_user_id = ?1"), [&coder])).unwrap();
+    a.store.with_conn(|c| c.execute("UPDATE oauth_apps SET dynamic = 1 WHERE actor_user_id = ?1", [&coder])).unwrap();
+    set("work_from = 'owner'");
+    assert_eq!(apply_as(&a.owner).0["delegate_id"], coder.as_str());
+    let (data, applied) = apply();
+    assert!(data.get("delegate_id").is_none() && applied.subs[0].get("delegate_id").is_none());
+    assert!(applied.skipped_agent.unwrap().contains("takes work only from"));
+    file(data).expect("a private agent does not hold up the issue");
+    set("work_from = NULL, paused = 1");
+    assert!(apply_as(&a.owner).1.skipped_agent.unwrap().contains("is paused"));
+    set("paused = 0");
     // Out of the team's reach: left out, on the issue and its sub-issue, with a note.
     set_reach(&a, &coder, Some(vec![&a.oth]));
     let (data, applied) = apply();

@@ -2,8 +2,11 @@
 //! dismiss: API-28/31), and agent guidance with its history (AI-41).
 //!
 //! - `GET /api/agents`: installed agents with their reach (everyone signed in).
-//! - `PUT /api/agents/{client_id}/teams {teams: null | [ids]}` (admins): every team, or these.
-//! - `DELETE /api/agents/{client_id}` (admins): uninstall.
+//! - `PUT /api/agents/{client_id}/teams {teams: null | [ids]}` (admins, and the person an agent
+//!   belongs to): every team, or these.
+//! - `PUT /api/agents/{client_id} {paused?, work_from?: "me" | "everyone"}` (the same people, but
+//!   only its own person can open it to everyone): pause it, or say who may give it work.
+//! - `DELETE /api/agents/{client_id}` (admins, and its person): uninstall.
 //! - `POST /api/agent-sessions/{id}/prompt {body}`: reply in the session's thread.
 //! - `POST /api/agent-sessions/{id}/select {value}`: answer the agent's option picker.
 //! - `POST /api/agent-sessions/{id}/stop`: ask the agent to stop (a `stop` prompt).
@@ -12,7 +15,7 @@
 //! - `GET /api/agent-guidance`, `PUT /api/agent-guidance/teams/{team} {body}`,
 //!   `GET /api/agent-guidance/revisions?team=<id>` (no team: the workspace's).
 
-use super::{AGENT_SESSIONS, MAX_GUIDANCE, agent, prompt, record_revision, session, team_guidance};
+use super::{AGENT_SESSIONS, MAX_GUIDANCE, prompt, record_revision, session, team_guidance};
 use crate::Store;
 use crate::store::{Mutation, record};
 use axum::body::Bytes;
@@ -30,14 +33,17 @@ pub fn router(store: Arc<Store>) -> Router {
     Router::new()
         .route("/api/agent-work", get(super::board::list).post(super::board::publish))
         .route("/api/agent-work/{id}/proof", post(super::board::proof).layer(axum::extract::DefaultBodyLimit::max(store.max_upload())))
+        .route("/api/agent-work-proof/{ticket}", post(super::board::redeem).layer(axum::extract::DefaultBodyLimit::max(store.max_upload())))
         .route("/api/agent-work/profiles/{team}", get(super::board::profiles).put(super::board::register))
+        .route("/api/agent-work/team", get(super::board::team_work))
         .route("/api/agent-work/{id}", post(super::board::change))
+        .route("/api/agent-work/{id}/rounds", get(super::board::get_rounds))
         .route("/api/agent-work/{id}/messages", get(super::board::get_messages).post(super::board::post_message))
         .route("/api/agent-work/{id}/presence", post(super::board::post_presence))
         .route("/api/agent-work/{id}/wait", post(super::board::post_wait))
         .route("/api/agents", get(list_agents))
         .route("/api/agents/{client}/teams", put(set_reach))
-        .route("/api/agents/{client}", axum::routing::delete(uninstall))
+        .route("/api/agents/{client}", put(settings).delete(uninstall))
         .route("/api/agent-sessions/{id}/prompt", post(prompt_route))
         .route("/api/agent-sessions/{id}/select", post(select_route))
         .route("/api/agent-sessions/{id}/stop", post(stop_route))
@@ -81,7 +87,8 @@ fn agents_json(store: &Store, viewer: &str) -> rusqlite::Result<Json_> {
             .collect::<rusqlite::Result<_>>()?;
         let mut out = vec![];
         for (client, user, description, developer, icon, webhook, scopes, reach, installer, created) in rows {
-            let Some(a) = agent(c, &user)? else { continue };
+            let Some(a) = super::connected_agent(c, &user)? else { continue };
+            let yours = a.owner.as_deref() == Some(viewer);
             let name: String = c.query_row("SELECT name FROM users WHERE id = ?1", [&user], |r| r.get(0))?;
             let installer_name: Option<String> = installer.as_deref().and_then(|i| c.query_row("SELECT name FROM users WHERE id = ?1", [i], |r| r.get(0)).optional().ok().flatten());
             // Teams the viewer can't see are counted, not named.
@@ -105,6 +112,14 @@ fn agents_json(store: &Store, viewer: &str) -> rusqlite::Result<Json_> {
                 "hidden_teams": hidden,
                 "installed_by": installer_name,
                 "installed_at": created,
+                // Connected by a person through the sign-in page, not installed for the workspace.
+                "personal": a.owner.is_some(),
+                "yours": yours,
+                "can_manage": yours || access.admin,
+                "work_from": if a.private { "owner" } else { "everyone" },
+                "paused": a.paused,
+                // Its person has left or became a guest, so it can do nothing.
+                "suspended": a.owner.is_some() && !super::active_owner(c, a.owner.as_deref())?,
                 "open_sessions": sessions,
                 "delegated_issues": delegated,
             }));
@@ -158,6 +173,18 @@ pub fn store_reach(store: &Store, client: &str, reach: Option<&[String]>) -> any
     store.write_internal("", |tx, ctx| {
         let before = crate::compat::webhook_streams::app_access(tx, client)?;
         tx.execute("UPDATE app_installs SET team_reach = ?1, updated_at = ?2 WHERE client_id = ?3", params![value, ctx.ts, client])?;
+        // A person picks private teams for their own agent in the same list as the others. An app
+        // for the workspace keeps the private teams an admin gave it when installing it.
+        let dynamic: bool = tx.query_row("SELECT dynamic FROM oauth_apps WHERE client_id = ?1", [client], |r| r.get(0)).optional()?.unwrap_or(false);
+        if dynamic {
+            let mut private = vec![];
+            for team in reach.into_iter().flatten() {
+                if crate::access::team_is_private(tx, team)? {
+                    private.push(team);
+                }
+            }
+            tx.execute("UPDATE app_installs SET team_ids = ?1 WHERE client_id = ?2", params![json!(private).to_string(), client])?;
+        }
         super::sync_user_tx(tx, ctx, client)?;
         crate::compat::webhook_streams::app_teams_changed(tx, client, before)?;
         super::after_reach_change(tx, ctx, client)
@@ -165,13 +192,95 @@ pub fn store_reach(store: &Store, client: &str, reach: Option<&[String]>) -> any
     Ok(())
 }
 
+/// Whether `user` may change or remove this agent: an admin, or the person it belongs to.
+fn may_manage(store: &Store, user: &str, client: &str) -> bool {
+    let yours = |c: &rusqlite::Connection| {
+        c.query_row(
+            "SELECT EXISTS(SELECT 1 FROM app_installs i JOIN oauth_apps a ON a.client_id = i.client_id WHERE i.client_id = ?1 AND a.dynamic = 1 AND i.installer_id = ?2)",
+            [client, user],
+            |r| r.get::<_, bool>(0),
+        )
+        .and_then(|mine| Ok(mine && super::active_owner(c, Some(user))?))
+    };
+    is_admin(store, user) || store.with_conn(yours).unwrap_or(false)
+}
+
+/// Change who may give an agent work, or pause it. `work_from` and `paused` stay as they are when
+/// left out.
+pub(super) fn change_agent(store: &Store, user: &str, client: &str, paused: Option<bool>, private: Option<bool>, origin: &crate::audit::Origin) -> Result<(), (StatusCode, String)> {
+    let fail = |e: anyhow::Error| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string());
+    if !may_manage(store, user, client) {
+        return Err((StatusCode::FORBIDDEN, "only the person who connected this agent and workspace admins can change it".into()));
+    }
+    let actor: Option<String> = store
+        .with_conn(|c| c.query_row("SELECT actor_user_id FROM app_installs WHERE client_id = ?1", [client], |r| r.get(0)).optional())
+        .map_err(|e| fail(e.into()))?;
+    let Some(a) = actor.and_then(|id| store.with_conn(|c| super::connected_agent(c, &id)).ok().flatten()) else {
+        return Err((StatusCode::NOT_FOUND, "that agent is not installed".into()));
+    };
+    if private.is_some() && a.owner.is_none() {
+        return Err((StatusCode::BAD_REQUEST, "this agent was installed for the whole workspace; limit its teams instead".into()));
+    }
+    // Everyone's tasks would run on that person's computer, with their model account.
+    if private == Some(false) && a.private && a.owner.as_deref() != Some(user) {
+        return Err((StatusCode::FORBIDDEN, "only the person who connected this agent can open it to everyone".into()));
+    }
+    let (paused, private) = (paused.filter(|p| *p != a.paused), private.filter(|p| *p != a.private));
+    store
+        .write_internal("", |tx, ctx| {
+            if let Some(p) = paused {
+                tx.execute("UPDATE app_installs SET paused = ?1, updated_at = ?2 WHERE client_id = ?3", params![p, ctx.ts, client])?;
+            }
+            if let Some(p) = private {
+                tx.execute("UPDATE app_installs SET work_from = ?1, updated_at = ?2 WHERE client_id = ?3", params![p.then_some("owner"), ctx.ts, client])?;
+            }
+            super::sync_user_tx(tx, ctx, client)
+        })
+        .map_err(fail)?;
+    if paused.is_some() || private.is_some() {
+        let now = store.now_ms();
+        let _ = store.with_conn(|c| crate::audit::log(c, origin, now, "agent.changed", Some(user), None, json!({ "client_id": client, "paused": paused, "only_owner": private })));
+        super::board::availability_changed(store, &a.user_id, user, paused == Some(false)).map_err(|e| fail(e.into()))?;
+    }
+    Ok(())
+}
+
+async fn settings(State(store): State<Arc<Store>>, headers: HeaderMap, Path(client): Path<String>, bytes: Bytes) -> Response {
+    let user = match crate::auth::signed_in(&store, &headers) {
+        Ok(u) => u,
+        Err(r) => return r,
+    };
+    let body = match body_json(&bytes) {
+        Ok(b) => b,
+        Err(r) => return r,
+    };
+    let private = match &body["work_from"] {
+        Json_::Null => None,
+        Json_::String(s) if s == "me" || s == "owner" => Some(true),
+        Json_::String(s) if s == "everyone" => Some(false),
+        _ => return error(StatusCode::BAD_REQUEST, "work_from is me or everyone"),
+    };
+    let paused = match &body["paused"] {
+        Json_::Null => None,
+        Json_::Bool(p) => Some(*p),
+        _ => return error(StatusCode::BAD_REQUEST, "paused is true or false"),
+    };
+    if let Err((status, message)) = change_agent(&store, &user, &client, paused, private, &crate::audit::Origin::from_headers(&headers)) {
+        return error(status, message);
+    }
+    match agents_json(&store, &user) {
+        Ok(v) => Json(v).into_response(),
+        Err(e) => internal(e),
+    }
+}
+
 async fn set_reach(State(store): State<Arc<Store>>, headers: HeaderMap, Path(client): Path<String>, bytes: Bytes) -> Response {
     let user = match crate::auth::signed_in(&store, &headers) {
         Ok(u) => u,
         Err(r) => return r,
     };
-    if !is_admin(&store, &user) {
-        return error(StatusCode::FORBIDDEN, "only workspace admins can change which teams an agent works in");
+    if !may_manage(&store, &user, &client) {
+        return error(StatusCode::FORBIDDEN, "only workspace admins and the person who connected an agent can change which teams it works in");
     }
     let body = match body_json(&bytes) {
         Ok(b) => b,
@@ -202,8 +311,8 @@ async fn uninstall(State(store): State<Arc<Store>>, headers: HeaderMap, Path(cli
         Ok(u) => u,
         Err(r) => return r,
     };
-    if !is_admin(&store, &user) {
-        return error(StatusCode::FORBIDDEN, "only workspace admins can uninstall agents");
+    if !may_manage(&store, &user, &client) {
+        return error(StatusCode::FORBIDDEN, "only workspace admins and the person who connected an agent can uninstall it");
     }
     let Some(app) = crate::compat::apps::app(&store, &client) else { return error(StatusCode::NOT_FOUND, "no such app") };
     if let Err(e) = crate::compat::apps::uninstall_app(&store, &app, &user) {

@@ -320,7 +320,7 @@ pub fn file_issue(store: &Store, public_url: &str, target: &Target, input: &Map<
     }
     // A template's address (ISS-05): its properties and sub-issues, the email's own text.
     let applied = match &target.template_id {
-        Some(t) => store.with_conn(|c| crate::intake_addresses::apply_template(c, t, &mut data)).map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?,
+        Some(t) => store.with_conn(|c| crate::intake_addresses::apply_template(c, INBOUND_USER_ID, t, &mut data)).map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?,
         None => crate::intake_addresses::Applied::default(),
     };
     // The answer says when the template's agent was left out (uninstalled or out of reach).

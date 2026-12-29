@@ -6,9 +6,11 @@ const HELP: &str = "tangent-server: self-hostable sync server for Tangent
 USAGE:
   tangent-server [serve] [--db PATH] [--addr HOST:PORT] [--demo] [--demo-scale N]
   tangent-server token [--db PATH] [--label NAME]
-  tangent-server api-key [--db PATH] [--label NAME] [--user EMAIL]
+  tangent-server api-key [--db PATH] [--label NAME] [--user EMAIL]   (default: the first user)
   tangent-server import-csv FILE --team KEY [--db PATH] [--user EMAIL] [--keep-numbers]
   tangent-server import-csv --template      print the CSV template to fill in
+  tangent-server mark-agent-posts [--db PATH] [--user EMAIL]   show what came in through
+                      this person's MCP connections and API keys as an agent's
   tangent-server health                     exit 0 when the server answers /api/health
   tangent-server encrypt-db --db PLAIN --out ENCRYPTED   (SQLCipher builds; uses TANGENT_DB_KEY)
 
@@ -135,11 +137,26 @@ fn main() -> anyhow::Result<()> {
             unsafe { std::env::set_var(&k, v) };
             from_file.push(k);
         }
+    } else if !args.iter().any(|a| a == "--template") {
+        // These work on a database that is there. Opening another path would make an empty one.
+        anyhow::ensure!(std::path::Path::new(&db).is_file(), "there is no Tangent database at {db}. Say where it is with --db PATH or TANGENT_DB");
+        // Its key may be in the server's own file beside it.
+        let file = std::path::Path::new(&db).with_file_name(tangent_server::launch::bootstrap::FILE);
+        for (k, v) in tangent_server::launch::bootstrap::read(&file) {
+            if std::env::var_os(&k).is_none_or(|v| v.is_empty()) {
+                // SAFETY: no other thread exists yet, as above.
+                unsafe { std::env::set_var(&k, v) };
+            }
+        }
     }
     tokio::runtime::Builder::new_multi_thread().enable_all().build()?.block_on(serve(args, db, from_file))
 }
 
 async fn serve(args: Vec<String>, db: String, from_file: Vec<String>) -> anyhow::Result<()> {
+    if args.first().map(String::as_str) == Some("import-csv") && args.iter().any(|a| a == "--template") {
+        print!("{}", tangent_server::imports::csv::template());
+        return Ok(());
+    }
     let db_key = tangent_server::security::encryption::key_from_env()?;
     if args.first().map(String::as_str) == Some("encrypt-db") {
         let out = arg(&args, "--out").ok_or_else(|| anyhow::anyhow!("usage: tangent-server encrypt-db --db PLAIN --out ENCRYPTED (with TANGENT_DB_KEY)"))?;
@@ -169,7 +186,7 @@ async fn serve(args: Vec<String>, db: String, from_file: Vec<String>) -> anyhow:
 
     if args.first().map(String::as_str) == Some("api-key") {
         let user = match arg(&args, "--user") {
-            Some(email) => store.user_by_email(&email).ok_or_else(|| anyhow::anyhow!("no user with email {email}"))?,
+            Some(email) => store.user_by_email(&email).ok_or_else(|| anyhow::anyhow!("no user with email {email}. Without --user the key is for the first user"))?,
             None => store.first_user().ok_or_else(|| anyhow::anyhow!("no users yet; start the server once first"))?,
         };
         let label = arg(&args, "--label").unwrap_or_else(|| "cli".into());
@@ -177,11 +194,17 @@ async fn serve(args: Vec<String>, db: String, from_file: Vec<String>) -> anyhow:
         return Ok(());
     }
 
+    if args.first().map(String::as_str) == Some("mark-agent-posts") {
+        let user = match arg(&args, "--user") {
+            Some(email) => store.user_by_email(&email).ok_or_else(|| anyhow::anyhow!("no user with email {email}. Without --user it is the first user"))?,
+            None => store.first_user().ok_or_else(|| anyhow::anyhow!("no users yet; start the server once first"))?,
+        };
+        let n = tangent_server::agent_identity::mark_earlier(&store, &user, &["mcp", "linear-api"])?;
+        println!("{n} earlier posts now show as written by an unnamed agent");
+        return Ok(());
+    }
+
     if args.first().map(String::as_str) == Some("import-csv") {
-        if args.iter().any(|a| a == "--template") {
-            print!("{}", tangent_server::imports::csv::template());
-            return Ok(());
-        }
         let file = args.get(1).filter(|f| !f.starts_with("--")).ok_or_else(|| anyhow::anyhow!("usage: tangent-server import-csv FILE --team KEY"))?;
         let team = arg(&args, "--team").ok_or_else(|| anyhow::anyhow!("say which team with --team KEY (a new team is created if none has that key)"))?;
         let user = match arg(&args, "--user") {
@@ -258,8 +281,13 @@ async fn serve(args: Vec<String>, db: String, from_file: Vec<String>) -> anyhow:
     let store = Arc::new(store);
     let mut config = compat::Config::from_env(&addr);
     if tls.is_some() && std::env::var("TANGENT_PUBLIC_URL").map_or(true, |u| u.is_empty()) {
-        config.public_url = format!("https://{addr}");
+        config.public_url = format!("https://{}", compat::reachable(&addr));
     }
+    let local = addr.parse::<std::net::SocketAddr>().map_or_else(|_| addr.starts_with("localhost:"), |a| a.ip().is_loopback());
+    if !local && std::env::var("TANGENT_PUBLIC_URL").map_or(true, |u| u.is_empty()) {
+        tracing::warn!("TANGENT_PUBLIC_URL is not set, so assistants cannot sign in from other computers and links point to {}. Set it to the address people use, such as https://tangent.example.com", config.public_url);
+    }
+    tracing::info!("open {}/ to see how to connect Claude Code, Codex or the app", config.public_url);
     compat::webhooks::spawn(store.clone(), Arc::new(config.clone()));
     // cloudflared, when a launch handed this server a tunnel (launch/team.rs).
     tangent_server::launch::team::spawn_tunnel();

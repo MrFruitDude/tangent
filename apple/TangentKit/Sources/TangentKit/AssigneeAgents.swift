@@ -67,7 +67,7 @@ extension Workspace {
     public func assignableAgents(teams: Set<String>) -> [User] {
         guard let first = teams.first else { return [] }
         let all = Array(users.values)
-        return AgentSessionRules.agents(all, team: first).filter { a in teams.allSatisfy { a.agentTeams == nil || a.agentTeams!.contains($0) } }
+        return AgentSessionRules.agents(all, team: first, me: meId).filter { a in teams.allSatisfy { a.agentTeams == nil || a.agentTeams!.contains($0) } }
     }
 
     /// A pick in an Assignee menu for these issues: a person is assigned; an agent is delegated

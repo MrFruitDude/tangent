@@ -614,6 +614,10 @@ async fn triage_rules_and_automations_hand_issues_to_agents_with_a_teammates_ide
     a.mutate(&a.ada, "rules", "r2", "create", json!({"team_id": a.tng, "kind": "triage", "name": "Bugs to Bo", "position": 2, "filters": filter, "actions": {"assignee_id": a.bo}})).await.unwrap();
     // A person can't be a rule's delegate.
     assert!(a.mutate(&a.ada, "rules", "r3", "create", json!({"team_id": a.tng, "kind": "triage", "name": "x", "position": 3, "filters": filter, "actions": {"delegate_id": a.mia}})).await.unwrap_err().contains("only an installed agent"));
+    // Nor can an agent that works only for one person: a rule acts for nobody.
+    let own = agents::install(&a.store, &a.ada, "Private");
+    a.store.with_conn(|c| c.execute("UPDATE app_installs SET work_from = 'owner' WHERE actor_user_id = ?1", [&own])).unwrap();
+    assert!(a.mutate(&a.ada, "rules", "r3", "create", json!({"team_id": a.tng, "kind": "triage", "name": "x", "position": 3, "filters": filter, "actions": {"delegate_id": own}})).await.unwrap_err().contains("a rule can't hand it"));
     a.mutate(&a.mia, "issues", "bug-1", "create", json!({"team_id": a.tng, "title": "Crash on paste", "state_id": triage, "label_ids": [bug]})).await.unwrap();
     let row = |id: &str| a.store.with_conn(|c| tangent_server::store::read_row(c, &tangent_server::schema::ISSUES, id)).unwrap().unwrap();
     assert_eq!((row("bug-1")["assignee_id"].as_str(), row("bug-1")["delegate_id"].as_str()), (Some(a.bo.as_str()), Some(coder.as_str())));

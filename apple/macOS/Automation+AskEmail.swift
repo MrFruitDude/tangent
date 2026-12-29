@@ -196,7 +196,7 @@ extension Automation {
             let ask = ws.ask(forIssue: i.id)
             let comments = ws.comments.values.filter { $0.issueId == i.id }.sorted { $0.createdAt < $1.createdAt }
             return comments.map { c in
-                let who = APIAccessRules.byline(c.userId.flatMap { ws.users[$0]?.name }, c.createdAs)
+                let who = APIAccessRules.byline(ws.author(c.userId, agent: c.agentId)?.signature, c.createdAs)
                 return "\(c.parentId == nil ? "root" : "  reply")\(AskThreadRules.isSyncedThread(c, ask: ask) ? " [synced email]" : "") \(who): \(c.body.prefix(60).replacingOccurrences(of: "\n", with: " "))"
             }.joined(separator: "\n") + "\nstate \(ws.states[i.stateId]?.name ?? "-")"
         default:

@@ -122,7 +122,7 @@ struct DocumentListRow: View {
             }
             .frame(width: 150, alignment: .leading)
             Text(DateText.relative(document.updatedAt)).font(.inter(12.5)).foregroundStyle(Color.cText3).frame(width: 90, alignment: .leading)
-            Avatar(user: document.creatorId.flatMap { ws.users[$0] }, size: 18).frame(width: 70, alignment: .leading)
+            AuthorAvatar(userId: document.creatorId, agentId: document.agentId, size: 18).frame(width: 70, alignment: .leading)
         }
         .contextMenu { DocumentMenuItems(documentId: document.id) }
     }
@@ -371,10 +371,10 @@ struct DocumentPage: View {
 
     private func byline(_ d: TangentKit.Document) -> some View {
         let ws = app.workspace
-        let creator = d.creatorId.flatMap { ws.users[$0]?.name } ?? "Someone"
-        let editor = d.updatedAt.timeIntervalSince(d.createdAt) >= 1 ? d.updatedBy.flatMap { ws.users[$0]?.name } : nil
+        let creator = ws.author(d.creatorId, agent: d.agentId)?.signature ?? "Someone"
+        let editor = d.updatedAt.timeIntervalSince(d.createdAt) >= 1 ? ws.author(d.updatedBy, agent: d.updatedByAgentId)?.signature : nil
         return HStack(spacing: 6) {
-            Avatar(user: d.creatorId.flatMap { ws.users[$0] }, size: 16)
+            AuthorAvatar(userId: d.creatorId, agentId: d.agentId, size: 16)
             Text("\(creator) created this \(DateText.relative(d.createdAt))" + (editor.map { " · edited by \($0) \(DateText.relative(d.updatedAt))" } ?? ""))
                 .font(.inter(12.5)).foregroundStyle(Color.cText3)
             if !compact && ws.canAddSubPage(under: d.id) {
@@ -597,7 +597,7 @@ struct DocumentReferences: View {
                         if let d = ws.documents[id] { DocumentMiniRow(document: d) }
                     case .comment(let id):
                         if let c = ws.comments[id] {
-                            row(glyph: "message-square", title: "Comment by \(c.userId.flatMap { ws.users[$0]?.name } ?? "someone")") { app.openComment(c.id) }
+                            row(glyph: "message-square", title: "Comment by \(ws.author(c.userId, agent: c.agentId)?.signature ?? "someone")") { app.openComment(c.id) }
                         }
                     }
                 }

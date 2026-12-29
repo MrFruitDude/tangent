@@ -85,6 +85,12 @@ public struct User: Record {
     /// leaves both on.
     public var agentMentionable: Bool = true
     public var agentAssignable: Bool = true
+    /// The one person who may give this agent work, or nil for everyone in its teams.
+    public var agentOnlyFor: String? = nil
+    /// Its owner paused it: it gets no work.
+    public var agentPaused: Bool = false
+    /// The person who installed it.
+    public var agentOwnerId: String? = nil
 
     public init?(row: Row) {
         guard let id = row["id"]?.string, let name = row["name"]?.string else { return nil }
@@ -105,6 +111,9 @@ public struct User: Record {
             self.agentTeams = agent["teams"]?.array?.compactMap(\.string)
             self.agentMentionable = agent["mentionable"]?.bool ?? true
             self.agentAssignable = agent["assignable"]?.bool ?? true
+            self.agentOnlyFor = agent["only_for"]?.string
+            self.agentPaused = agent["paused"]?.bool ?? false
+            self.agentOwnerId = agent["owner_id"]?.string
         }
     }
 
@@ -475,6 +484,8 @@ public struct Issue: Record {
     /// The app a person filed this through with their own OAuth grant (`created_via`): the
     /// activity reads "Ada created the issue via CodeRabbit".
     public var createdVia: OutsideAuthor? = nil
+    /// The creator's agent that filed it (`AgentIdentity.swift`).
+    public var agentId: String? = nil
     /// The template that made it (kept after the template is deleted), and where it came in
     /// (`IssueSource`). Fixed when the issue is created.
     public var templateId: String?
@@ -530,6 +541,7 @@ public struct Issue: Record {
         self.archivedAt = Dates.parse(row["archived_at"]?.string)
         self.createdAs = OutsideAuthor(row["created_as"])
         self.createdVia = OutsideAuthor(row["created_via"])
+        self.agentId = row["agent_id"]?.string
         self.templateId = row["template_id"]?.string
         self.source = row["source"]?.string
         self.snoozedUntil = Dates.parse(row["snoozed_until"]?.string)
@@ -569,9 +581,13 @@ public struct Comment: Record {
     public var updatedAt: Date?
     /// The outside person an installed app wrote this for (`createAsUser`, `APIAccess.swift`).
     public var createdAs: OutsideAuthor?
+    /// The person's agent that wrote it, and who else changed its text (`AgentIdentity.swift`).
+    public var agentId: String?
+    public var editedBy: CommentEditor?
     /// A resolved thread (set on its top-level comment): when, by whom, and the reply that settled it.
     public var resolvedAt: Date?
     public var resolvedBy: String?
+    public var resolvedByAgentId: String?
     public var resolvingCommentId: String?
     /// The recap written when the thread was resolved, if the team asks for one (ISS-30).
     public var threadSummary: ThreadSummary?
@@ -611,8 +627,11 @@ public struct Comment: Record {
         self.createdAt = Dates.parse(row["created_at"]?.string) ?? Date()
         self.updatedAt = Dates.parse(row["updated_at"]?.string)
         self.createdAs = OutsideAuthor(row["created_as"])
+        self.agentId = row["agent_id"]?.string
+        self.editedBy = CommentEditor(row["edited_by"])
         self.resolvedAt = Dates.parse(row["resolved_at"]?.string)
         self.resolvedBy = row["resolved_by"]?.string
+        self.resolvedByAgentId = row["resolved_by_agent_id"]?.string
         self.resolvingCommentId = row["resolving_comment_id"]?.string
         self.threadSummary = ThreadSummary(row["thread_summary"])
         self.anchorQuote = row["anchor_quote"]?.string

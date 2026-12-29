@@ -706,26 +706,26 @@ pub fn feed(conn: &Connection, viewer: &str, project: &str) -> rusqlite::Result<
         let mut stmt = conn.prepare(sql)?;
         let rows = stmt.query_map([arg], |r| {
             let data: Option<String> = r.get(3)?;
-            Ok((r.get::<_, String>(0)?, crate::history::Snapshot { actor_id: r.get(1)?, at: r.get(2)?, row: data.and_then(|d| serde_json::from_str(&d).ok()) }))
+            Ok((r.get::<_, String>(0)?, crate::history::Snapshot { actor_id: r.get(1)?, agent_id: r.get(4)?, at: r.get(2)?, row: data.and_then(|d| serde_json::from_str(&d).ok()) }))
         })?;
         rows.collect()
     };
     let mut out: Vec<Json> = vec![];
     let snaps: Vec<crate::history::Snapshot> =
-        ops("SELECT entity_id, actor_id, created_at, data FROM ops WHERE entity = 'projects' AND entity_id = ?1 AND audience IS NULL ORDER BY seq", project)?.into_iter().map(|(_, s)| s).collect();
+        ops("SELECT entity_id, actor_id, created_at, data, agent_id FROM ops WHERE entity = 'projects' AND entity_id = ?1 AND audience IS NULL ORDER BY seq", project)?.into_iter().map(|(_, s)| s).collect();
     for e in crate::history::entries_for(&snaps, FEED_FIELDS) {
         out.push(serde_json::to_value(&e).unwrap_or(Json::Null));
     }
     // Milestones: every op of every milestone that was ever in this project.
     let milestone_ops = ops(
-        "SELECT entity_id, actor_id, created_at, data FROM ops WHERE entity = 'milestones' AND audience IS NULL AND entity_id IN \
+        "SELECT entity_id, actor_id, created_at, data, agent_id FROM ops WHERE entity = 'milestones' AND audience IS NULL AND entity_id IN \
          (SELECT entity_id FROM ops WHERE entity = 'milestones' AND json_extract(data, '$.project_id') = ?1) ORDER BY seq",
         project,
     )?;
     let mut last: std::collections::HashMap<String, Json> = std::collections::HashMap::new();
     for (mid, s) in milestone_ops {
         let entry = |action: &str, name: &Json, from: Json, to: Json| {
-            json!({ "kind": "milestone", "action": action, "milestone_id": mid, "name": name, "from": from, "to": to, "at": s.at, "actor_id": s.actor_id })
+            json!({ "kind": "milestone", "action": action, "milestone_id": mid, "name": name, "from": from, "to": to, "at": s.at, "actor_id": s.actor_id, "agent_id": s.agent_id })
         };
         let prev = last.get(&mid).cloned();
         match (&prev, &s.row) {

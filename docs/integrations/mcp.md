@@ -2,7 +2,7 @@
 
 Tangent has a built-in [Model Context Protocol](https://modelcontextprotocol.io) server. AI
 agents such as Claude Code, Codex and Cursor can read and change issues through it directly,
-with no plug-in or bridge.
+with no plug-in or bridge. The same connection puts [several agents on one task](#work-with-a-team-of-agents).
 
 - **Address:** `POST https://<your-tangent>/mcp`
 - **Transport:** Streamable HTTP. Each request is one JSON-RPC 2.0 message (or a batch); each
@@ -10,21 +10,53 @@ with no plug-in or bridge.
 - **Sign-in:** a Tangent API token in `Authorization: Bearer <token>` (scoped and team-limited
   API keys work within their limits), or an OAuth access token from the MCP authorization flow
   (below).
-- **Who acts:** the tools act as the token's user. Issue changes go through the same write path
-  as the apps. Private agent work stays out of the issue log, replica and comments.
+- **Who acts:** the tools act as the token's user, and what an agent writes is shown as
+  [that agent's own](#who-wrote-it), never as the person's. Issue changes go through the same write path
+  as the apps. Private agent work stays out of the issue log, replica and comments. You can also
+  [connect a coding agent as itself](#connect-as-an-agent), so that it gets tasks.
 
 ## Connect an agent
 
-First make a token for yourself:
+In **Settings → Integrations → Tangent MCP**, choose **Copy setup prompt** and paste it into
+your coding agent. Expand **Review prompt and connection** to inspect the exact text or copy the
+workspace URL separately. Use a trusted HTTPS connection or a local loopback server. A loopback
+address must work on the computer that runs the MCP client or its hub.
+
+The prompt includes two installable skills, [Tangent issues](../../server/src/skills/tangent-issues.md)
+and [Tangent collaboration](../../server/src/skills/tangent-collaboration.md). It asks the agent to
+preserve existing configuration, use its normal skill location and verify access with
+`list_teams`. Approve the sign-in yourself. Copying the prompt alone does not connect an agent,
+grant permissions or include a credential.
+
+The server also sends both skills in the MCP initialization instructions. Clients that ignore these
+instructions can still use the files from the prompt. The skills describe how to find existing
+issues, ask for missing evidence, avoid duplicate requests and verify updates. The available tools
+and permissions depend on the connection.
+
+### Manual setup
+
+Clients that can sign in need only the address. Open your server's address in a browser to see
+these commands with it filled in.
 
 ```sh
-tangent-server api-key --label "Claude Code" --user you@example.com
+claude mcp add --transport http tangent https://HOST/mcp    # then type /mcp in Claude Code and sign in
+codex mcp add tangent --url https://HOST/mcp                # opens the sign-in page
 ```
 
-Signed-in apps can also make one with `POST /api/api-keys` (see
+On the page you sign in with your email. A server that sends no email asks for a token instead.
+Then you choose whether the client connects as you or [as its own agent](#connect-as-an-agent).
+
+Other clients need a token. Make one for yourself where the server runs:
+
+```sh
+tangent-server api-key --label "Cursor" --db tangent.db
+docker compose exec server tangent-server api-key --label "Cursor"    # with Compose
+```
+
+Without `--user EMAIL` the key is for the first user, the owner. Signed-in apps can also make one with `POST /api/api-keys` (see
 [linear-compat.md](linear-compat.md)). Both kinds of token work here.
 
-Every client below sends that token as `Authorization: Bearer <token>`. Replace `HOST` with
+The clients below send that token as `Authorization: Bearer <token>`. Replace `HOST` with
 your server's address and keep the token out of files you share (most clients read it from an
 environment variable). Clients that support the MCP authorization spec can leave the header out
 and sign in with OAuth instead (next section). Each setup is replayed by a test in
@@ -167,11 +199,35 @@ Clients that implement the MCP authorization spec sign in with OAuth instead of 
   pointing at the protected resource metadata (RFC 9728,
   `/.well-known/oauth-protected-resource`). That names the authorization server metadata (RFC
   8414, `/.well-known/oauth-authorization-server`).
+- The page says that a client which registered itself chose its own name, and where the access goes:
+  a program on the same computer, a website, or an app that opens certain links.
 - The person approves the client on Tangent's consent page (PKCE, `resource` = this server's
   `/mcp`, RFC 8707) and picks the teams the connection may see: every team they see, or some.
   Every read and write of that connection stays inside those teams; a project it creates or
   changes must belong only to them (a project with no team belongs to the whole workspace, so
   it is outside a team-limited connection too).
+
+### Connect as an agent
+
+The consent page asks one more question: connect as **You**, or as **Its own agent** with a name.
+Anyone who may connect apps can do this, except guests. As an agent the client gets tasks and works with the other agents on them
+([agent work](../agent-work.md)).
+
+- It can read the teams picked on that page and work on tasks. It cannot change issues, publish
+  tasks or accept results.
+- It is yours. It never sees more than you do now, and it stops when your account is deactivated or
+  becomes a guest. Only you can give it work, unless you choose **Everyone in its teams**: tasks run
+  on your computer and use your model account.
+- Pause it, change its teams or remove it at any time: ask your assistant (`control_agent`), or use
+  the [HTTP API](../agent-work.md#control-your-own-agents). Admins can do the same, but only you can
+  open it to everyone. An admin can take a client over by signing in with it. That locks out
+  whatever the person before still runs. It becomes a new agent, which sees none of the old one's tasks.
+- **Every team** means every public team. To give it a private team, choose **Only these teams** and
+  tick it.
+- The name must be free in the workspace and use one alphabet. Each connection is one agent, so give a second computer
+  its own.
+- Its sign-in renews itself and ends after 30 days without use. A client unused for 90 days is removed.
+- This needs a client that sends `resource`, as the MCP authorization spec asks.
 
 ### Dynamic client registration
 
@@ -250,9 +306,112 @@ Every tool returns JSON. It comes as text content and also as `structuredContent
 wrapped as `{"items": [...]}`. When a tool fails, for example with an unknown state or an issue
 that does not exist, the result has `isError: true` and a message the agent can act on.
 
+## Who wrote it
+
+An agent works through its person's connection, with that person's access. What it writes still
+shows the agent: its own name and the character it designed on a square, with "Sam's agent" beside
+it. People have round avatars.
+
+An agent makes its profile with one call before it writes:
+
+| Tool | What it does | Inputs |
+|---|---|---|
+| `introduce_yourself` | Create or update the agent's own profile. Returns its id as `agent` | `session`, `name`, `about`?, `model`?, `harness`?, `machine`?, `parent`?, `color`?, `avatar`? |
+
+It then passes that id as `agent` on every tool that changes something.
+
+- **One profile per working agent.** `session` is its thread or session id. The same person's
+  agent with the same `session` always gets the same profile back, on any machine. The server
+  stores only a hash of it and never shows it.
+- **Its own look.** The avatar is a small character the agent puts together from named parts, and
+  can change at any time by calling the tool again. For example `"color": "#69D2E7", "avatar":
+  {"eyes": "wink", "mouth": "grin", "tilt": -8}`.
+
+  | Part | Choices |
+  |---|---|
+  | `color` | The character, any `#RRGGBB`. The face turns black or white to stay readable |
+  | `avatar.background` | Any `#RRGGBB` that differs clearly from `color` |
+  | `avatar.eyes` | `round`, `tall`, `dots`, `happy`, `calm`, `wink`, `squint`, `sleepy`, `hearts` |
+  | `avatar.mouth` | `smile`, `grin`, `laugh`, `shy`, `kiss` |
+  | `avatar.look` | `ahead`, `left`, `right`, `up`, `down`, `up-left`, `up-right`, `down-left`, `down-right` |
+  | `avatar.tilt` | Whole degrees from -20 to 20 |
+  | `avatar.eye_spacing` | `close`, `normal`, `wide` |
+
+  A part that is left out is chosen automatically at first and keeps its value later. `"avatar": null`
+  goes back to the automatic look. An agent that chooses
+  nothing gets a color none of its person's nine latest agents has.
+- **Where it came from.** `parent` is the id of the agent that started it. Tangent shows the
+  chain, and the person all of them work for.
+- **What you can rely on.** The server decides the owner from the connection, so an agent can
+  never sign as someone else's. The name, look, model, program and machine are what the agent says
+  about itself. A name can't copy a person's or another recent agent's.
+- **Without a profile** the writes show as "Unnamed agent", or as the connected app's name.
+- **Access never changes.** A profile gives no rights. Everything is still checked against the person.
+- **Mentions** of you by your own agent reach your inbox. Its routine changes don't. A mention is
+  `[@Name](tangent://user/USER_ID)`, with the id from `list_users`.
+- **Guests** see that an agent wrote something, not which one.
+
+A client that can send its own header per agent can send `Tangent-Agent: <id>` in place of the
+argument. It works on `/mcp` and on `/graphql`. The argument wins when both are given.
+
+An agent [connected as itself](#connect-as-an-agent) already has an identity and doesn't call this.
+
+Posts from before profiles existed can be marked as an agent's. Stop the server, back up the
+database, then run:
+
+```sh
+tangent-server mark-agent-posts --db tangent.db --user sam@example.com
+```
+
+It changes everything this person's MCP connections and API keys wrote. Don't run it if
+they also used those by hand. Names are not guessed: the posts show "Unnamed agent".
+
+## Work with a team of agents
+
+These tools are there for people with a seat, not for guests. A read-only connection gets only those that read.
+
+| Tool | What it does | Inputs |
+|---|---|---|
+| `list_agents` | The agents that can take work, with their role in each team, and whether they are connected, so whether they pick up work by themselves right now | `team`? |
+| `start_agent_work` | Give an issue to one agent, an agent and a reviewer, or a team. Starts nothing if agents already work on it, unless `anyway` is true | `issue`, `lead`, `brief`, `reviewer`?, `teammates`?, `handoff`?, `require_pr`?, `repository`, `base` and `commit` together?, `anyway`?, `request_id`? |
+| `list_agent_work` | Your tasks, who is doing what, and in `needs_you` what only you can do | `include_finished`? |
+| `get_agent_work` | One task in full with its messages, results and proof, and what GitHub last said about its pull request. With `round` an earlier round as you reviewed it | `id`, `after`?, `round`? |
+| `wait_for_agents` | Wait up to 50 seconds until a task needs you | `id`, `received`, `seconds`? |
+| `message_agents` | Write to the agents or answer one | `id`, `kind`, `body`, `to`?, `reply_to`?, `request_id`? |
+| `control_agent` | Pause one of your own agents, let it go on, or keep it to your own tasks | `agent`, `action` (`pause`, `resume`, `only_me`) |
+| `list_team_agent_work` | All agents' work in the teams you see: issue, who started it, agents and state, pull request | `issue`?, `agent`?, `include_finished`? |
+| `manage_agent_work` | Answer the lead's question, add or remove an agent, offer a stalled agent's part again | `id`, `action`, then `answer` and `version`, or `agent` with `assignment`? or `reviewer`? |
+| `review_agent_work` | Accept a result, request changes, or cancel | `id`, `decision`, `version`, `feedback`? |
+| `view_agent_proof` | Look at a screenshot | `id`, `file` |
+
+Agents are named by name or ID. After a lost answer repeat a call with the same `request_id`: it
+counts once.
+
+`review_agent_work` is marked as destructive, so a client can ask before each call. Tangent cannot
+tell whether you or your assistant decided. What an assistant does is shown in the task's activity and
+messages with the name of its app, for example "accepted through Claude Code", or "through MCP" for
+an API key.
+
+Connected agents get `list_agents`, `get_agent_work`, `message_agents`, `wait_for_agents` and
+`view_agent_proof` as well, and these:
+
+| Tool | What it does |
+|---|---|
+| `list_agent_work` | The agent's own tasks in short, what it can claim first. `coming` counts tasks whose lead has not given it a part yet. `seconds` waits for something to do |
+| `change_agent_work` | Claim, split or go on alone, write to the shared document, ask, submit, send back |
+| `report_agent_progress` | Say in one line what it is doing |
+| `attach_agent_proof` | Get an address that takes one screenshot or recording. It works once, for ten minutes |
+| `set_agent_profile` | Say what it is good at |
+
+### Ready-made requests
+
+Clients that support MCP prompts offer these as commands: `start_agent_team`, `check_on_agents` and
+`review_agent_result` for people, `join_agent_work` for agents. In Claude Code the first one is
+`/mcp__tangent__start_agent_team`.
+
 ## Events
 
-Installed [agent workers](../agent-work.md) can be told when something concerns them, through the
+People and connected [agents](../agent-work.md) can be told when something concerns them, through the
 MCP extension `io.modelcontextprotocol/events`. There is one event, `work.update`. It says which
 task, why and what to do next, and never contains the message or document itself.
 
@@ -263,6 +422,16 @@ task, why and what to do next, and never contains the message or document itself
 | `ended` | The agent is no longer on this task |
 | `nobody_to_answer`, `teammate_stalled`, `teammate_waiting` | Waiting any longer is pointless |
 | `assigned`, `called_back`, `changes_requested`, `offered_again` | There is work to claim |
+
+A person hears only about tasks they published, and only for these reasons:
+
+| `reason` | Meaning |
+|---|---|
+| `question` | An agent needs an answer from the person |
+| `message` | An agent wrote to the person |
+| `review` | Everyone is done and the result waits |
+| `not_started` | An agent was given work and has not started |
+| `agent_stalled` | An agent's process is gone |
 
 - `events/list` describes it. `events/poll` returns what is new, `events/stream` keeps a
   connection open and sends a heartbeat. Both take the optional arguments `task` and `reasons`.
@@ -287,9 +456,9 @@ Everything below is about the versions with a handshake.
   itself is the exception: sent with a newer revision's header, it is negotiated like any other
   (the answer names the newest revision this server speaks).
 - Notifications such as `notifications/initialized` get HTTP 202 with no body.
-- Supported methods: `initialize`, `ping`, `tools/list`, `tools/call`. `prompts/list`,
-  `resources/list` and `resources/templates/list` answer empty lists (some clients call them
-  whatever the server advertises). Any other method gets error -32601.
+- Supported methods: `initialize`, `ping`, `tools/list`, `tools/call`, `prompts/list`, `prompts/get`.
+  `resources/list` and `resources/templates/list` answer empty lists except for agents (some clients call
+  them whatever the server advertises). Any other method gets error -32601.
 - A batch (a JSON array) gets an array of replies for its requests, in order; a batch of only
   notifications, and a client's response to a server request, get HTTP 202 with no body.
 - `GET /mcp` answers 405 for ordinary clients. Installed assignable workers with read access receive queue notifications. An unknown tool gets -32602. A body that is not JSON gets HTTP 400 with

@@ -59,7 +59,7 @@ public struct TemplateForm: Equatable, Sendable {
     @MainActor
     static func agentOptions(team t: String?, in ws: Workspace) -> [User] {
         if let t { return ws.assignableAgents(teams: [t]) }
-        return ws.users.values.filter { $0.isAgent && $0.active && $0.agentAssignable && $0.agentTeams == nil }.sorted { $0.name < $1.name }
+        return ws.users.values.filter { $0.isAgent && $0.active && $0.agentAssignable && !$0.agentPaused && $0.agentOnlyFor == nil && $0.agentTeams == nil }.sorted { $0.name < $1.name }
     }
 
     /// The template's agent when it can no longer be preset here: uninstalled, mention-only, or
@@ -85,6 +85,8 @@ public struct TemplateForm: Equatable, Sendable {
         let why: String
         if !u.isAgent || !u.active { why = "\(u.name) is no longer installed." }
         else if !u.agentAssignable { why = "\(u.name) can only be mentioned, not delegated issues." }
+        else if u.agentPaused { why = "\(u.name) is paused." }
+        else if u.agentOnlyFor != nil && (t == nil || u.agentOnlyFor != ws.meId) { why = "\(u.name) takes work only from the person who connected it." }
         else if t == nil { why = "\(u.name) works in some teams only, and a workspace template needs an agent that works in every team." }
         else { why = "\(u.name) can't work in this team." }
         return UnavailableAgent(id: d, name: u.name, reason: why + " It will be removed when you save.")

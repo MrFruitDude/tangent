@@ -18,8 +18,12 @@
 //! - Team scoping: when the request is for `/mcp`, the consent page asks which teams the
 //!   connection may see; the tokens carry that list (`oauth_tokens.team_ids`) and every MCP read
 //!   and write stays inside it, as a team-limited API key does.
+//! - Joining as an agent: a person can connect the client as an agent of theirs instead of as
+//!   themselves (`agent_choice`, `join`). It then gets tasks and works with other agents
+//!   (`agent_apps/board`), with a token of its own that refreshes like any other.
 
 use crate::compat::CompatState;
+use crate::compat::apps::{self, App};
 use crate::compat::oauth::escape;
 use crate::store::{Store, hash_token};
 use axum::Json;
@@ -27,7 +31,7 @@ use axum::extract::State;
 use axum::http::{HeaderMap, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
-use rusqlite::{Connection, params};
+use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::{Value, json};
 
 /// Dynamic registrations one address may make in an hour.
@@ -260,6 +264,160 @@ pub fn team_choices(store: &Store, user: &str) -> String {
     format!(
         r#"<fieldset><legend>Teams this connection can see</legend><label class="check"><input type="radio" name="team_mode" value="all" checked> Every team you can see</label><label class="check"><input type="radio" name="team_mode" value="some"> Only these teams:</label>{boxes}</fieldset>"#
     )
+}
+
+/// What the board calls people and agents. An agent with such a name could not be addressed.
+const TAKEN_NAMES: &[&str] = &["lead", "publisher", "everyone", "peer", "agent", "person", "you", "teammate", "tangent"];
+const AGENT_SCOPES: [&str; 2] = ["read", "app:assignable"];
+
+/// A character someone can see and tell apart in a name. Invisible characters, and letters that
+/// only exist to look like others (full width, mathematical), would let one agent pose as another.
+fn plain(ch: char) -> bool {
+    let copy = matches!(ch as u32, 0xFF00..=0xFFEF | 0x1D400..=0x1D7FF | 0x2100..=0x214F | 0x2460..=0x24FF | 0x115F | 0x1160 | 0x3164);
+    (ch.is_alphanumeric() && !copy) || " -_.,'&()+#/:".contains(ch)
+}
+
+/// Whether the name mixes Latin letters with others that look the same.
+fn mixed(name: &str) -> bool {
+    let any = |ranges: &[std::ops::RangeInclusive<u32>]| name.chars().any(|ch| ranges.iter().any(|r| r.contains(&(ch as u32))));
+    name.chars().any(|ch| ch.is_ascii_alphabetic() || matches!(ch as u32, 0xC0..=0x24F)) && any(&[0x370..=0x52F, 0x1C80..=0x1C8F, 0x1F00..=0x1FFF, 0x2DE0..=0x2DFF, 0xA640..=0xA69F, 0x530..=0x58F, 0x13A0..=0x13FF])
+}
+
+/// The name as people read it: case, repeated spaces and a leading "the" make no difference.
+fn read_as(name: &str) -> String {
+    let name = name.to_lowercase().split_whitespace().collect::<Vec<_>>().join(" ");
+    name.strip_prefix("the ").map(str::to_owned).unwrap_or(name)
+}
+
+/// Whether a name is made of letters people can read and tell apart (agent_identity.rs).
+pub(crate) fn readable_name(name: &str) -> bool {
+    name.chars().all(plain) && !mixed(name)
+}
+
+/// Whether people would read two names as the same.
+pub(crate) fn same_name(a: &str, b: &str) -> bool {
+    read_as(a) == read_as(b)
+}
+
+/// Whether the name is a word the board uses for people and agents.
+pub(crate) fn reserved_name(name: &str) -> bool {
+    TAKEN_NAMES.contains(&read_as(name).as_str())
+}
+
+/// Whether an agent of this client may use the name: nobody else in the workspace has it.
+fn name_free(c: &Connection, client_id: &str, name: &str) -> rusqlite::Result<bool> {
+    let wanted = read_as(name);
+    if TAKEN_NAMES.contains(&wanted.as_str()) {
+        return Ok(false);
+    }
+    let mut q = c.prepare("SELECT name FROM users WHERE active = 1 AND id IS NOT (SELECT actor_user_id FROM oauth_apps WHERE client_id = ?1)")?;
+    let names = q.query_map([client_id], |r| r.get::<_, String>(0))?.collect::<rusqlite::Result<Vec<_>>>()?;
+    Ok(!names.iter().any(|n| read_as(n) == wanted))
+}
+
+/// Says that a self-registered client chose its own name, and where the access really goes.
+pub fn who_asks(app: &App, redirect: &str) -> String {
+    if !app.dynamic {
+        return String::new();
+    }
+    let url = reqwest::Url::parse(redirect).ok();
+    let web = url.as_ref().filter(|u| matches!(u.scheme(), "http" | "https"));
+    let goes = match web.and_then(|u| u.host_str()) {
+        Some("127.0.0.1" | "[::1]" | "localhost") => "a program on the computer you are using now. Go on only if you just started this from it.".to_owned(),
+        Some(host) => format!("<strong>{}</strong>, a website and not a program on your computer. Go on only if you know it and started this there.", escape(host)),
+        None => format!("the app on this device that opens <strong>{}:</strong> links.", escape(url.as_ref().map_or("unknown", |u| u.scheme()))),
+    };
+    format!("<p class=\"note\">This app gave itself its name. Nobody has checked it. Access goes to {goes}</p>")
+}
+
+/// What an MCP connection can do with agents, besides what its scopes say.
+pub fn agent_scopes(scopes: &[String]) -> Option<&'static str> {
+    let has = |s: &str| scopes.iter().any(|x| x == s);
+    if has("write") {
+        Some("Give work to agents in your name, answer them and decide on their results")
+    } else {
+        has("read").then_some("Read what your agents do")
+    }
+}
+
+/// The consent page's choice for an MCP client: act as the person, or be an agent of its own.
+pub fn agent_choice(store: &Store, app: &App, user: &str) -> String {
+    if !app.dynamic || apps::may_join(store, app, user).is_err() {
+        return String::new();
+    }
+    let current: Option<(String, bool)> = store
+        .with_conn(|c| c.query_row("SELECT u.name, i.work_from IS NOT NULL FROM app_installs i JOIN users u ON u.id = i.actor_user_id WHERE i.client_id = ?1", [&app.client_id], |r| Ok((r.get(0)?, r.get(1)?))).optional())
+        .ok()
+        .flatten();
+    let joined = current.is_some();
+    let (current, private) = current.map_or((None, true), |(name, private)| (Some(name), private));
+    let (only_me, everyone) = if private { (" checked", "") } else { ("", " checked") };
+    let base: String = app.name.chars().filter(|ch| plain(*ch)).take(MAX_AGENT_NAME - 4).collect();
+    let base = if base.trim().is_empty() || mixed(&base) { "Coding agent".to_owned() } else { base.trim().to_owned() };
+    let name = current.unwrap_or_else(|| {
+        let free = |n: &String| store.with_conn(|c| name_free(c, &app.client_id, n)).unwrap_or(false);
+        std::iter::once(base.clone()).chain((2..100).map(|i| format!("{base} {i}"))).find(free).unwrap_or(base.clone())
+    });
+    let (person, agent) = if joined { ("", " checked") } else { (" checked", "") };
+    format!(
+        r#"<fieldset><legend>Connect as</legend><label class="check"><input type="radio" name="connect_as" value="person"{person}> You, with the permissions above</label><label class="check"><input type="radio" name="connect_as" value="agent"{agent}> Its own agent, to work with other agents</label>
+<p class="note">An agent can read the teams below, take tasks and write to the agents on the same task. It cannot change issues. With every team it sees the public ones. To give it a private team, choose only these teams and tick it. It never sees more than you do, and it stops when your account does.</p>
+<label for="agent_name">Agent name</label><input id="agent_name" name="agent_name" value="{}" maxlength="{MAX_AGENT_NAME}" autocomplete="off">
+<p class="note">Tasks run on your computer and use your model account. Who may give this agent work?</p>
+<label class="check"><input type="radio" name="work_from" value="me"{only_me}> Only you</label><label class="check"><input type="radio" name="work_from" value="everyone"{everyone}> Everyone in its teams</label></fieldset>"#,
+        escape(&name)
+    )
+}
+
+const MAX_AGENT_NAME: usize = 60;
+
+/// Install the client as its own agent, as the consent form asked. Returns whom its token acts
+/// for and with which scopes, or `None` when it connects as the person.
+pub fn join(store: &Store, app: &App, user: &str, body: &[u8], origin: &crate::audit::Origin) -> Result<Option<(String, String)>, String> {
+    let pairs: Vec<(String, String)> = serde_urlencoded::from_bytes(body).unwrap_or_default();
+    let field = |key: &str| pairs.iter().find(|(k, _)| k == key).map(|(_, v)| v.trim()).unwrap_or_default();
+    if field("connect_as") != "agent" {
+        return Ok(None);
+    }
+    if !app.dynamic {
+        return Err("Install this app from Settings to use it as an agent.".into());
+    }
+    match apps::may_join(store, app, user) {
+        Ok(()) => {}
+        Err(apps::Denial::Forbidden(m)) => return Err(m),
+        Err(apps::Denial::NeedsApproval { .. }) => return Err("A workspace owner must approve this app first.".into()),
+    }
+    let name = field("agent_name");
+    if name.is_empty() || name.chars().count() > MAX_AGENT_NAME || !name.chars().all(plain) || mixed(name) {
+        return Err(format!("Give the agent a name of up to {MAX_AGENT_NAME} characters, with ordinary letters of one alphabet, digits, spaces and simple punctuation. Go back and try again."));
+    }
+    if !store.with_conn(|c| name_free(c, &app.client_id, name)).map_err(|e| e.to_string())? {
+        return Err(format!("\"{name}\" is already used in this workspace. Go back and choose another name."));
+    }
+    let reach = picked_teams(store, user, body)?;
+    let private = store
+        .with_conn(|c| reach.iter().flatten().filter_map(|t| crate::access::team_is_private(c, t).map(|p| p.then(|| t.clone())).transpose()).collect::<rusqlite::Result<Vec<_>>>())
+        .map_err(|e| e.to_string())?;
+    let scopes = AGENT_SCOPES.map(str::to_string);
+    // Whoever had this agent before keeps no way in, and this person gets a new agent that knows
+    // nothing of the old one's tasks.
+    let other = store
+        .with_conn(|c| c.query_row("SELECT 1 FROM app_installs WHERE client_id = ?1 AND installer_id IS NOT ?2", params![app.client_id, user], |_| Ok(())).optional())
+        .map_err(|e| e.to_string())?;
+    let mut app = app.clone();
+    if other.is_some() {
+        apps::uninstall_app(store, &app, user).map_err(|e| e.to_string())?;
+        app.actor_user_id = None;
+    }
+    let app = &app;
+    let actor = apps::install(store, &App { name: name.to_string(), ..app.clone() }, user, &scopes, &private, origin)?;
+    let everyone = field("work_from") == "everyone";
+    store
+        .with_conn(|c| c.execute("UPDATE app_installs SET work_from = ?2, paused = 0 WHERE client_id = ?1", params![app.client_id, (!everyone).then_some("owner")]))
+        .map_err(|e| e.to_string())?;
+    crate::agent_apps::routes::store_reach(store, &app.client_id, reach.as_deref()).map_err(|e| e.to_string())?;
+    store.work_changed.send_replace(());
+    Ok(Some((actor, scopes.join(" "))))
 }
 
 /// The team list the consent form picked: `None` for every team, or ids the person sees.

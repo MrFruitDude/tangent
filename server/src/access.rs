@@ -147,17 +147,27 @@ impl Access {
         if system {
             // An installed OAuth app's actor (`compat::apps`): public teams plus the private
             // teams the installing admin picked. Uninstalled, it sees nothing.
-            let app: Option<(Option<String>, Option<String>)> = conn
-                .query_row("SELECT i.team_ids, i.team_reach FROM oauth_apps a LEFT JOIN app_installs i ON i.client_id = a.client_id WHERE a.actor_user_id = ?1", [user], |r| Ok((r.get(0)?, r.get(1)?)))
+            let app: Option<(Option<String>, Option<String>, bool, Option<String>)> = conn
+                .query_row("SELECT i.team_ids, i.team_reach, a.dynamic, i.installer_id FROM oauth_apps a LEFT JOIN app_installs i ON i.client_id = a.client_id WHERE a.actor_user_id = ?1", [user], |r| {
+                    Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?))
+                })
                 .optional()?;
-            if let Some((install, reach)) = app {
+            if let Some((install, reach, dynamic, owner)) = app {
                 let mut teams = visible_team_ids(conn, "")?;
                 let extra: Vec<String> = install.as_deref().and_then(|t| serde_json::from_str(t).ok()).unwrap_or_default();
-                let installed = install.is_some();
-                if !installed {
+                // An agent someone connected through the sign-in page stops with their account.
+                let owned = !dynamic || crate::agent_apps::active_owner(conn, owner.as_deref())?;
+                let installed = install.is_some() && owned;
+                if installed {
+                    teams.extend(extra);
+                } else {
                     teams.clear();
                 }
-                teams.extend(extra);
+                // It never sees more than that person does now.
+                if dynamic && let Some(owner) = owner.as_deref().filter(|_| installed) {
+                    let theirs = Access::for_user(conn, owner)?;
+                    teams.retain(|t| theirs.sees_team(t));
+                }
                 // An agent's reach (agent_apps/): only the teams an admin picked.
                 if let Some(reach) = reach.as_deref().and_then(|r| serde_json::from_str::<Vec<String>>(r).ok()) {
                     teams.retain(|t| reach.contains(t));
@@ -737,6 +747,8 @@ impl<'c> Resolver<'c> {
                     _ => Scope::NonGuest,
                 }
             }
+            // Agents say what they work on in their profile (agent_identity.rs): members only.
+            "agent_identities" => Scope::NonGuest,
             "users" | "favorites" | "custom_emoji" | "workspace" => Scope::All,
             // Personal settings: the audience (`user_id`) alone decides, guests' own included.
             "user_preferences" | "user_settings" => Scope::All,

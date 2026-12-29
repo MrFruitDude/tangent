@@ -245,9 +245,10 @@ public enum AgentSessionRules {
     }
 
     /// The agents that can be delegated an issue in `team`: active installed agents with
-    /// `app:assignable` whose reach includes it.
-    public static func agents(_ users: [User], team: String) -> [User] {
-        users.filter { $0.isAgent && $0.active && $0.agentAssignable && ($0.agentTeams == nil || $0.agentTeams!.contains(team)) }.sorted { $0.name < $1.name }
+    /// `app:assignable` whose reach includes it, not paused, and open to everyone or to `me`.
+    /// Without `me` only agents that work for everyone, as for a rule: it acts for nobody.
+    public static func agents(_ users: [User], team: String, me: String? = nil) -> [User] {
+        users.filter { $0.isAgent && $0.active && $0.agentAssignable && !$0.agentPaused && ($0.agentOnlyFor == nil || $0.agentOnlyFor == me) && ($0.agentTeams == nil || $0.agentTeams!.contains(team)) }.sorted { $0.name < $1.name }
     }
 }
 
@@ -421,11 +422,62 @@ public struct AgentWorkItem: Identifiable, Decodable, Sendable {
     public struct Collaboration: Decodable, Sendable {
         public let together, requirePr: Bool
         public let assignment, peerStatus, peerSummary, peerEvidence, document, pullRequest: String?
+        /// Why the lead went on without the teammates it was given.
+        public let alone: String?
     }
     /// The lead, then every teammate with their own part and result.
     public struct Member: Identifiable, Decodable, Sendable {
         public let id, role, state: String
         public let name, assignment, summary, evidence: String?
+        /// It should have started by now.
+        public let late: Bool?
+        /// False when it may not work on this now: paused, disconnected or not allowed any more.
+        public let available: Bool?
+    }
+    /// Something only the person can do.
+    public struct Need: Decodable, Sendable {
+        /// `question`, `review`, `agent_stalled` or `not_started`.
+        public let reason: String
+        public let from, agent, question: String?
+        /// The message to answer. Without it the lead waits, and the task itself takes the answer.
+        public let replyTo: Int?
+
+        public var text: String {
+            switch reason {
+            case "question": "\(from ?? "An agent") asks: \(question ?? "")"
+            case "review": "Ready for your review"
+            case "agent_stalled": "\(agent ?? "An agent") has stopped"
+            default: "\(agent ?? "An agent") has not started. Its computer may be off"
+            }
+        }
+    }
+    /// What GitHub last said about the pull request.
+    public struct PullRequest: Decodable, Sendable {
+        public struct Checks: Decodable, Sendable {
+            public let state: String
+            public let failing: [String]?
+        }
+        public let checks: Checks
+        public let note: String?
+
+        /// Checks nobody reported are never shown as passed.
+        public var text: String {
+            switch checks.state {
+            case "passed": "Checks passed"
+            case "failed": "Checks failed: " + (checks.failing ?? []).joined(separator: ", ")
+            case "running": "Checks are running"
+            case "none": "No checks have run"
+            default: "Checks are not known"
+            }
+        }
+        public var symbol: String {
+            switch checks.state {
+            case "passed": "checkmark.circle"
+            case "failed": "xmark.circle"
+            case "running": "clock"
+            default: "questionmark.circle"
+            }
+        }
     }
     public struct Activity: Identifiable, Decodable, Sendable {
         public let actor, action: String
@@ -445,6 +497,8 @@ public struct AgentWorkItem: Identifiable, Decodable, Sendable {
     public let team: [Member]?
     public let activity: [Activity]?
     public let media: [Media]?
+    public let needsYou: [Need]?
+    public let pullRequestState: PullRequest?
     public let id, issueId, brief, worker: String
     public let peer, question, feedback, summary, evidence: String?
     public let version: Int
@@ -453,11 +507,33 @@ public struct AgentWorkItem: Identifiable, Decodable, Sendable {
     }
     public let status: Status
 
+    /// What waits for the person. An older server only says so with the status.
+    public var needs: [Need] {
+        needsYou ?? (status == .review || status == .question ? [Need(reason: status.rawValue, from: nil, agent: nil, question: question, replyTo: nil)] : [])
+    }
+    /// Agents that stopped or never started. Only the person can offer their part again or drop it.
+    public var stuck: [Member] {
+        guard [.queued, .working, .question].contains(status) else { return [] }
+        return (team ?? []).filter { $0.state == "stalled" || $0.late == true }
+    }
+
     public var teammates: [Member] { (team ?? []).filter { $0.role != "lead" } }
     /// Agents that have a part in this task, and how many of them are done.
     public var progress: (finished: Int, total: Int) {
         let active = (team ?? []).filter { $0.state != "approved" }
         return (active.filter { $0.state == "done" }.count, active.count)
+    }
+}
+
+extension InboxNotification {
+    /// What my agents need, in the words of the server's push and email (`agent_sentence`).
+    public func agentWorkSentence(who: String) -> String {
+        switch data["reason"]?.string {
+        case "question": "\(who) asks: \(data["text"]?.string ?? "")"
+        case "review": "The result of your agents is ready for review"
+        case "agent_stalled": "\(who) has stopped. Offer its part again or go on without it"
+        default: "\(who) has not started. Its computer may be off"
+        }
     }
 }
 
@@ -473,11 +549,12 @@ extension AgentAppsAPI {
         try await call(c, "/api/agent-work/profiles/\(team)", "GET", nil, [String: Profile].self, session: session)
     }
 
-    public static func publish(_ c: ServerConfig, issue: String, worker: String, peers: [String] = [], brief: String, together: Bool = false, requirePR: Bool = false, session: URLSession = .shared) async throws -> AgentWorkItem {
+    public static func publish(_ c: ServerConfig, issue: String, worker: String, peers: [String] = [], reviewer: String? = nil, brief: String, together: Bool = false, requirePR: Bool = false, session: URLSession = .shared) async throws -> AgentWorkItem {
         var fields: [String: Any] = ["issue_id": issue, "worker": worker, "brief": brief]
         if together { fields["together"] = true }
         if requirePR { fields["require_pr"] = true }
         if !peers.isEmpty { fields["peers"] = peers }
+        fields["reviewer"] = reviewer
         return try await call(c, "/api/agent-work", "POST", json(fields), AgentWorkItem.self, session: session)
     }
 
@@ -486,5 +563,17 @@ extension AgentAppsAPI {
         var fields: [String: Any] = ["action": action.rawValue, "version": item.version]
         fields["feedback"] = feedback
         return try await call(c, "/api/agent-work/\(item.id)", "POST", json(fields), AgentWorkItem.self, session: session)
+    }
+
+    /// `release` offers an agent's part again and locks out the process that had it. `remove` goes on without it.
+    public enum Step: String, Sendable { case release, remove }
+    public static func step(_ c: ServerConfig, item: AgentWorkItem, _ step: Step, agent: String, session: URLSession = .shared) async throws -> AgentWorkItem {
+        try await call(c, "/api/agent-work/\(item.id)", "POST", json(["action": step.rawValue, "worker": agent]), AgentWorkItem.self, session: session)
+    }
+
+    /// Answer a question an agent asked in a message, and get the task as it is then.
+    public static func reply(_ c: ServerConfig, item: AgentWorkItem, to seq: Int, _ text: String, session: URLSession = .shared) async throws -> AgentWorkItem {
+        _ = try await Membership.send(c.url, "/api/agent-work/\(item.id)/messages", method: "POST", body: json(["kind": "answer", "reply_to": seq, "body": text]), token: c.token, session: session)
+        return try await work(c, session: session).first { $0.id == item.id } ?? item
     }
 }

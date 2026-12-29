@@ -117,7 +117,7 @@ final class DocumentCollabUI {
             let colors = Self.colors(a)
             let text = c.text as NSString
             for s in a.spans where NSMaxRange(s.range) <= text.length {
-                let color = (colors[s.actorId ?? "-"] ?? Self.palette[0]).withAlphaComponent(0.24)
+                let color = (colors[s.writer] ?? Self.palette[0]).withAlphaComponent(0.24)
                 // Tint the writing, not the line breaks (a tinted break paints the whole line).
                 var start = s.start
                 for i in s.start...NSMaxRange(s.range) where i == NSMaxRange(s.range) || text.character(at: i) == 10 {
@@ -135,7 +135,7 @@ final class DocumentCollabUI {
 
     static func colors(_ a: DocumentAuthorship) -> [String: PlatformColor] {
         var out: [String: PlatformColor] = [:]
-        for s in a.spans where out[s.actorId ?? "-"] == nil { out[s.actorId ?? "-"] = palette[out.count % palette.count] }
+        for s in a.spans where out[s.writer] == nil { out[s.writer] = palette[out.count % palette.count] }
         return out
     }
 }
@@ -337,12 +337,11 @@ struct DocumentHistoryDialog: View {
     }
 
     private func row(_ v: DocumentRevision, on: Bool) -> some View {
-        let user = v.actorId.flatMap { app.workspace.users[$0] }
-        return HStack(alignment: .top, spacing: 8) {
-            Avatar(user: user, size: 18)
+        HStack(alignment: .top, spacing: 8) {
+            AuthorAvatar(userId: v.actorId, agentId: v.agentId, size: 18)
             VStack(alignment: .leading, spacing: 2) {
                 HStack(spacing: 6) {
-                    Text(user?.name ?? (v.actorKind == .automation ? "Tangent" : "Someone")).font(.inter(12.5, .medium)).foregroundStyle(Color.cText).lineLimit(1)
+                    Text(app.workspace.author(v.actorId, agent: v.agentId)?.name ?? (v.actorKind == .automation ? "Tangent" : "Someone")).font(.inter(12.5, .medium)).foregroundStyle(Color.cText).lineLimit(1)
                     if v.actorKind != .person { Self.badge(v.actorKind.title, Color.cText2) }
                     if v.current { Self.badge("Current", Color.cAccent) }
                 }
@@ -407,9 +406,9 @@ struct DocumentAuthorshipLegend: View {
                     let colors = DocumentCollabUI.colors(a)
                     ForEach(Array(a.writers.enumerated()), id: \.offset) { _, w in
                         HStack(spacing: 5) {
-                            RoundedRectangle(cornerRadius: 3).fill(Color(colors[w.actorId ?? "-"] ?? DocumentCollabUI.palette[0]).opacity(0.5)).frame(width: 12, height: 12)
-                            Text(w.actorId.flatMap { ws.users[$0]?.name } ?? "Tangent").font(.inter(12)).foregroundStyle(Color.cText2)
-                            if w.kind != .person { Text(w.kind.title).font(.inter(11)).foregroundStyle(Color.cText3) }
+                            RoundedRectangle(cornerRadius: 3).fill(Color(colors[w.writer] ?? DocumentCollabUI.palette[0]).opacity(0.5)).frame(width: 12, height: 12)
+                            Text(ws.author(w.actorId, agent: w.agentId)?.name ?? "Tangent").font(.inter(12)).foregroundStyle(Color.cText2)
+                            if w.actorKind != .person { Text(w.actorKind.title).font(.inter(11)).foregroundStyle(Color.cText3) }
                         }
                     }
                 } else {

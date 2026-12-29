@@ -1,0 +1,5 @@
+The face shapes in Shared/BlobShapes.swift and the head in Shared/AgentBlob.swift come from
+"Thumbs" by DiceBear (https://www.dicebear.com), released under CC0 1.0 Universal:
+https://creativecommons.org/publicdomain/zero/1.0/
+
+Tangent converted the shapes to absolute coordinates and draws them itself.

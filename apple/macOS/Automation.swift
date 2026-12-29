@@ -527,7 +527,7 @@ final class Automation {
             let words = arg.split(separator: " ", maxSplits: 2).map(String.init)
             if words.first == "list" {
                 return roots.enumerated().map { i, c in
-                    "\(i + 1):\(ws.users[c.userId ?? ""]?.name ?? "?")(\(ws.replies(to: c.id).count) replies\(ws.followsThread(c.id) ? ", following" : ""))"
+                    "\(i + 1):\(ws.author(c.userId, agent: c.agentId)?.signature ?? "?")(\(ws.replies(to: c.id).count) replies\(ws.followsThread(c.id) ? ", following" : ""))"
                 }.joined(separator: "|")
             }
             if words.first == "close" { app.replyingTo = nil; reply = "ok"; break }

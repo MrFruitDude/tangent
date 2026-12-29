@@ -34,7 +34,7 @@ pub const CHANNELS: &[&str] = &["desktop", "mobile", "email", "slack"];
 pub const CATEGORIES: &[(&str, &[&str])] = &[
     ("assignments", &["assigned", "triage_duty", "issue_shared"]),
     ("mentions", &["mention", "update_mention", "document_mention", "discussion_mention", "initiative_update_mention"]),
-    ("comments", &["coding_input", "comment", "update_comment", "document_comment", "initiative_update_comment", "discussion_comment"]),
+    ("comments", &["coding_input", "agent_work", "comment", "update_comment", "document_comment", "initiative_update_comment", "discussion_comment"]),
     ("status", &["status", "priority"]),
     ("projects", &["project_issue", "project_description", "project_document", "project_closed", "project_update", "initiative_owner", "initiative_update", "pulse_digest"]),
     ("documents", &["document_edit", "document_share"]),

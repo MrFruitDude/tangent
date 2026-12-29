@@ -889,7 +889,7 @@ extension InboxNotification {
     /// "Maya Chen commented", for the row's second line.
     @MainActor
     func sentence(in ws: Workspace) -> String {
-        let who = actorId.flatMap { ws.users[$0]?.name } ?? "Someone"
+        let who = ws.author(actorId, agent: agentId)?.name ?? "Someone"
         if let s = ws.projectSentence(self) { return kind == .updateReminder || kind == .reminder || kind == .initiativeUpdateReminder ? s : "\(who) \(s)" }
         switch kind {
         case .assigned: return "\(who) assigned it to you"
@@ -906,6 +906,7 @@ extension InboxNotification {
         case .webhookDisabled: return webhookDisabledSentence
         case .automationRunFailed: return automationFailedSentence
         case .codingInput: return kind.title
+        case .agentWork: return agentWorkSentence(who: who)
         case .autoArchived: return "\(who) archived it after \(Workspace.monthsTitle(data["months"]?.int ?? 1)) closed"
         case .triageDuty: return "It landed in triage while you are on duty"
         case .pulseDigest: return PulseDigest(self).map { $0.items.count == 1 ? "1 update you follow" : "\($0.items.count) updates you follow" } ?? "Updates you follow"
@@ -1018,6 +1019,11 @@ struct InboxDetailHeader: View {
             if let cid = notification.commentId, ws.comments[cid]?.issueId == issue.id {
                 BarButton(title: "Go to comment", glyph: "message-square") { InboxDetailUI.shared.jumped = true }.fixedSize()
             }
+            #if os(macOS)
+            if notification.kind == .agentWork, let task = notification.data["task"]?.string {
+                BarButton(title: "Open agent task") { AgentWorkUI.shared.opening = task; app.go(.agentWork) }.fixedSize()
+            }
+            #endif
             Button { app.openInItsList(issue.id) } label: {
                 Glyph(name: "maximize-2", size: 14).foregroundStyle(Color.cText2).frame(width: 28, height: 28).contentShape(Rectangle())
             }

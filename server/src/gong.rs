@@ -698,7 +698,7 @@ fn file_finding(store: &Store, s: &Settings, call: &Call, n: usize, f: &Finding,
     // A template agent that can no longer be delegated the issue is left out, so the finding
     // is still filed.
     let subs = match &template {
-        Some(t) => store.with_conn(|c| crate::intake_addresses::apply_template(c, t, &mut data))?.subs,
+        Some(t) => store.with_conn(|c| crate::intake_addresses::apply_template(c, GONG_USER_ID, t, &mut data))?.subs,
         None => vec![],
     };
     let id = uuid::Uuid::new_v4().to_string();

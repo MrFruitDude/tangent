@@ -25,6 +25,9 @@ pub struct Op {
     pub client_id: Option<String>,
     pub mutation_id: Option<String>,
     pub created_at: String,
+    /// The person's agent that wrote it (agent_identity.rs), when it was not the person.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub agent_id: Option<String>,
     /// The only user allowed to see this op (`None`: everyone). Never sent on the wire.
     #[serde(skip)]
     pub audience: Option<String>,
@@ -189,11 +192,18 @@ pub(crate) struct Ctx<'a> {
     /// Who page revisions written in this batch are by, when not the actor: the Tangent agent
     /// writing at a person's request (`Store::mutate_by_agent`). Set only by the server.
     pub revision_agent: Option<&'a str>,
+    /// The person's agent this is written by (agent_identity.rs). Read it with [`Ctx::agent_id`].
+    pub agent: Option<crate::agent_identity::Writer>,
 }
 
 impl<'a> Ctx<'a> {
     pub fn new(actor_id: &'a str, client_id: Option<&'a str>, now_ms: i64) -> Self {
-        Ctx { actor_id, client_id, ts: crate::time::format_ts(now_ms), now_ms, ops: vec![], origin: Default::default(), created_teams: vec![], cycle_teams: vec![], cycles: Default::default(), parents_to_check: vec![], docs: Default::default(), via: None, connector: None, revision_agent: None }
+        Ctx { actor_id, client_id, ts: crate::time::format_ts(now_ms), now_ms, ops: vec![], origin: Default::default(), created_teams: vec![], cycle_teams: vec![], cycles: Default::default(), parents_to_check: vec![], docs: Default::default(), via: None, connector: None, revision_agent: None, agent: crate::agent_identity::current() }
+    }
+
+    /// The agent that signs what this transaction writes. Only its own person's writes are its.
+    pub fn agent_id(&self) -> Option<&str> {
+        self.agent.as_ref().filter(|a| a.owner == self.actor_id).map(|a| a.id.as_str())
     }
 }
 
@@ -310,6 +320,7 @@ impl Store {
         crate::thread_summaries::migrate(&conn)?;
         crate::agent::migrate(&conn)?;
         crate::agent_apps::migrate(&conn)?;
+        crate::agent_identity::migrate(&conn)?;
         crate::agent_review::migrate(&conn)?;
         crate::mcp_auth::migrate(&conn)?;
         crate::automations::migrate(&conn)?;
@@ -615,7 +626,7 @@ impl Store {
 fn read_ops(conn: &Connection, since: i64, limit: i64, viewer: Option<&str>) -> anyhow::Result<Vec<Op>> {
     {
         let mut stmt = conn.prepare_cached(
-            "SELECT seq, entity, entity_id, kind, data, actor_id, client_id, mutation_id, created_at, audience, scope FROM ops \
+            "SELECT seq, entity, entity_id, kind, data, actor_id, client_id, mutation_id, created_at, audience, scope, agent_id FROM ops \
              WHERE seq > ?1 AND (?3 IS NULL OR audience IS NULL OR audience = ?3) ORDER BY seq LIMIT ?2",
         )?;
         let rows = stmt.query_map(params![since, limit, viewer], |r| {
@@ -632,6 +643,7 @@ fn read_ops(conn: &Connection, since: i64, limit: i64, viewer: Option<&str>) -> 
                 created_at: r.get(8)?,
                 audience: r.get(9)?,
                 scope: r.get(10)?,
+                agent_id: r.get(11)?,
             })
         })?;
         Ok(rows.collect::<Result<_, _>>()?)
@@ -738,6 +750,9 @@ impl Store {
             ctx.via = via;
             ctx.connector = connector;
             ctx.revision_agent = revision_agent;
+            if !mutations.is_empty() {
+                crate::agent_identity::sign_unnamed(&tx, &mut ctx).map_err(internal)?;
+            }
             for m in mutations {
                 apply(&tx, &mut ctx, m)?;
             }
@@ -782,6 +797,7 @@ impl Store {
             let mut ctx = Ctx::new(actor_id, client_id, self.now_ms());
             // Server code only (never a request): a connector's id marks its own writes.
             ctx.connector = client_id.filter(|c| CONNECTOR_IDS.contains(c));
+            crate::agent_identity::sign_unnamed(&tx, &mut ctx).map_err(internal)?;
             for m in &mutations {
                 apply(&tx, &mut ctx, m)?;
             }
@@ -987,9 +1003,10 @@ fn insert_op(
     }
     let data_text = data.as_ref().map(|d| d.to_string());
     let actor = (!ctx.actor_id.is_empty()).then_some(ctx.actor_id);
+    let agent_id = ctx.agent_id().map(str::to_string);
     tx.execute(
-        "INSERT INTO ops (entity, entity_id, kind, data, actor_id, client_id, mutation_id, created_at, audience, scope) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
-        params![entity.name, id, kind, data_text, actor, client_id, mutation_id, ctx.ts, audience, scope],
+        "INSERT INTO ops (entity, entity_id, kind, data, actor_id, client_id, mutation_id, created_at, audience, scope, agent_id) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
+        params![entity.name, id, kind, data_text, actor, client_id, mutation_id, ctx.ts, audience, scope, agent_id],
     )?;
     ctx.ops.push(Op {
         seq: tx.last_insert_rowid(),
@@ -1001,6 +1018,7 @@ fn insert_op(
         client_id,
         mutation_id: mutation_id.map(str::to_string),
         created_at: ctx.ts.clone(),
+        agent_id,
         audience,
         scope,
     });
@@ -1066,6 +1084,9 @@ fn apply_one(tx: &Transaction<'_>, ctx: &mut Ctx<'_>, m: &Mutation) -> Result<()
     if entity.name == "users" && m.kind != "update" {
         return fail(m, "users are managed by the server");
     }
+    if entity.name == "agent_identities" {
+        return fail(m, "agents describe themselves with the MCP tool introduce_yourself");
+    }
     if entity.name == "github_installations" {
         return fail(m, "GitHub installations are managed by the GitHub connector");
     }
@@ -1126,6 +1147,11 @@ fn apply_one(tx: &Transaction<'_>, ctx: &mut Ctx<'_>, m: &Mutation) -> Result<()
                 }
             }
             before_create(tx, ctx, m, entity, &mut data)?;
+            if crate::agent_identity::AUTHORED.contains(&entity.name)
+                && let Some(agent) = ctx.agent_id()
+            {
+                data.insert("agent_id".into(), json!(agent));
+            }
             let mut cols = vec!["id".to_string()];
             let mut vals = vec![Value::Text(m.id.clone())];
             for (k, v) in &data {
@@ -1841,6 +1867,12 @@ fn before_update(
             crate::targets::check_target_fixed(m, data, before, crate::targets::COMMENT_TARGETS, "a comment")?;
             if data.contains_key("parent_id") && data["parent_id"] != before["parent_id"] {
                 return fail(m, "comments cannot move between threads");
+            }
+            // An agent may correct what its person or another of their agents wrote, and the
+            // other way round, but the text then says so.
+            if data.contains_key("body") && data["body"] != before["body"] {
+                let same = before["agent_id"].as_str() == ctx.agent_id();
+                data.insert("edited_by".into(), if same { Json::Null } else { json!({ "agent_id": ctx.agent_id() }) });
             }
             data.insert("updated_at".into(), Json::String(ctx.ts.clone()));
         }

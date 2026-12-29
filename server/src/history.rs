@@ -47,8 +47,17 @@ pub const CREATION_GRACE_SECS: i64 = 3 * 60;
 #[derive(Clone)]
 pub struct Snapshot {
     pub actor_id: Option<String>,
+    /// The actor's agent that wrote it (agent_identity.rs).
+    pub agent_id: Option<String>,
     pub at: String,
     pub row: Option<Json_>,
+}
+
+impl Snapshot {
+    /// A person and their agent, or two of their agents, are different writers.
+    fn same_writer(&self, actor: &Option<String>, agent: &Option<String>) -> bool {
+        &self.actor_id == actor && &self.agent_id == agent
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -57,6 +66,8 @@ pub struct Entry {
     pub kind: &'static str,
     pub at: String,
     pub actor_id: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub agent_id: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub field: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -82,7 +93,7 @@ fn fold_creation(snapshots: &[Snapshot]) -> Vec<Snapshot> {
     let mut n = 1;
     while let Some(s) = out.get(n) {
         let within = seconds_between(&first.at, &s.at).is_some_and(|d| d < CREATION_GRACE_SECS);
-        if s.actor_id != first.actor_id || !within || s.row.is_none() {
+        if !s.same_writer(&first.actor_id, &first.agent_id) || !within || s.row.is_none() {
             break;
         }
         if let (Some(prev), Some(row)) = (&out[n - 1].row, &s.row)
@@ -113,6 +124,8 @@ fn is_milestone(prev: &Json_, row: &Json_) -> bool {
 pub struct Version {
     pub at: String,
     pub actor_id: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub agent_id: Option<String>,
     pub description: String,
     /// The description the issue has now.
     pub current: bool,
@@ -127,18 +140,18 @@ pub fn description_versions(snapshots: &[Snapshot]) -> Vec<Version> {
         let text = row.get("description").and_then(Json_::as_str).unwrap_or_default().to_string();
         let several = out.len() > 1;
         let Some(last) = out.last_mut() else {
-            out.push(Version { at: s.at.clone(), actor_id: s.actor_id.clone(), description: text, current: false });
+            out.push(Version { at: s.at.clone(), actor_id: s.actor_id.clone(), agent_id: s.agent_id.clone(), description: text, current: false });
             continue;
         };
         if last.description == text {
             continue;
         }
-        let burst = several && last.actor_id == s.actor_id && seconds_between(&last.at, &s.at).is_some_and(|d| d < MERGE_WINDOW_SECS);
+        let burst = several && s.same_writer(&last.actor_id, &last.agent_id) && seconds_between(&last.at, &s.at).is_some_and(|d| d < MERGE_WINDOW_SECS);
         if burst {
             last.description = text;
             last.at = s.at.clone();
         } else {
-            out.push(Version { at: s.at.clone(), actor_id: s.actor_id.clone(), description: text, current: false });
+            out.push(Version { at: s.at.clone(), actor_id: s.actor_id.clone(), agent_id: s.agent_id.clone(), description: text, current: false });
         }
     }
     out.reverse();
@@ -169,12 +182,12 @@ fn viewer_snapshots(conn: &rusqlite::Connection, id: &str, viewer: &str, skip_ac
     let verbose: bool = conn.query_row("SELECT verbose_history FROM teams WHERE id = ?1", [team], |r| r.get::<_, i64>(0).map(|v| v != 0))?;
     // Per-person access ops (a move into a private team) are not versions of the issue.
     let mut stmt = conn.prepare_cached(
-        "SELECT actor_id, created_at, data FROM ops WHERE entity = 'issues' AND entity_id = ?1 \
+        "SELECT actor_id, created_at, data, agent_id FROM ops WHERE entity = 'issues' AND entity_id = ?1 \
          AND (audience IS NULL OR audience = ?2) AND (?3 = 0 OR client_id IS NOT 'access') ORDER BY seq",
     )?;
     let rows = stmt.query_map(params![id, viewer, skip_access_ops], |r| {
         let data: Option<String> = r.get(2)?;
-        Ok(Snapshot { actor_id: r.get(0)?, at: r.get(1)?, row: data.and_then(|d| serde_json::from_str(&d).ok()) })
+        Ok(Snapshot { actor_id: r.get(0)?, agent_id: r.get(3)?, at: r.get(1)?, row: data.and_then(|d| serde_json::from_str(&d).ok()) })
     })?;
     let mut snapshots = rows.collect::<rusqlite::Result<Vec<_>>>()?;
     // Someone it is shared with reads every version trimmed, even one from before it moved into
@@ -219,7 +232,7 @@ pub fn with_notes(conn: &rusqlite::Connection, issue: &str, mut entries: Vec<Ent
             _ => continue,
         };
         let pos = entries.iter().position(|e| e.at > at).unwrap_or(entries.len());
-        entries.insert(pos, Entry { kind, at, actor_id: Some(crate::store::lifecycle::SYSTEM_USER.to_string()), field, from: None, to: serde_json::from_str(&data).ok() });
+        entries.insert(pos, Entry { kind, at, actor_id: Some(crate::store::lifecycle::SYSTEM_USER.to_string()), agent_id: None, field, from: None, to: serde_json::from_str(&data).ok() });
     }
     Ok(entries)
 }
@@ -243,23 +256,23 @@ pub fn with_sub_issues(conn: &rusqlite::Connection, parent: &str, viewer: &str, 
             continue;
         }
         let mut stmt = conn.prepare_cached(
-            "SELECT actor_id, created_at, data FROM ops WHERE entity = 'issues' AND entity_id = ?1 \
+            "SELECT actor_id, created_at, data, agent_id FROM ops WHERE entity = 'issues' AND entity_id = ?1 \
              AND (audience IS NULL OR audience = ?2) AND client_id IS NOT 'access' ORDER BY seq",
         )?;
         let versions = stmt
-            .query_map(params![child, viewer], |r| Ok((r.get::<_, Option<String>>(0)?, r.get::<_, String>(1)?, r.get::<_, Option<String>>(2)?)))?
+            .query_map(params![child, viewer], |r| Ok((r.get::<_, Option<String>>(0)?, r.get::<_, String>(1)?, r.get::<_, Option<String>>(2)?, r.get::<_, Option<String>>(3)?)))?
             .collect::<rusqlite::Result<Vec<_>>>()?;
         let mut under = false;
-        for (actor, at, data) in versions {
+        for (actor, at, data, agent) in versions {
             let Some(data) = data.and_then(|d| serde_json::from_str::<Json_>(&d).ok()) else { break };
             let now = data["parent_id"].as_str() == Some(parent);
             if now != under {
                 // Added by the parent's creator while creating it: part of creating it.
-                let while_creating = now && created.is_some_and(|c| c.actor_id == actor && seconds_between(&c.at, &at).is_some_and(|d| d < CREATION_GRACE_SECS));
+                let while_creating = now && created.is_some_and(|c| c.same_writer(&actor, &agent) && seconds_between(&c.at, &at).is_some_and(|d| d < CREATION_GRACE_SECS));
                 if !while_creating {
                     let id = Some(json!(child));
                     let (from, to) = if now { (None, id) } else { (id, None) };
-                    found.push(Entry { kind: "changed", at, actor_id: actor, field: Some(SUB_ISSUES.into()), from, to });
+                    found.push(Entry { kind: "changed", at, actor_id: actor, agent_id: agent, field: Some(SUB_ISSUES.into()), from, to });
                 }
                 under = now;
             }
@@ -298,7 +311,7 @@ pub fn entries_for(snapshots: &[Snapshot], fields: &[&str]) -> Vec<Entry> {
     for s in snapshots {
         let Some(row) = &s.row else { break }; // deleted: history ends
         match prev {
-            None => out.push(Entry { kind: "created", at: s.at.clone(), actor_id: s.actor_id.clone(), field: None, from: None, to: None }),
+            None => out.push(Entry { kind: "created", at: s.at.clone(), actor_id: s.actor_id.clone(), agent_id: s.agent_id.clone(), field: None, from: None, to: None }),
             Some(before) => {
                 for f in fields {
                     let (a, b) = (before.get(*f).cloned().unwrap_or(Json_::Null), row.get(*f).cloned().unwrap_or(Json_::Null));
@@ -310,7 +323,7 @@ pub fn entries_for(snapshots: &[Snapshot], fields: &[&str]) -> Vec<Entry> {
                     // Moves, the trash and the archive are events, never merged away.
                     let last = if EVENTS.contains(f) { None } else { out.iter().rposition(|e| e.field.as_deref() == Some(*f)) };
                     if let Some(i) = last
-                        && out[i].actor_id == s.actor_id
+                        && s.same_writer(&out[i].actor_id, &out[i].agent_id)
                         && seconds_between(&out[i].at, &s.at).is_some_and(|d| d < MERGE_WINDOW_SECS)
                     {
                         out[i].to = Some(b.clone());
@@ -324,6 +337,7 @@ pub fn entries_for(snapshots: &[Snapshot], fields: &[&str]) -> Vec<Entry> {
                         kind: "changed",
                         at: s.at.clone(),
                         actor_id: s.actor_id.clone(),
+                        agent_id: s.agent_id.clone(),
                         field: Some(f.to_string()),
                         from: Some(a),
                         to: Some(b),
@@ -360,7 +374,7 @@ mod tests {
     use super::*;
 
     fn snap(actor: &str, at: &str, row: Json_) -> Snapshot {
-        Snapshot { actor_id: Some(actor.into()), at: at.into(), row: Some(row) }
+        Snapshot { actor_id: Some(actor.into()), agent_id: None, at: at.into(), row: Some(row) }
     }
 
     fn base() -> Json_ {
@@ -467,7 +481,7 @@ mod tests {
             snap("u1", "2026-01-01T11:00:00.000Z", with(base(), "state_id", json!("doing"))),
             snap("u2", "2026-01-01T11:01:00.000Z", with(base(), "state_id", json!("done"))),
             snap("u2", "2026-01-01T12:00:00.000Z", with(base(), "state_id", json!("todo"))),
-            Snapshot { actor_id: Some("u2".into()), at: "2026-01-01T13:00:00.000Z".into(), row: None },
+            Snapshot { actor_id: Some("u2".into()), agent_id: None, at: "2026-01-01T13:00:00.000Z".into(), row: None },
             snap("u2", "2026-01-01T14:00:00.000Z", with(base(), "state_id", json!("x"))),
         ];
         let e = entries(&s, false);

@@ -299,9 +299,9 @@ pub struct Applied {
 
 /// Apply an issue template's properties to an emailed issue (`data` is the issue create).
 /// The template's title and description are not used: the email's own replace them. A preset
-/// agent that was uninstalled or lost the team since the template was saved is left out
+/// agent that `by`, who creates the issue, can't hand it to is left out
 /// (`Applied::skipped_agent`) rather than failing the whole create.
-pub fn apply_template(c: &Connection, template_id: &str, data: &mut Map<String, Json>) -> rusqlite::Result<Applied> {
+pub fn apply_template(c: &Connection, by: &str, template_id: &str, data: &mut Map<String, Json>) -> rusqlite::Result<Applied> {
     let row: Option<(Option<String>, Option<String>)> =
         c.query_row("SELECT fields, children FROM templates WHERE id = ?1", [template_id], |r| Ok((r.get(0)?, r.get(1)?))).optional()?;
     let Some((fields, children)) = row else { return Ok(Applied::default()) }; // deleted since: a plain team address
@@ -329,7 +329,7 @@ pub fn apply_template(c: &Connection, template_id: &str, data: &mut Map<String, 
     if let Some(f) = parse(fields) {
         presets(data, &f);
     }
-    let mut skipped_agent = crate::agent_apps::skip_unavailable_delegate(c, data)?;
+    let mut skipped_agent = crate::agent_apps::skip_unavailable_delegate(c, by, data)?;
     data.insert("template_id".into(), json!(template_id));
     let mut subs = vec![];
     for child in parse(children).and_then(|c| c.as_array().cloned()).unwrap_or_default() {
@@ -343,7 +343,7 @@ pub fn apply_template(c: &Connection, template_id: &str, data: &mut Map<String, 
         if let Some(f) = child.get("fields") {
             presets(&mut m, f);
         }
-        if let Some(note) = crate::agent_apps::skip_unavailable_delegate(c, &mut m)? {
+        if let Some(note) = crate::agent_apps::skip_unavailable_delegate(c, by, &mut m)? {
             skipped_agent.get_or_insert(note);
         }
         subs.push(m);

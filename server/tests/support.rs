@@ -613,6 +613,20 @@ async fn support_templates_skip_an_agent_that_was_uninstalled() {
     let coder = template_agents::install(&a.store, &a.admin, "Coder");
     a.store.mutate(&a.admin, None, &[m("templates", "tpl-agent", "create", json!({"name": "Agent fix", "team_id": a.team, "kind": "standard", "title": "Fix it", "fields": {"priority": 1, "delegate_id": coder}}))]).unwrap();
     a.ok("PUT", "/api/support/zendesk/settings", json!({"template_ids": ["tpl-agent"]})).await;
+    // An agent that works only for the admin is left out when Maya files the issue.
+    let private = |on: bool| {
+        a.store
+            .with_conn(|c| {
+                c.execute("UPDATE oauth_apps SET dynamic = ?1 WHERE actor_user_id = ?2", rusqlite::params![on, coder])?;
+                c.execute("UPDATE app_installs SET work_from = ?1 WHERE actor_user_id = ?2", rusqlite::params![on.then_some("owner"), coder])
+            })
+            .unwrap()
+    };
+    private(true);
+    let (s, v) = a.http("POST", "/api/support/zendesk/tickets/4513/issues", Some(json!({"team_id": a.team, "template_id": "tpl-agent"})), Some(&a.maya_token)).await;
+    assert_eq!(s, StatusCode::CREATED, "{v}");
+    assert!(v["skipped_agent"].as_str().unwrap().contains("takes work only from"), "{v}");
+    private(false);
     template_agents::uninstall(&a.store, &a.admin, "Coder");
     let (s, v) = a.http("POST", "/api/support/zendesk/tickets/4512/issues", Some(json!({"team_id": a.team, "template_id": "tpl-agent"})), Some(&a.maya_token)).await;
     assert_eq!(s, StatusCode::CREATED, "{v}");

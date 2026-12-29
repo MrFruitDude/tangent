@@ -45,11 +45,11 @@ struct DiscussionThreadCard: View {
         if let resolved = root.resolvedAt, !expanded {
             HStack(spacing: 8) {
                 Image(systemName: "checkmark.circle.fill").font(.system(size: 13)).foregroundStyle(Color(hexString: "#3A9E6B"))
-                (Text(root.userId.flatMap { ws.users[$0]?.name } ?? "Someone").fontWeight(.medium).foregroundStyle(Color.cText2)
+                (Text(ws.author(root.userId, agent: root.agentId)?.signature ?? "Someone").fontWeight(.medium).foregroundStyle(Color.cText2)
                     + Text(": " + Workspace.plainText(root.body)).foregroundStyle(Color.cText3))
                     .font(.inter(12.5)).lineLimit(1)
                 Spacer(minLength: 8)
-                Text("Resolved by \(root.resolvedBy.flatMap { ws.users[$0]?.name } ?? "someone") \(DateText.relative(resolved))")
+                Text("Resolved by \(ws.author(root.resolvedBy, agent: root.resolvedByAgentId)?.signature ?? "someone") \(DateText.relative(resolved))")
                     .font(.inter(12)).foregroundStyle(Color.cText3).lineLimit(1)
                 Button("Show") { expanded = true }.buttonStyle(.plain).font(.inter(12, .medium)).foregroundStyle(Color.cAccent)
             }

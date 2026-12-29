@@ -25,10 +25,13 @@ static KEYS: LazyLock<regex::RegexSet> = LazyLock::new(|| {
 });
 static LOGIN: LazyLock<regex::Regex> = LazyLock::new(|| regex::Regex::new(r"\b[a-z][a-z0-9+.-]*://[^\s/:@]*:([^\s/@]+)@").expect("login format"));
 
+pub(crate) fn has_key(text: &str) -> bool {
+    KEYS.is_match(text) || LOGIN.captures_iter(text).any(|m| !placeholder(&m[1]))
+}
+
 /// The error never repeats what was found.
 pub(super) fn refuse(text: &str) -> Result<()> {
-    let login = || LOGIN.captures_iter(text).any(|m| !placeholder(&m[1]));
-    if KEYS.is_match(text) || login() {
+    if has_key(text) {
         return Err(Error(
             StatusCode::UNPROCESSABLE_ENTITY,
             "This contains a key or password, so it was not saved. Everyone on the task could read it. Say where it is stored instead.",

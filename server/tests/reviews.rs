@@ -467,6 +467,21 @@ async fn rev23_review_notifications_follow_settings_and_push() {
     assert_eq!(checks.len(), 1, "one alert when checks start failing");
     assert_eq!(checks[0]["data"]["failing"], json!(["lint"]));
     assert_eq!(a.row(&a.maya, 7)["checks"]["failing"], json!(["lint", "test"]));
+    // A check of the next commit arrives before the commit does. It is not lost, or the green one
+    // after it would look like everything passed.
+    let at = |mut check: Value, sha: &str| {
+        check["check_run"]["head_sha"] = json!(sha);
+        check
+    };
+    a.deliver("check_run", &at(check("lint", "failure"), "sha8")).await;
+    assert_eq!(a.row(&a.maya, 7)["checks"]["failing"], json!(["lint", "test"]), "still about the old commit");
+    let mut pushed = gh_pr(7, "maya", false, false, &[], &[]);
+    pushed["head"]["sha"] = json!("sha8");
+    a.deliver("pull_request", &pr_event("synchronize", pushed.clone())).await;
+    assert_eq!(a.notes(&a.maya).iter().filter(|n| n["kind"] == "pr_checks").count(), 2, "Maya hears about the new commit too");
+    a.deliver("check_run", &at(check("build", "success"), "sha8")).await;
+    let row = a.row(&a.maya, 7);
+    assert_eq!((&row["checks"]["state"], &row["checks"]["failing"], &row["checks"]["total"]), (&json!("failure"), &json!(["lint"]), &json!(2)));
     // The merge queue.
     a.deliver("pull_request", &pr_event("enqueued", gh_pr(7, "maya", false, false, &[], &[]))).await;
     assert!(a.notes(&a.maya).iter().any(|n| n["kind"] == "pr_queue" && n["data"]["queue"] == "added"));

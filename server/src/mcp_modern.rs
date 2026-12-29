@@ -100,25 +100,31 @@ impl Cx<'_> {
     pub(super) fn modern(&self, m: &Json) -> Json {
         let (id, method, params) = (m["id"].clone(), m["method"].as_str().unwrap_or_default(), &m["params"]);
         let ok = |result: Json| json!({"jsonrpc":"2.0","id":id,"result":result});
-        match (method, self.worker()) {
+        let worker = self.worker();
+        let person = worker.is_none() && self.caller.as_ref().is_some_and(|c| board::person(self.store, c));
+        // Events are for whoever takes part: an installed agent, or the person behind a task.
+        let listener = self.caller.as_ref().filter(|_| worker.is_some() || person);
+        match (method, if method == "server/discover" { worker } else { listener }) {
             ("server/discover", worker) => {
-                let mut capabilities = json!({"tools":{}});
+                let mut capabilities = json!({"tools":{},"prompts":{}});
                 if worker.is_some() {
                     capabilities["resources"] = json!({});
+                }
+                if worker.is_some() || person {
                     capabilities["extensions"] = json!({EVENTS:{}});
                 }
                 let versions: Vec<_> = std::iter::once(&VERSION).chain(VERSIONS).collect();
                 ok(json!({"supportedVersions":versions,"capabilities":capabilities,"instructions":self.instructions()}))
             }
-            ("events/list", Some(_)) => ok(json!({"events":board::event_types()})),
-            ("events/poll", Some(worker)) => match board::poll_events(self.store, worker, params) {
+            ("events/list", Some(_)) => ok(json!({"events":board::event_types(person)})),
+            ("events/poll", Some(caller)) => match board::poll_events(self.store, caller, params) {
                 Ok(result) => ok(result),
                 Err(e) => failure(id, e),
             },
             ("events/subscribe" | "events/unsubscribe", Some(_)) => {
                 failure(id, board::Failure(-32026, "Unsupported", json!({"feature":"deliveryMode","value":"webhook"})))
             }
-            ("tools/list" | "tools/call" | "prompts/list" | "resources/list" | "resources/read" | "resources/templates/list", _) => {
+            ("tools/list" | "tools/call" | "prompts/list" | "prompts/get" | "resources/list" | "resources/read" | "resources/templates/list", _) => {
                 let mut reply = self.message(m).unwrap_or(Json::Null);
                 if reply["error"]["code"] == -32002 {
                     reply["error"]["code"] = json!(-32602);

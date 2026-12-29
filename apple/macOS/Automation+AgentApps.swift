@@ -82,6 +82,8 @@ extension Automation {
             try? await Task.sleep(for: .milliseconds(250))
             return "ok \(Int(y)) of \(Int(maxY))"
         case "agent-work":
+            // With a task's id, as from its notification in the inbox.
+            if !arg.isEmpty { AgentWorkUI.shared.opening = arg }
             app.go(.agentWork)
             return await settle()
         case "agent-issue":
@@ -93,14 +95,14 @@ extension Automation {
             let f = arg.components(separatedBy: "|")
             guard f.count == 2, let i = issue(f[0]) else { return "error usage: delegate <TNG-1>|<agent|none>" }
             if f[1].lowercased() == "none" { ws.setDelegate([i.id], to: nil) } else {
-                guard let a = AgentSessionRules.agents(Array(ws.users.values), team: i.teamId).first(where: { $0.name.lowercased() == f[1].lowercased() }) else { return "error the Delegate menu doesn't offer \(f[1])" }
+                guard let a = AgentSessionRules.agents(Array(ws.users.values), team: i.teamId, me: ws.meId).first(where: { $0.name.lowercased() == f[1].lowercased() }) else { return "error the Delegate menu doesn't offer \(f[1])" }
                 ws.setDelegate([i.id], to: a.id)
             }
             let r = await settle()
             return "\(r) delegate=\(ws.issues[i.id]?.delegateId.flatMap { ws.users[$0]?.name } ?? "none") assignee=\(ws.issues[i.id]?.assigneeId.flatMap { ws.users[$0]?.name } ?? "none")"
         case "delegate-options":
             guard let i = issue(arg) else { return "error unknown issue" }
-            return AgentSessionRules.agents(Array(ws.users.values), team: i.teamId).map(\.name).joined(separator: ",").agentOrIfEmpty("-")
+            return AgentSessionRules.agents(Array(ws.users.values), team: i.teamId, me: ws.meId).map(\.name).joined(separator: ",").agentOrIfEmpty("-")
         case "agent-sessions":
             guard let i = arg.isEmpty ? openIssue() : issue(arg) else { return "error no issue" }
             let list = ws.agentSessions(issue: i.id)

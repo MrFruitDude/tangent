@@ -44,7 +44,7 @@ public struct NotificationCategory: Sendable, Identifiable, Hashable {
         .init(id: "mentions", title: "Mentions", detail: "Someone mentions you in an issue, a comment, an update or a page",
               kinds: ["mention", "update_mention", "document_mention", "discussion_mention", "initiative_update_mention"]),
         .init(id: "comments", title: "Comments and replies", detail: "New comments on issues, updates and pages you follow",
-              kinds: ["coding_input", "comment", "update_comment", "document_comment", "initiative_update_comment", "discussion_comment"]),
+              kinds: ["coding_input", "agent_work", "comment", "update_comment", "document_comment", "initiative_update_comment", "discussion_comment"]),
         .init(id: "status", title: "Status and priority", detail: "Issues you follow change status or priority", kinds: ["status", "priority"]),
         .init(id: "projects", title: "Projects and initiatives", detail: "New issues, updates and changes in projects and initiatives you follow",
               kinds: ["project_issue", "project_description", "project_document", "project_closed", "project_update", "initiative_owner", "initiative_update", "pulse_digest"]),

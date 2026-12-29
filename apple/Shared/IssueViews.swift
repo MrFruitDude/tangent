@@ -760,9 +760,15 @@ private struct IssueActivityFeed: View {
             }
             if !commentsOnly {
                 HStack(spacing: 8) {
-                    AuthorAvatar(user: issue.creatorId.flatMap { ws.users[$0] }, outside: issue.createdAs, size: 16)
-                    Text("\(APIAccessRules.createdLine(issue.creatorId.flatMap { ws.users[$0]?.name }, createdAs: issue.createdAs, createdVia: issue.createdVia)) · \(DateText.relative(issue.createdAt))")
-                        .font(.inter(12.5)).foregroundStyle(Color.cText3)
+                    AuthorAvatar(userId: issue.creatorId, agentId: issue.agentId, outside: issue.createdAs, size: 16)
+                    let author = ws.author(issue.creatorId, agent: issue.agentId)
+                    if author?.isAgent == true, issue.createdAs == nil {
+                        AuthorName(userId: issue.creatorId, agentId: issue.agentId, size: 12.5, color: .cText2)
+                        Text("created the issue · \(DateText.relative(issue.createdAt))").font(.inter(12.5)).foregroundStyle(Color.cText3)
+                    } else {
+                        Text("\(APIAccessRules.createdLine(author?.name, createdAs: issue.createdAs, createdVia: issue.createdVia)) · \(DateText.relative(issue.createdAt))")
+                            .font(.inter(12.5)).foregroundStyle(Color.cText3)
+                    }
                 }
                 if issue.source == "import" { importControls }
             } else if comments.isEmpty {
@@ -841,10 +847,9 @@ private struct IssueActivityFeed: View {
     }
 
     private func changeRow(_ e: HistoryEntry, _ text: String) -> some View {
-        let user = e.actorId.flatMap { app.workspace.users[$0] }
-        return HStack(alignment: .firstTextBaseline, spacing: 8) {
-            Avatar(user: user, size: 16).alignmentGuide(.firstTextBaseline) { $0[.bottom] - 3.5 }
-            (Text(user?.name ?? "Someone").foregroundStyle(Color.cText2).fontWeight(.medium)
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
+            AuthorAvatar(userId: e.actorId, agentId: e.agentId, size: 16).alignmentGuide(.firstTextBaseline) { $0[.bottom] - 3.5 }
+            (Text(app.workspace.author(e.actorId, agent: e.agentId)?.name ?? "Someone").foregroundStyle(Color.cText2).fontWeight(.medium)
              + Text(" \(text) · \(DateText.relative(e.date))"))
                 .font(.inter(12.5)).foregroundStyle(Color.cText3)
                 .fixedSize(horizontal: false, vertical: true)

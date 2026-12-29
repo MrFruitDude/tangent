@@ -35,9 +35,9 @@ extension Automation {
         func source(_ e: InitiativeFeedUpdate) -> String {
             switch e {
             case .project(let u):
-                return "project \(ws.projects[u.projectId]?.name ?? u.projectId) by \(u.userId.flatMap { ws.users[$0]?.name } ?? "-") \(u.health.rawValue)"
+                return "project \(ws.projects[u.projectId]?.name ?? u.projectId) by \(ws.author(u.userId, agent: u.agentId)?.signature ?? "-") \(u.health.rawValue)"
             case .initiative(let u):
-                return "initiative \(ws.initiatives[u.initiativeId]?.name ?? u.initiativeId) by \(u.userId.flatMap { ws.users[$0]?.name } ?? "-") \(u.health.rawValue)"
+                return "initiative \(ws.initiatives[u.initiativeId]?.name ?? u.initiativeId) by \(ws.author(u.userId, agent: u.agentId)?.signature ?? "-") \(u.health.rawValue)"
             }
         }
         func state() -> String {

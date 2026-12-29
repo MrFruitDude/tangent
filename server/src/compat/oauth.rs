@@ -236,23 +236,21 @@ pub async fn authorize_page(State(st): State<CompatState>, headers: HeaderMap, Q
     } else {
         format!("<p class=\"lede\"><strong>{}</strong> wants to access your Tangent workspace as you, with these permissions:</p>", escape(&app.name))
     };
-    let by = app.developer.as_deref().filter(|d| !d.is_empty()).map(|d| format!("<p class=\"note\">Made by {}</p>", escape(d))).unwrap_or_default();
+    let by = app.developer.as_deref().filter(|d| !d.is_empty()).map(|d| format!("<p class=\"note\">Made by {}</p>", escape(d))).unwrap_or_default() + &crate::mcp_auth::who_asks(&app, p(q, "redirect_uri"));
+    let mcp = actor != "app" && crate::mcp_auth::for_mcp(&st.config.public_url, p(q, "resource"));
+    let agents = crate::mcp_auth::agent_scopes(&scopes).filter(|_| mcp);
 
     let Some((user, session_token)) = session(&st.store, headers) else {
         // Not signed in: sign in by email here (or paste a token).
-        let list = scope_list(&scopes, &[]);
+        let list = scope_list(&scopes, &[], agents);
         let body = format!(
-            r#"<h1>Authorize {name}</h1>{by}{lede}{list}
-<section id="signin"><form id="email-form"><label for="email">Sign in with your work email</label>
-<input id="email" type="email" autocomplete="email" required><button type="submit">Email me a code</button></form>
-<form id="code-form" hidden><label for="code">Enter the 6-digit code we sent you</label>
-<input id="code" inputmode="numeric" autocomplete="one-time-code" required><button type="submit">Sign in</button></form>
-<p id="err" class="err" role="alert" hidden></p></section>
-<details class="alt"><summary>Use a token instead</summary>
-<form method="post" action="/oauth/authorize">{hidden}<label for="token">Tangent token or API key</label>
-<input id="token" name="token" type="password" autocomplete="off" required>
-<div class="row"><button class="secondary" name="decision" value="deny" formnovalidate>Deny</button><button name="decision" value="approve">Authorize</button></div></form></details>"#,
-            name = escape(&app.name)
+            "<h1>Authorize {name}</h1>{by}{lede}{list}{signin}",
+            name = escape(&app.name),
+            signin = apps::signin(
+                st.config.mail,
+                &hidden,
+                r#"<button class="secondary" name="decision" value="deny" formnovalidate>Deny</button><button name="decision" value="approve">Continue</button>"#
+            ),
         );
         return apps::consent_html(StatusCode::OK, &format!("Authorize {}", app.name), &body, Some(apps::SIGNIN_SCRIPT), p(q, "redirect_uri"));
     };
@@ -273,7 +271,7 @@ pub async fn authorize_page(State(st): State<CompatState>, headers: HeaderMap, Q
 <label for="reason">Why do you need it?</label><textarea id="reason" name="reason" rows="3" maxlength="500" required></textarea>
 <div class="row"><button type="submit">Request approval</button></div></form>"#,
                     name = escape(&app.name),
-                    list = scope_list(&scopes, &[]),
+                    list = scope_list(&scopes, &[], agents),
                     csrf = csrf_for(&session_token),
                 )
             };
@@ -283,8 +281,8 @@ pub async fn authorize_page(State(st): State<CompatState>, headers: HeaderMap, Q
     let granted = if actor == "app" { apps::install_scopes(&st.store, &app.client_id) } else { apps::grant_scopes(&st.store, &user, &app.client_id) };
     let teams = if actor == "app" {
         apps::private_team_choices(&st.store, &user, &app.client_id) + &crate::agent_apps::routes::reach_choices(&st.store, &user, &app.client_id, &scopes)
-    } else if crate::mcp_auth::for_mcp(&st.config.public_url, p(q, "resource")) {
-        crate::mcp_auth::team_choices(&st.store, &user)
+    } else if mcp {
+        crate::mcp_auth::agent_choice(&st.store, &app, &user) + &crate::mcp_auth::team_choices(&st.store, &user)
     } else {
         String::new()
     };
@@ -293,7 +291,7 @@ pub async fn authorize_page(State(st): State<CompatState>, headers: HeaderMap, Q
 <form method="post" action="/oauth/authorize">{hidden}<input type="hidden" name="csrf" value="{csrf}">{teams}
 <div class="row"><button class="secondary" name="decision" value="deny" formnovalidate>Deny</button><button name="decision" value="approve">{verb}</button></div></form>"#,
         name = escape(&app.name),
-        list = scope_list(&scopes, &granted),
+        list = scope_list(&scopes, &granted, agents),
         csrf = csrf_for(&session_token),
         verb = if actor == "app" { "Install" } else { "Authorize" },
     );
@@ -301,7 +299,8 @@ pub async fn authorize_page(State(st): State<CompatState>, headers: HeaderMap, Q
 }
 
 /// The permission list; scopes not already in `granted` are marked new once something was granted.
-fn scope_list(scopes: &[String], granted: &[String]) -> String {
+/// `more`: one permission no scope names.
+fn scope_list(scopes: &[String], granted: &[String], more: Option<&str>) -> String {
     let items: String = scopes
         .iter()
         .map(|s| {
@@ -309,7 +308,8 @@ fn scope_list(scopes: &[String], granted: &[String]) -> String {
             format!("<li><span>{}</span>{}</li>", escape(apps::scope_label(s)), if new { "<em class=\"new\">New</em>" } else { "" })
         })
         .collect();
-    format!("<ul class=\"scopes\">{items}</ul>")
+    let more = more.map(|m| format!("<li><span>{}</span></li>", escape(m))).unwrap_or_default();
+    format!("<ul class=\"scopes\">{items}{more}</ul>")
 }
 
 /// Form fields, keeping repeated `team` values.
@@ -349,8 +349,17 @@ pub async fn authorize_submit(State(st): State<CompatState>, headers: HeaderMap,
         Err(apps::Denial::NeedsApproval { .. }) => return error_page("A workspace owner must approve this app before you can authorize it."),
     }
     let origin = crate::audit::Origin::from_headers(&headers);
+    let mcp = actor != "app" && crate::mcp_auth::for_mcp(&st.config.public_url, p(&q, "resource"));
+    // An MCP client can be connected as an agent of its own (`mcp_auth.rs`).
+    let joined = match if mcp { crate::mcp_auth::join(&st.store, &app, &user_id, &body, &origin) } else { Ok(None) } {
+        Ok(j) => j,
+        Err(e) => return error_page(&e),
+    };
+    let own_actor = actor == "app" || joined.is_some();
     // The code belongs to the person, or for an install to the app's own actor.
-    let (code_user, code_scopes) = if actor == "app" {
+    let (code_user, code_scopes) = if let Some(agent) = joined {
+        agent
+    } else if actor == "app" {
         match apps::install(&st.store, &app, &user_id, &scopes, &teams, &origin) {
             Ok(actor_user) => {
                 // An agent's team reach, picked on the same page (`agent_apps/`).
@@ -371,7 +380,7 @@ pub async fn authorize_submit(State(st): State<CompatState>, headers: HeaderMap,
         }
     };
     // An MCP connection may be limited to some teams (`mcp_auth.rs`).
-    let code_teams = if actor != "app" && crate::mcp_auth::for_mcp(&st.config.public_url, p(&q, "resource")) {
+    let code_teams = if mcp && !own_actor {
         match crate::mcp_auth::picked_teams(&st.store, &user_id, &body) {
             Ok(t) => t.map(|t| serde_json::to_string(&t).unwrap_or_default()),
             Err(e) => return error_page(&e),

@@ -120,12 +120,14 @@ public struct InboxSection: Identifiable, Sendable {
     public var entries: [InboxEntry]
 }
 
-/// Someone (or the server, `userId` nil) whose actions sent me notifications.
+/// Someone (or the server, `userId` nil) whose actions sent me notifications. An agent is its
+/// own actor, apart from the person it works for.
 public struct InboxActor: Identifiable, Hashable, Sendable {
     public var userId: String?
+    public var agentId: String?
     public var name: String
     public var count: Int
-    public var id: String { userId ?? InboxActor.serverId }
+    public var id: String { agentId ?? userId ?? InboxActor.serverId }
     public static let serverId = "server"
 }
 
@@ -249,7 +251,7 @@ extension Workspace {
         let o = options ?? inboxOptions
         var items = inbox(includeSnoozed: o.showSnoozed, now: now)
         if tab == .priority { items = items.filter { o.priorityKinds.contains($0.kind) } }
-        if let actor { items = items.filter { ($0.actorId ?? InboxActor.serverId) == actor } }
+        if let actor { items = items.filter { $0.actorKey == actor } }
         if !query.trimmingCharacters(in: .whitespaces).isEmpty { items = items.filter { inboxMatches($0, query: query) } }
         items.sort { a, b in
             if o.unreadFirst, a.isUnread != b.isUnread { return a.isUnread }
@@ -294,18 +296,18 @@ extension Workspace {
 
     /// Everyone who sent me notifications now in the inbox, most first.
     public func inboxActors(now: Date = Date()) -> [InboxActor] {
-        var counts: [String: Int] = [:]
-        for n in inbox(includeSnoozed: true, now: now) { counts[n.actorId ?? InboxActor.serverId, default: 0] += 1 }
-        return counts.map { key, count in
-            let uid = key == InboxActor.serverId ? nil : key
-            return InboxActor(userId: uid, name: uid.flatMap { users[$0]?.name } ?? (uid == nil ? "Tangent" : "Someone"), count: count)
+        var actors: [String: InboxActor] = [:]
+        for n in inbox(includeSnoozed: true, now: now) {
+            let name = author(n.actorId, agent: n.agentId)?.name ?? (n.actorId == nil ? "Tangent" : "Someone")
+            actors[n.actorKey, default: InboxActor(userId: n.actorId, agentId: n.agentId, name: name, count: 0)].count += 1
         }
+        return actors.values
         .sorted { ($0.count, $1.name) > ($1.count, $0.name) }
     }
 
     /// The notification ids an actor sent me (`InboxActor.id`), snoozed ones included.
     public func inboxIds(from actor: String, now: Date = Date()) -> [String] {
-        inbox(includeSnoozed: true, now: now).filter { ($0.actorId ?? InboxActor.serverId) == actor }.map(\.id)
+        inbox(includeSnoozed: true, now: now).filter { $0.actorKey == actor }.map(\.id)
     }
 
     /// Bulk clear: delete every notification from one person (or the server).

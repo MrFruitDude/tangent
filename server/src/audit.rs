@@ -121,6 +121,7 @@ pub const EVENT_TYPES: &[(&str, &str)] = &[
     ("oauth.listing_submitted", "An OAuth app was submitted to the integrations directory"),
     ("oauth.secret_rotated", "An OAuth app's client secret was rotated"),
     ("oauth.webhook_secret_rotated", "An OAuth app's webhook signing secret was rotated"),
+    ("agent.changed", "An agent was paused, resumed, or opened or closed to other people's tasks"),
     ("agent.reach_changed", "Where an agent may act (teams, workspace) was changed"),
     ("workspace.mcp_connectors_changed", "MCP connectors were switched on or off, or limited to the connector directory"),
     ("mcp_connector.added", "An MCP connector was added to the workspace directory or shared with a team"),

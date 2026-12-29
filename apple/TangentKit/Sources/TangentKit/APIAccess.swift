@@ -341,7 +341,7 @@ extension APIAccessRules {
     /// CodeRabbit" (Ada's own OAuth grant, `created_via`).
     public static func createdLine(_ author: String?, createdAs: OutsideAuthor?, createdVia: OutsideAuthor?, noun: String = "issue") -> String {
         let who = byline(author, createdAs)
-        guard createdAs == nil, let app = createdVia?.name else { return "\(who) created the \(noun)" }
+        guard createdAs == nil, let app = createdVia?.name, app != author else { return "\(who) created the \(noun)" }
         return "\(who) created the \(noun) via \(app)"
     }
 }

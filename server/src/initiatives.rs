@@ -87,6 +87,7 @@ pub static INITIATIVE_UPDATES: Entity = Entity {
         // Owner, target date and status changes since the previous update (INIT-24,
         // initiative_tree.rs): `[{field, from, to}]`, filled in by the server when posted.
         ro("changes", Json),
+        ro("agent_id", Text),
     ],
 };
 
@@ -489,14 +490,16 @@ pub(crate) fn check_comment(ctx: &Ctx<'_>, m: &Mutation, before: Option<&Json>, 
     }
     if v.is_null() {
         data.insert("resolved_by".into(), Json::Null);
+        data.insert("resolved_by_agent_id".into(), Json::Null);
     } else if b["resolved_at"].is_null() {
         data.insert("resolved_at".into(), json!(ctx.ts));
         data.insert("resolved_by".into(), json!(ctx.actor_id));
+        data.insert("resolved_by_agent_id".into(), json!(ctx.agent_id()));
     } else {
         // Already resolved: keep who and when.
         data.remove("resolved_at");
     }
-    Ok(data.keys().all(|k| k == "resolved_at" || k == "resolved_by"))
+    Ok(data.keys().all(|k| matches!(k.as_str(), "resolved_at" | "resolved_by" | "resolved_by_agent_id")))
 }
 
 // ---- derived fields and alerts ----------------------------------------------------------------
@@ -771,20 +774,20 @@ pub fn feed(conn: &Connection, viewer: &str, initiative: &str) -> rusqlite::Resu
         let mut stmt = conn.prepare(sql)?;
         let rows = stmt.query_map([initiative], |r| {
             let data: Option<String> = r.get(3)?;
-            Ok((r.get::<_, String>(0)?, crate::history::Snapshot { actor_id: r.get(1)?, at: r.get(2)?, row: data.and_then(|d| serde_json::from_str(&d).ok()) }))
+            Ok((r.get::<_, String>(0)?, crate::history::Snapshot { actor_id: r.get(1)?, agent_id: r.get(4)?, at: r.get(2)?, row: data.and_then(|d| serde_json::from_str(&d).ok()) }))
         })?;
         rows.collect()
     };
     let mut out: Vec<Json> = vec![];
     let own: Vec<crate::history::Snapshot> =
-        snaps("SELECT entity_id, actor_id, created_at, data FROM ops WHERE entity = 'initiatives' AND entity_id = ?1 AND audience IS NULL ORDER BY seq")?.into_iter().map(|(_, s)| s).collect();
+        snaps("SELECT entity_id, actor_id, created_at, data, agent_id FROM ops WHERE entity = 'initiatives' AND entity_id = ?1 AND audience IS NULL ORDER BY seq")?.into_iter().map(|(_, s)| s).collect();
     for e in crate::history::entries_for(&own, FEED_FIELDS) {
         out.push(serde_json::to_value(&e).unwrap_or(Json::Null));
     }
     // Projects: each link's first op adds it, its delete removes it. A project the viewer
     // cannot see is left out.
     let links = snaps(
-        "SELECT entity_id, actor_id, created_at, data FROM ops WHERE entity = 'initiative_projects' AND audience IS NULL AND entity_id IN \
+        "SELECT entity_id, actor_id, created_at, data, agent_id FROM ops WHERE entity = 'initiative_projects' AND audience IS NULL AND entity_id IN \
          (SELECT entity_id FROM ops WHERE entity = 'initiative_projects' AND json_extract(data, '$.initiative_id') = ?1) ORDER BY seq",
     )?;
     let mut known: std::collections::HashMap<String, String> = std::collections::HashMap::new();
@@ -793,11 +796,11 @@ pub fn feed(conn: &Connection, viewer: &str, initiative: &str) -> rusqlite::Resu
             (Some(r), None) => {
                 let project = r["project_id"].as_str().unwrap_or_default().to_string();
                 known.insert(link.clone(), project.clone());
-                out.push(json!({ "kind": "project", "action": "added", "project_id": project, "at": s.at, "actor_id": s.actor_id }));
+                out.push(json!({ "kind": "project", "action": "added", "project_id": project, "at": s.at, "actor_id": s.actor_id, "agent_id": s.agent_id }));
             }
             (None, Some(project)) => {
                 known.remove(&link);
-                out.push(json!({ "kind": "project", "action": "removed", "project_id": project, "at": s.at, "actor_id": s.actor_id }));
+                out.push(json!({ "kind": "project", "action": "removed", "project_id": project, "at": s.at, "actor_id": s.actor_id, "agent_id": s.agent_id }));
             }
             _ => {}
         }

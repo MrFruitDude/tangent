@@ -184,7 +184,7 @@ extension Workspace {
             lines.append("")
             lines.append("Comments:")
             for c in thread.prefix(30) {
-                let who = c.userId.flatMap { users[$0]?.name } ?? c.createdAs?.name ?? "Someone"
+                let who = author(c.userId, agent: c.agentId)?.signature ?? c.createdAs?.name ?? "Someone"
                 let text = c.body.trimmingCharacters(in: .whitespacesAndNewlines).replacingOccurrences(of: "\n", with: " ")
                 lines.append("- \(who)\(c.parentId == nil ? "" : " (reply)"): \(text)")
             }

@@ -1261,20 +1261,8 @@ struct IntegrationsSettings: View {
             }
         }
         .id("integrations-inbound")
-        if let loadError { Text(loadError).font(.inter(12)).foregroundStyle(Color.cText3).padding(.top, -20).padding(.bottom, 24) }
-
-        // MCP
-        SettingsSection(title: "MCP server", detail: "Agents such as Claude Code or Codex can read and change issues through Tangent's MCP endpoint, as you. Use a personal token, never a shared one.") {
-            SettingsRow(label: "Endpoint") { copyable("\(server)/mcp") }
-            SettingsRow(label: "Claude Code", last: false) {
-                copyable("claude mcp add --transport http tangent \(server)/mcp --header \"Authorization: Bearer <your token>\"", width: 330)
-            }
-            SettingsRow(label: "Codex", detail: "See docs/integrations/mcp.md for the config file form.", last: true) {
-                copyable("codex mcp add tangent --url \(server)/mcp --bearer-token-env-var TANGENT_TOKEN", width: 330)
-            }
-        }
-        .id("integrations-mcp")
         .task { await load() }
+        if let loadError { Text(loadError).font(.inter(12)).foregroundStyle(Color.cText3).padding(.top, -20).padding(.bottom, 24) }
     }
 
     private func copyable(_ text: String, width: CGFloat = 300) -> some View {

@@ -47,6 +47,11 @@ struct IntegrationDirectorySection: View {
                     Image(systemName: "arrow.clockwise").frame(width: 24, height: 24)
                 }.buttonStyle(.plain).help("Refresh integrations").accessibilityLabel("Refresh integrations")
             }.padding(.bottom, 20)
+            SettingsSection(title: "Tangent MCP", detail: "Paste the setup prompt into your agent to connect this workspace and install both skills.") {
+                MCPSetupPanel(server: app.sync.serverURL)
+                    .padding(.horizontal, 14).padding(.vertical, 12)
+            }
+            .id("integrations-mcp")
             if let error = state.error {
                 Text(error).font(.inter(12.5)).foregroundStyle(Color.cText3).padding(.top, 12)
             }
@@ -340,7 +345,7 @@ private struct DirectorySetupPanel: View {
         let method = entry.setup?.method
         let base = server.absoluteString.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
         if method == "key" || (method == "oauth" && entry.reviewed == nil) { endpoint(base + "/graphql") }
-        if method == "mcp" { endpoint(base + "/mcp") }
+        if method == "mcp" { MCPSetupPanel(server: server) }
         if method == "links" {
             let teams = app.workspace.sortedTeams
             let selected = teams.first { $0.key == teamKey } ?? teams.first

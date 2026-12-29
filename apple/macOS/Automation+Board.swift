@@ -1,6 +1,7 @@
 #if DEBUG
 import AppKit
 import Foundation
+import SwiftUI
 import TangentKit
 
 /// List and board interaction verbs (swimlanes, hidden columns, peek, find in view, ranks):
@@ -18,6 +19,7 @@ import TangentKit
 ///     list-scroll <points>              scroll the issue list (no pointer events), to show pinned headers
 ///     selfshot <path.png>               the app renders its own window to a PNG (for sessions without
 ///                                       screen-recording permission, where `tangentctl shot` fails)
+///     agent-profile <name>|<path.png>   the profile card behind an agent's name, drawn to a PNG
 extension Automation {
     func boardVerb(_ command: String, _ arg: String) async -> String? {
         let ws = app.workspace
@@ -84,6 +86,14 @@ extension Automation {
                 guard let rows = IssueTableView.Coordinator.latest?.rows, rows.indices.contains(r) else { return nil }
                 switch rows[r] { case .group(let m, _), .subgroup(let m, _, _): return m.name; case .issue: return nil }
             }.joined(separator: " > ") } ?? "none")
+        case "agent-profile":
+            let p = arg.components(separatedBy: "|")
+            guard p.count == 2, let agent = ws.agentIdentities.values.first(where: { $0.name.lowercased() == p[0].lowercased() }),
+                  let author = ws.author(agent.ownerId, agent: agent.id) else { return "error usage: agent-profile <name>|<path.png>" }
+            let card = ImageRenderer(content: AgentProfileCard(author: author).environment(app).background(Color.cPanel))
+            card.scale = 2
+            guard let image = card.cgImage, let png = NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:]),
+                  (try? png.write(to: URL(fileURLWithPath: p[1]))) != nil else { return "error could not draw the card" }
         case "selfshot":
             guard let window = NSApp.windows.filter({ $0.isVisible && $0.contentView != nil }).max(by: { $0.frame.width * $0.frame.height < $1.frame.width * $1.frame.height }),
                   let view = window.contentView?.superview ?? window.contentView else { return "error no window" }

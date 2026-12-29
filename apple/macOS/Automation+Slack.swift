@@ -94,7 +94,7 @@ extension Automation {
             guard filed.count >= n else { return "error: \(filed.count) issues filed from Slack" }
             let i = filed[n - 1]
             app.open(i.id)
-            return "ok \(app.workspace.identifier(i)) \(i.title) by \(APIAccessRules.byline(i.creatorId.flatMap { app.workspace.users[$0]?.name }, i.createdAs))"
+            return "ok \(app.workspace.identifier(i)) \(i.title) by \(APIAccessRules.byline(app.workspace.author(i.creatorId, agent: i.agentId)?.signature, i.createdAs))"
         case "slack-paste-link":
             // INT-12: a Slack message link added to an issue (the issue's "Add link" call). It is a
             // plain link: the server names its source Slack and sends nothing to Slack.

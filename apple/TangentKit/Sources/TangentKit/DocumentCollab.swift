@@ -63,6 +63,8 @@ public struct DocumentRevision: Codable, Sendable, Identifiable, Equatable {
     public var revision: Int
     public var at: String
     public var actorId: String?
+    /// The person's agent that wrote it (`AgentIdentity.swift`).
+    public var agentId: String?
     public var actorKind: RevisionActorKind
     public var body: String
     public var restoredFrom: Int?
@@ -73,13 +75,14 @@ public struct DocumentRevision: Codable, Sendable, Identifiable, Equatable {
 
     enum CodingKeys: String, CodingKey {
         case revision, at, body, current
-        case actorId = "actor_id", actorKind = "actor_kind", restoredFrom = "restored_from", firstRevision = "first_revision"
+        case actorId = "actor_id", agentId = "agent_id", actorKind = "actor_kind", restoredFrom = "restored_from", firstRevision = "first_revision"
     }
 
-    public init(revision: Int, at: String, actorId: String?, actorKind: RevisionActorKind, body: String, restoredFrom: Int? = nil, firstRevision: Int? = nil, current: Bool = false) {
+    public init(revision: Int, at: String, actorId: String?, agentId: String? = nil, actorKind: RevisionActorKind, body: String, restoredFrom: Int? = nil, firstRevision: Int? = nil, current: Bool = false) {
         self.revision = revision
         self.at = at
         self.actorId = actorId
+        self.agentId = agentId
         self.actorKind = actorKind
         self.body = body
         self.restoredFrom = restoredFrom
@@ -93,18 +96,22 @@ public struct AuthorshipSpan: Codable, Sendable, Equatable {
     public var start: Int
     public var length: Int
     public var actorId: String?
+    public var agentId: String?
     public var actorKind: RevisionActorKind
+    /// One key per writer: a person and each of their agents are apart.
+    public var writer: String { agentId ?? actorId ?? "-" }
     public var range: NSRange { NSRange(location: start, length: length) }
 
     enum CodingKeys: String, CodingKey {
         case start, length
-        case actorId = "actor_id", actorKind = "actor_kind"
+        case actorId = "actor_id", agentId = "agent_id", actorKind = "actor_kind"
     }
 
-    public init(start: Int, length: Int, actorId: String?, actorKind: RevisionActorKind = .person) {
+    public init(start: Int, length: Int, actorId: String?, agentId: String? = nil, actorKind: RevisionActorKind = .person) {
         self.start = start
         self.length = length
         self.actorId = actorId
+        self.agentId = agentId
         self.actorKind = actorKind
     }
 }
@@ -114,15 +121,14 @@ public struct DocumentAuthorship: Codable, Sendable, Equatable {
     public var spans: [AuthorshipSpan]
 
     /// Writers in order of how much of the page they wrote.
-    public var writers: [(actorId: String?, kind: RevisionActorKind, length: Int)] {
-        var total: [String: (String?, RevisionActorKind, Int)] = [:]
+    /// One entry each: their first span, with the length of all of them.
+    public var writers: [AuthorshipSpan] {
+        var total: [String: AuthorshipSpan] = [:]
         var order: [String] = []
         for s in spans {
-            let key = s.actorId ?? "-"
-            if total[key] == nil { order.append(key); total[key] = (s.actorId, s.actorKind, 0) }
-            total[key]!.2 += s.length
+            if total[s.writer] == nil { order.append(s.writer); total[s.writer] = s } else { total[s.writer]!.length += s.length }
         }
-        return order.compactMap { total[$0] }.map { (actorId: $0.0, kind: $0.1, length: $0.2) }.sorted { $0.length > $1.length }
+        return order.compactMap { total[$0] }.sorted { $0.length > $1.length }
     }
 }
 
@@ -378,15 +384,15 @@ extension Workspace {
     /// The page laid out for print: its threads (resolved ones too) become endnotes (DOC-17).
     public func printable(document id: String) -> PrintableDocument? {
         guard let d = documents[id] else { return nil }
-        let name = { (uid: String?) in uid.flatMap { self.users[$0]?.name } ?? "Someone" }
+        let name = { (uid: String?, agent: String?) in self.author(uid, agent: agent)?.signature ?? "Someone" }
         let notes: [(range: NSRange?, endnote: PrintableDocument.Endnote)] = documentThreads(id, includeResolved: true).map { c in
             let range = c.isInline ? InlineAnchor.locate(quote: c.anchorQuote ?? "", offset: c.anchorOffset ?? 0, in: d.body) : nil
-            let replies = self.replies(to: c.id).map { (author: name($0.userId), body: $0.body) }
-            return (range, .init(number: 0, quote: c.anchorQuote, author: name(c.userId), date: c.createdAt, body: c.body, replies: replies, resolved: c.isResolved))
+            let replies = self.replies(to: c.id).map { (author: name($0.userId, $0.agentId), body: $0.body) }
+            return (range, .init(number: 0, quote: c.anchorQuote, author: name(c.userId, c.agentId), date: c.createdAt, body: c.body, replies: replies, resolved: c.isResolved))
         }
         let formatter = DateFormatter()
         formatter.dateStyle = .medium
-        let byline = "\(name(d.creatorId)) · updated \(formatter.string(from: d.updatedAt))"
+        let byline = "\(name(d.creatorId, d.agentId)) · updated \(formatter.string(from: d.updatedAt))"
         return PrintableDocument.layout(title: d.title, byline: byline, markdown: d.body, notes: notes)
     }
 }

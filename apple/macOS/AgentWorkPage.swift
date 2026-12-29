@@ -1,6 +1,13 @@
 import SwiftUI
 import TangentKit
 
+/// The task another page wants to see, such as a notification in the inbox.
+@MainActor @Observable
+final class AgentWorkUI {
+    static let shared = AgentWorkUI()
+    var opening: String?
+}
+
 /// One outcome per issue task. Agent details stay behind disclosure controls.
 struct AgentWorkPage: View {
     @Environment(AppModel.self) private var app
@@ -14,7 +21,7 @@ struct AgentWorkPage: View {
     @State private var loading = false
     @State private var generation = 0
 
-    private var pending: [AgentWorkItem] { items.filter { $0.status == .review || $0.status == .question } }
+    private var pending: [AgentWorkItem] { items.filter { !$0.needs.isEmpty } }
     private var visible: [AgentWorkItem] {
         if tab == "Needs you" { return pending }
         return items.filter { ($0.status == .accepted || $0.status == .cancelled) == (tab == "Closed") }
@@ -51,6 +58,9 @@ struct AgentWorkPage: View {
             } else {
                 ScrollView([.horizontal, .vertical]) {
                     HStack(alignment: .top, spacing: 18) {
+                        if tab == "Needs you" {
+                            lane("In progress", .orange, visible.filter { $0.status != .question && $0.status != .review })
+                        }
                         if tab == "Work board" {
                             lane("Queued", .queued, .gray)
                             lane("Working", .working, .orange)
@@ -83,8 +93,11 @@ struct AgentWorkPage: View {
     }
 
     private func lane(_ title: String, _ status: AgentWorkItem.Status, _ color: Color) -> some View {
-        let rows = visible.filter { $0.status == status }
-        return LazyVStack(alignment: .leading, spacing: 9) {
+        lane(title, color, visible.filter { $0.status == status })
+    }
+
+    private func lane(_ title: String, _ color: Color, _ rows: [AgentWorkItem]) -> some View {
+        LazyVStack(alignment: .leading, spacing: 9) {
             HStack(spacing: 7) {
                 Circle().fill(color).frame(width: 9, height: 9)
                 Text(title).font(.inter(13, .medium))
@@ -100,8 +113,9 @@ struct AgentWorkPage: View {
                         }.font(.inter(12)).foregroundStyle(Color.cText2)
                         Text(item.shared?.together == true ? app.workspace.issues[item.issueId]?.title ?? item.brief : item.brief)
                             .font(.inter(13.5, .medium)).lineLimit(3)
-                        if item.shared?.together == true && status == .working {
-                            Text(item.shared?.assignment == nil ? "Planning the split" :
+                        if item.shared?.together == true && item.status == .working && item.stuck.isEmpty {
+                            Text(item.shared?.alone != nil ? "The lead works alone" :
+                                    item.shared?.assignment == nil ? "Planning the split" :
                                     item.progress.finished > 0 ? "\(item.progress.finished) of \(item.progress.total) finished" :
                                     item.teammates.contains { $0.state == "queued" } ? "Waiting for teammates" : "Working together")
                                 .font(.inter(12)).foregroundStyle(Color.cText2)
@@ -112,7 +126,11 @@ struct AgentWorkPage: View {
                                 if let media = item.media, !media.isEmpty { Label(String(media.count), systemImage: "photo.on.rectangle") }
                             }.font(.inter(12)).foregroundStyle(Color.cText2)
                         }
-                        if let detail = status == .question ? item.question : status == .working ? nil : item.summary {
+                        // A question or a result is quoted below. This is what else waits.
+                        if let need = item.needs.first(where: { $0.reason != "review" && !($0.reason == "question" && $0.replyTo == nil) }) {
+                            Text(need.text).font(.inter(12.5, .medium)).lineLimit(3)
+                        }
+                        if let detail = item.status == .question ? item.question : item.status == .working ? nil : item.summary {
                             Text(detail).font(.inter(12.5)).foregroundStyle(Color.cText2).lineLimit(3)
                         }
                     }.padding(13).frame(maxWidth: .infinity, alignment: .leading)
@@ -144,6 +162,10 @@ struct AgentWorkPage: View {
             guard !Task.isCancelled, request == generation else { return }
             items = rows
             error = nil
+            if let task = AgentWorkUI.shared.opening {
+                AgentWorkUI.shared.opening = nil
+                selected = rows.first { $0.id == task }
+            }
             if let selected, !rows.contains(where: { $0.id == selected.id }) { self.selected = nil }
         } catch {
             guard !Task.isCancelled, request == generation else { return }
@@ -163,6 +185,8 @@ private struct WorkEditor: View {
     @State private var issue: Issue?
     @State private var worker = ""
     @State private var peers: [String] = []
+    @State private var reviewer = ""
+    @State private var replies: [Int: String] = [:]
     @State private var text = ""
     @State private var saving = false
     @State private var error: String?
@@ -203,8 +227,8 @@ private struct WorkEditor: View {
 
     @ViewBuilder private var compose: some View {
         if let issue {
-            let agents = AgentSessionRules.agents(app.workspace.agentUsers, team: issue.teamId)
-            Button("\(app.workspace.identifier(issue))   \(issue.title)") { self.issue = nil; worker = ""; peers = [] }
+            let agents = AgentSessionRules.agents(app.workspace.agentUsers, team: issue.teamId, me: app.workspace.meId)
+            Button("\(app.workspace.identifier(issue))   \(issue.title)") { self.issue = nil; worker = ""; peers = []; reviewer = "" }
                 .buttonStyle(.plain).lineLimit(2).help("Change issue")
             if agents.isEmpty {
                 Text("No assignable agents for this team. Check Settings › Agents.").foregroundStyle(Color.cText2)
@@ -212,7 +236,7 @@ private struct WorkEditor: View {
                 Picker("Lead", selection: $worker) {
                     Text("Choose agent").tag("")
                     ForEach(agents) { Text(profileLabel($0)).tag($0.id) }
-                }.onChange(of: worker) { peers.removeAll { $0 == worker } }
+                }.onChange(of: worker) { peers.removeAll { $0 == worker }; if reviewer == worker { reviewer = "" } }
                 let others = agents.filter { $0.id != worker }
                 if !worker.isEmpty && !others.isEmpty {
                     Text("Teammates").foregroundStyle(Color.cText2)
@@ -222,9 +246,14 @@ private struct WorkEditor: View {
                                 Toggle(profileLabel(agent), isOn: Binding(
                                     get: { peers.contains(agent.id) },
                                     set: { on in peers.removeAll { $0 == agent.id }; if on { peers.append(agent.id) } }))
+                                    .disabled(reviewer == agent.id)
                             }
                         }.frame(maxWidth: .infinity, alignment: .leading)
                     }.frame(height: min(CGFloat(others.count) * 24, 144))
+                    Picker("Reviewer", selection: $reviewer) {
+                        Text("None").tag("")
+                        ForEach(others.filter { !peers.contains($0.id) }) { Text(profileLabel($0)).tag($0.id) }
+                    }.help("Checks the finished result without seeing what the others wrote to each other")
                 }
                 if !peers.isEmpty {
                     Picker("Mode", selection: $together) {
@@ -247,7 +276,7 @@ private struct WorkEditor: View {
                 HStack {
                     Spacer()
                     Button("Publish task") {
-                        save { try await AgentAppsAPI.publish($0, issue: issue.id, worker: worker, peers: peers, brief: text, together: together && !peers.isEmpty, requirePR: requirePR) }
+                        save { try await AgentAppsAPI.publish($0, issue: issue.id, worker: worker, peers: peers, reviewer: reviewer.isEmpty ? nil : reviewer, brief: text, together: together && !peers.isEmpty, requirePR: requirePR) }
                     }.disabled(blank || worker.isEmpty || text.utf8.count > 4096).buttonStyle(.borderedProminent)
                 }
             }
@@ -278,10 +307,15 @@ private struct WorkEditor: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 10) {
                 Text(item.brief).font(.inter(14, .medium))
-                if item.shared?.together == true, let team = item.team {
-                    Label(team.compactMap { $0.name ?? app.workspace.users[$0.id]?.name }.joined(separator: ", "),
+                waiting(item)
+                if let team = item.team, team.count > 1 {
+                    Label(team.compactMap { member in
+                        let name = member.name ?? app.workspace.users[member.id]?.name
+                        return member.role == "reviewer" ? name.map { "\($0) (reviewer)" } : name
+                    }.joined(separator: ", "),
                           systemImage: "person.2").font(.inter(12)).foregroundStyle(Color.cText2).lineLimit(2)
                 }
+                if let why = item.shared?.alone { Text("Why the lead works alone").foregroundStyle(Color.cText3); Text(why) }
                 if let question = item.question { Text("Question").foregroundStyle(Color.cText3); Text(question) }
                 if let feedback = item.feedback { Text("Your feedback").foregroundStyle(Color.cText3); Text(feedback) }
                 if let summary = item.summary { Text("Result").foregroundStyle(Color.cText3); Text(summary) }
@@ -291,6 +325,11 @@ private struct WorkEditor: View {
                 if let link = item.shared?.pullRequest, let ref = PRRef(link), ReviewEvidence.matches(link, ref: ref),
                    let url = URL(string: link), url.host == "github.com" {
                     Link("Review \(ref.repo) #\(ref.number) ↗", destination: url)
+                    if let state = item.pullRequestState {
+                        Label(state.text, systemImage: state.symbol)
+                            .foregroundStyle(state.checks.state == "failed" ? Color.red : Color.cText2)
+                        if let note = state.note { Text(note).font(.inter(12)).foregroundStyle(Color.cText3) }
+                    }
                 }
                 if let url = app.sync.serverURL {
                     ForEach(item.media ?? []) { media in
@@ -348,6 +387,32 @@ private struct WorkEditor: View {
                     Button("Request changes") { decide(item, .changes) }.disabled(blank)
                     Button("Accept result") { decide(item, .accept) }.disabled(!blank).buttonStyle(.borderedProminent)
                 }
+            }
+        }
+    }
+
+    /// Agents that stopped or never started, and questions that came as a message.
+    @ViewBuilder private func waiting(_ item: AgentWorkItem) -> some View {
+        ForEach(item.stuck) { member in
+            HStack {
+                Text("\(member.name ?? "An agent") \(member.available == false ? "is paused or no longer available." : member.state == "stalled" ? "has stopped." : "has not started. Its computer may be off.")")
+                Spacer()
+                if member.state == "stalled", member.available != false {
+                    Button("Offer again") { save { try await AgentAppsAPI.step($0, item: item, .release, agent: member.id) } }
+                        .help("Locks out the process that had this part. Check what it already did.")
+                }
+                if member.role != "lead" {
+                    Button("Go on without it") { save { try await AgentAppsAPI.step($0, item: item, .remove, agent: member.id) } }
+                }
+            }
+        }
+        ForEach(item.needs.filter { $0.replyTo != nil }, id: \.replyTo) { need in
+            let seq = need.replyTo ?? 0
+            let reply = replies[seq, default: ""].trimmingCharacters(in: .whitespacesAndNewlines)
+            Text(need.text)
+            HStack {
+                TextField("Your answer", text: Binding(get: { replies[seq, default: ""] }, set: { replies[seq] = $0 }), axis: .vertical).lineLimit(1...4)
+                Button("Send answer") { save { try await AgentAppsAPI.reply($0, item: item, to: seq, reply) } }.disabled(reply.isEmpty)
             }
         }
     }

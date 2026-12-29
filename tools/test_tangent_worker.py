@@ -1,4 +1,5 @@
 """Offline worker and GitHub contract tests. No model calls or remote writes."""
+import io
 import json
 import os
 import subprocess
@@ -9,7 +10,7 @@ import time
 from types import SimpleNamespace
 import unittest
 from unittest.mock import Mock, patch
-from urllib.error import HTTPError
+from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 
 import tangent_channel
@@ -72,12 +73,71 @@ class WorkerTests(unittest.TestCase):
         task = dict(self.task, team=team, shared=dict(self.task["shared"], assignment=None, require_pr=False), status="queued")
         self.options.draft_repo = None
         self.board.change.return_value = dict(task, status="working")
+        self.board.request.return_value = [dict(task, status="working")]
         replies = [{"assignments": {"qa": "Test", "docs": "Explain", "gone": "x", "invented": "y"}},
                    {"section": "", "summary": "s", "evidence": "e"}]
         with patch("tangent_worker.invoke", side_effect=replies), patch("tangent_worker.tangent_channel.Channel"):
             worker.run_task(self.board, task, self.options, {})
         split = [c for c in self.board.change.call_args_list if c.args[1] == "split"]
         self.assertEqual(split[0].kwargs, {"assignments": {"qa": "Test", "docs": "Explain"}})
+
+    def finish(self, board, result, **shared):
+        """One run of a lead whose model already answered with `result`."""
+        task = dict(self.task, status="queued", shared=dict(self.task["shared"], require_pr=False, **shared))
+        self.options.draft_repo = None
+        retry = worker.persist
+        with patch("tangent_worker.invoke", side_effect=result), patch("tangent_worker.tangent_channel.Channel"), \
+                patch("tangent_worker.persist", side_effect=lambda call, patience, *_: retry(call, patience, lambda _: False)):
+            return worker.run_task(board, task, self.options, {})
+
+    def test_an_unreachable_server_does_not_cost_finished_work(self):
+        board, calls = worker.Board("http://127.0.0.1:1", "token"), []
+        away = {"claim": [OSError()], "append": [HTTPError("", 503, "", {}, None), OSError()], "submit": [ConnectionError()] * 4}
+
+        def answer(path, data=None, method=None):
+            action = (data or {}).get("action")
+            calls.append(data or {})
+            if away.get(action):
+                raise away[action].pop(0)
+            return dict(self.task, lease="x", shared=dict(self.task["shared"], require_pr=False))
+        with patch.object(board, "request", side_effect=answer), patch.object(worker.Contribution, "renew"):
+            self.assertTrue(self.finish(board, [{"section": "Plan", "summary": "s", "evidence": "e"}]))
+        sent = [c["action"] for c in calls if "action" in c]
+        self.assertEqual(sent, ["claim"] * 2 + ["append"] * 3 + ["submit"] * 5)
+        claims = {c["request_id"] for c in calls if c.get("action") == "claim"}
+        self.assertEqual(len(claims), 1)
+
+    def test_a_refusal_is_final(self):
+        call = Mock(side_effect=HTTPError("", 409, "", {}, None))
+        with self.assertRaises(HTTPError):
+            worker.persist(call, 60)
+        self.assertEqual(call.call_count, 1)
+
+    def test_a_lead_that_needs_nobody_goes_on_alone(self):
+        team = [dict(id="eng", state="working"), dict(id="qa", state="approved", available=True)]
+        now = dict(self.task, team=team, lease="x", shared=dict(self.task["shared"], assignment=None, require_pr=False))
+        self.board.change.return_value, self.board.request.return_value = now, [now]
+        split = {"assignments": {}, "reason": "One small file"}
+        self.assertTrue(self.finish(self.board, [split, {"section": "", "summary": "s", "evidence": "e"}], assignment=None))
+        self.assertEqual([c.args[1] for c in self.board.change.call_args_list], ["claim", "alone", "submit"])
+        self.assertEqual(self.board.change.call_args_list[1].kwargs, {"reason": "One small file"})
+
+    def test_a_reviewer_runs_without_team_tools_and_sends_back_once(self):
+        team = [dict(id="eng", role="lead", state="done"), dict(id="rev", role="reviewer", state="queued")]
+        for back, action in ((False, "reopen"), (True, "submit")):
+            shared = dict(self.task["shared"], sent_back=back, peer_status="queued")
+            task = dict(self.task, you="rev", team=team, summary="Done", shared=shared, lease="x")
+            board = Mock()
+            board.change.return_value, board.request.return_value = task, []
+            answer = json.dumps({"send_back": "No test", "summary": "Weak", "evidence": "Read"}).encode()
+            with patch.object(worker.Contribution, "run", return_value=answer) as run, \
+                    patch("tangent_worker.tangent_channel.Channel") as channel:
+                worker.run_task(board, task, self.options, {})
+            channel.assert_not_called()
+            command, prompt = run.call_args.args[:2]
+            self.assertIn("--ephemeral", command)
+            self.assertEqual("That works once" in prompt, not back)
+            self.assertEqual([c.args[1] for c in board.change.call_args_list], ["claim", action])
 
     @patch("tangent_worker.subprocess.Popen")
     def test_model_only_gets_data_and_never_the_tangent_token(self, run):
@@ -206,6 +266,30 @@ class WorkerTests(unittest.TestCase):
             self.work(part)
         self.assertIn("Finish now", seen[-1][1])
         self.assertNotIn("Finish now", seen[-2][1])
+
+    def test_a_lead_with_a_pull_request_goes_on_until_the_others_are_done(self):
+        self.options.harness = "claude"
+        team = [dict(id="eng", state="working", role="lead"), dict(id="qa", state="working", role="peer"), dict(id="gone", state="queued", late=True),
+                dict(id="off", state="queued", available=False), dict(id="check", state="queued", role="reviewer")]
+
+        def answer(path, *_):
+            if path.endswith("/wait"):
+                team[1]["state"] = "done"
+                return {"reason": "nobody_to_answer", "cursor": 0, "messages": []}
+            return [dict(self.task, team=team)] if path == worker.API else {}
+        self.board.request.side_effect = answer
+        seen, cli = self.answers(*['{"section":"","summary":"%s","evidence":"e"}' % s for s in ("early", "with QA")])
+        with cli, patch("tangent_worker.subprocess.run"):
+            self.assertEqual(self.work(worker.Contribution(self.board, self.task, 30))["summary"], "with QA")
+        self.assertEqual(len(seen), 2)
+
+    def test_a_worker_stays_in_its_own_repository(self):
+        self.options.adapter = Path("/adapter")
+        for repository, base in (("owner/other", "main"), ("owner/shop", "next")):
+            code = dict(repository=repository, base=base, commit=self.sha)
+            worker.run_task(self.board, dict(self.task, status="queued", shared=dict(self.task["shared"], code=code)), self.options, {})
+        self.board.change.assert_not_called()
+        self.assertFalse(worker.elsewhere(dict(self.task, shared={"code": dict(repository="Owner/Shop", base="main")}), self.options))
 
     def test_a_failed_first_run_leaves_no_conversation_behind(self):
         thread = "0199a213-81c0-7800-8aa1-bbab2a035a53"
@@ -353,6 +437,17 @@ class WorkerTests(unittest.TestCase):
         with tangent_channel.Channel(Mock(), None) as channel, tempfile.TemporaryDirectory() as tmp:
             flags = tangent_channel.codex_flags(channel) + tangent_channel.claude_flags(tmp)
             self.assertNotIn(channel.token, " ".join(flags) + (Path(tmp) / "team-mcp.json").read_text())
+
+    def test_a_refused_start_says_what_to_do(self):
+        def said(code, body=b""):
+            return worker.refusal(HTTPError("", code, "", {}, io.BytesIO(body)))
+        self.assertIn("Get a new token", said(401))
+        self.assertIn("403: Board access denied. Check --team", said(403, b'{"error":{"message":"Board access denied"}}'))
+        self.assertIn("500: no reason given", said(500, b"<html>"))
+        for exc in (HTTPError("", 401, "", {}, io.BytesIO()), URLError("refused")):
+            with patch.object(worker, "main", side_effect=exc), patch("sys.stderr", io.StringIO()) as err:
+                self.assertEqual(worker.start(), 1)
+            self.assertNotIn("Traceback", err.getvalue())
 
     def test_reject_unprotected_origin(self):
         for bad in ("http://external.example", "https://foo@example.org", "https://example.org/?q=foo"):

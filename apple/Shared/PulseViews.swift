@@ -391,7 +391,7 @@ struct PulseDigestDetail: View {
 
     private func row(_ item: PulseDigestItem) -> some View {
         let ws = app.workspace
-        let who = item.userId.flatMap { ws.users[$0] }
+        let agent = item.isProject ? ws.projectUpdates[item.updateId]?.agentId : ws.initiativeUpdates[item.updateId]?.agentId
         return Button {
             if item.isProject { app.openUpdate(item.targetId, item.updateId) } else {
                 app.go(.initiative(item.targetId))
@@ -407,8 +407,8 @@ struct PulseDigestDetail: View {
                         Text(item.targetName).font(.inter(13.5, .semibold)).foregroundStyle(Color.cText).lineLimit(1)
                         Text(item.health.title).font(.inter(12, .medium)).foregroundStyle(item.health.color)
                         Spacer(minLength: 4)
-                        Avatar(user: who, size: 16)
-                        Text(who?.name ?? "Someone").font(.inter(12)).foregroundStyle(Color.cText2).lineLimit(1)
+                        AuthorAvatar(userId: item.userId, agentId: agent, size: 16)
+                        Text(ws.author(item.userId, agent: agent)?.name ?? "Someone").font(.inter(12)).foregroundStyle(Color.cText2).lineLimit(1)
                         if let at = item.createdAt { Text(DateText.relative(at)).font(.inter(12)).foregroundStyle(Color.cText3) }
                     }
                     if !item.excerpt.isEmpty {

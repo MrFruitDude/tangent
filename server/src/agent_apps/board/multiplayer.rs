@@ -1,5 +1,4 @@
 use super::*;
-use axum::extract::Query;
 use axum::response::sse::{Event, KeepAlive, Sse};
 
 pub(super) fn record(c: &Connection, w: &Work, v: &Viewer, action: &str, now: i64) -> Result<()> {
@@ -7,10 +6,11 @@ pub(super) fn record(c: &Connection, w: &Work, v: &Viewer, action: &str, now: i6
         "INSERT OR REPLACE INTO agent_work_shared(task,state) VALUES(?,?)",
         params![w.id, json!(w.shared).to_string()],
     )?;
-    c.execute(
-        "INSERT INTO agent_work_activity VALUES(?,?,?,?,?)",
-        params![w.id, w.version, v.id(), action, now],
-    )?;
+    let action = match v {
+        Viewer::Owner(Person { via: Some(app), .. }) => format!("{action} through {app}"),
+        _ => action.to_owned(),
+    };
+    c.execute("INSERT INTO agent_work_activity VALUES(?,?,?,?,?)", params![w.id, w.version, v.id(), action, now])?;
     Ok(())
 }
 
@@ -36,29 +36,31 @@ pub(super) fn validate_pr(link: String) -> Result<String> {
 #[serde(deny_unknown_fields)]
 pub(crate) struct Profile {
     role: String,
+    #[serde(default)]
     specialties: String,
+    #[serde(default)]
     preferences: String,
 }
 
 pub(crate) async fn register(State(store): State<Arc<Store>>, h: HeaderMap, Path(team): Path<String>, Json(p): Json<Profile>) -> Result<Json<Value>> {
-    let v = Viewer::from(&store, &h)?;
+    set_profile(&store, &Viewer::from(&store, &h)?, &team, p).map(Json)
+}
+
+pub(super) fn set_profile(store: &Store, v: &Viewer, team: &str, p: Profile) -> Result<Value> {
     if !matches!(v, Viewer::Worker(_)) {
         return Err(DENIED);
     }
     if p.role.trim().is_empty() || p.role.len() > 80 || p.specialties.len() > 320 || p.preferences.len() > 320 {
-        return Err(Error(StatusCode::BAD_REQUEST, "Check role and profile length"));
+        return Err(Error(StatusCode::BAD_REQUEST, "Check role and profile length: at most 80 bytes for role, 320 for the others"));
     }
     // Other people's agents read this.
     [&p.role, &p.specialties, &p.preferences].into_iter().try_for_each(|text| secrets::refuse(text))?;
     store.with_conn(|c| {
-        if !v.access(c)?.sees_team(&team) {
+        if !v.access(c)?.sees_team(team) {
             return Err(HIDDEN);
         }
-        c.execute(
-            "INSERT OR REPLACE INTO agent_work_profiles VALUES(?,?,?)",
-            params![team, v.id(), json!(p).to_string()],
-        )?;
-        Ok(Json(json!(p)))
+        c.execute("INSERT OR REPLACE INTO agent_work_profiles VALUES(?,?,?)", params![team, v.id(), json!(p).to_string()])?;
+        Ok(json!(p))
     })
 }
 
@@ -68,98 +70,17 @@ pub(crate) async fn profiles(State(store): State<Arc<Store>>, h: HeaderMap, Path
         if !v.access(c)?.sees_team(&team) {
             return Err(HIDDEN);
         }
+        let by = asker(c, &v)?;
         let mut q = c.prepare("SELECT worker,profile FROM agent_work_profiles WHERE team=?")?;
         let mut result = json!({});
         for row in q.query_map([&team], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))? {
             let (id, profile) = row?;
-            if eligible(c, &id, &team).is_ok() {
+            if eligible(c, &id, &team, &by).is_ok() {
                 result[&id] = serde_json::from_str(&profile).map_err(|_| HIDDEN)?;
             }
         }
         Ok(([(axum::http::header::CACHE_CONTROL, "private, no-store")], Json(result)))
     })
-}
-
-pub(super) fn media(c: &Connection, task: &str, round: i64) -> Result<Value> {
-    let mut q = c.prepare(
-        "SELECT f.id,f.filename,m.actor,m.version FROM agent_work_media m JOIN files f ON f.id=m.file_id WHERE m.task=? AND m.version>? ORDER BY m.version",
-    )?;
-    let rows = q.query_map(params![task, round], |r| {
-        Ok(json!({"id":r.get::<_,String>(0)?,"filename":r.get::<_,String>(1)?,"actor":r.get::<_,String>(2)?,"version":r.get::<_,i64>(3)?}))
-    })?;
-    Ok(Value::Array(rows.collect::<rusqlite::Result<Vec<_>>>()?))
-}
-
-#[derive(Deserialize)]
-pub(crate) struct Upload {
-    version: Option<i64>,
-    round: Option<i64>,
-    lease: Option<String>,
-}
-
-pub(crate) async fn proof(
-    State(store): State<Arc<Store>>,
-    h: HeaderMap,
-    Path(id): Path<String>,
-    Query(u): Query<Upload>,
-    bytes: axum::body::Bytes,
-) -> Result<Json<Value>> {
-    let v = Viewer::from(&store, &h)?;
-    if !matches!(v, Viewer::Worker(_)) {
-        return Err(DENIED);
-    }
-    let w = store.with_conn(|c| read(c, &v, Some(&id)))?.pop().ok_or(HIDDEN)?;
-    let active = if w.worker == v.id() {
-        w.summary.is_none()
-    } else {
-        w.mates.iter().any(|m| m.id == v.id() && m.status == "working")
-    };
-    // Check before storing up to 25 MB for a process that has to stop. `apply` checks again.
-    store.with_conn(|c| channel::hold(c, &w.id, v.id(), u.lease.as_deref(), store.now_ms()))?;
-    let cmd = Command {
-        version: u.version,
-        round: u.round,
-        lease: u.lease,
-        action: Action::Attach { file: String::new() },
-    };
-    current(&w, &cmd)?;
-    if !(w.status == "working" || w.status == "question" && w.worker != v.id()) || !active {
-        return Err(STALE);
-    }
-    let (kind, name) = match crate::files::sniff_image(&bytes) {
-        Some("image/png") => ("image/png", "Screenshot.png"),
-        Some("image/jpeg") => ("image/jpeg", "Screenshot.jpg"),
-        _ if bytes.len() >= 16 && &bytes[4..8] == b"ftyp" => match &bytes[8..12] {
-            b"qt  " => ("video/quicktime", "Recording.mov"),
-            b"mp41" | b"mp42" | b"isom" | b"iso2" | b"avc1" | b"M4V " => ("video/mp4", "Recording.mp4"),
-            _ => return Err(Error(StatusCode::UNSUPPORTED_MEDIA_TYPE, "Use MP4 or MOV")),
-        },
-        _ => return Err(Error(StatusCode::UNSUPPORTED_MEDIA_TYPE, "Use PNG, JPEG, MP4 or MOV")),
-    };
-    let file = crate::files::save(&store, &bytes, kind, name, Some(v.id())).map_err(|(code, _)| Error(code, "Could not store proof"))?;
-    let file = file["id"].as_str().ok_or(HIDDEN)?;
-    let result = apply(
-        &store,
-        &v,
-        &id,
-        Command {
-            action: Action::Attach { file: file.into() },
-            ..cmd
-        },
-    );
-    if result.is_err() {
-        store.with_conn(|c| c.execute("DELETE FROM files WHERE id=?", [file]))?;
-    }
-    result.map(Json)
-}
-
-// A guessed file ID, a signed link or a Markdown reference cannot grant access to board media.
-pub(crate) fn proof_access(store: &Store, h: &HeaderMap, id: &str) -> rusqlite::Result<Option<bool>> {
-    let task = store.with_conn(|c| {
-        c.query_row("SELECT task FROM agent_work_media WHERE file_id=?", [id], |r| r.get::<_, String>(0))
-            .optional()
-    })?;
-    Ok(task.map(|task| Viewer::from(store, h).is_ok_and(|v| store.with_conn(|c| read(c, &v, Some(&task))).is_ok_and(|rows| !rows.is_empty()))))
 }
 
 pub(crate) fn worker(store: &Store, caller: &compat::Caller) -> bool {
@@ -174,12 +95,19 @@ pub(crate) fn queue(store: &Store, caller: &compat::Caller) -> std::result::Resu
 }
 
 pub(crate) fn command(store: &Store, caller: &compat::Caller, args: &serde_json::Map<String, Value>) -> std::result::Result<Value, String> {
-    let mut fields = args.clone();
-    let Some(Value::String(id)) = fields.remove("id") else {
-        return Err("Task ID required".into());
-    };
-    let cmd = serde_json::from_value(Value::Object(fields)).map_err(|_| "Invalid task command")?;
-    apply(store, &Viewer::Worker(caller.clone()), &id, cmd).map_err(|e| e.1.into())
+    let (id, fields) = tools::split(args)?;
+    let cmd: Command = tools::parse(fields)?;
+    let started = matches!(cmd.action, Action::Claim { .. } | Action::Resume { .. });
+    let v = Viewer::Worker(caller.clone());
+    let done = apply(store, &v, &id, cmd).map_err(|e| e.1)?;
+    if !started {
+        return Ok(tools::saved(&done));
+    }
+    let mut item = store.with_conn(|c| tools::full(c, &v, &id, 0, store.now_ms())).map_err(|e| e.1)?;
+    if !done["lease"].is_null() {
+        item["lease"] = done["lease"].clone();
+    }
+    Ok(item)
 }
 
 // Subscribe before taking a snapshot. Wake-ups coalesce. Every reconnect starts with the current
@@ -201,10 +129,13 @@ pub(crate) fn stream(store: Arc<Store>, headers: HeaderMap) -> Response {
                 .with_conn(|c| {
                     read(c, &v, None)?
                         .into_iter()
-                        .map(|w| channel::newest(c, &w.id, &v).map(|seq| (w.id, w.version, seq)))
+                        .map(|w| channel::newest(c, &w, &v).map(|seq| (w.id, w.version, seq)))
                         .collect::<Result<Vec<_>>>()
                 })
                 .ok()?;
+            // Shows people which agents are there. It never counts as someone who can be woken.
+            let now = store.now_ms();
+            let _ = store.with_conn(|c| events::here(c, v.id(), now));
             if previous.as_ref() == Some(&versions) {
                 continue;
             }

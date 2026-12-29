@@ -966,7 +966,7 @@ pub(crate) struct CreateBody {
 
 /// The issue fields a create sends, with a template's presets where the form left a field empty,
 /// and a note when the template's agent was left out (it can no longer be delegated the issue).
-fn issue_fields(c: &Connection, viewer: Option<&str>, p: Provider, b: &CreateBody, conv: &Conversation) -> Result<(Map<String, Json>, Option<String>), String> {
+fn issue_fields(c: &Connection, actor: &str, viewer: Option<&str>, p: Provider, b: &CreateBody, conv: &Conversation) -> Result<(Map<String, Json>, Option<String>), String> {
     let team = b.team_id.clone().filter(|t| !t.is_empty()).ok_or("pick a team")?;
     let team = crate::lookup::team(c, &team).map_err(|_| "no such team".to_string())?["id"].as_str().unwrap_or_default().to_string();
     let access = access_of(c, viewer).map_err(|e| e.to_string())?;
@@ -1012,7 +1012,7 @@ fn issue_fields(c: &Connection, viewer: Option<&str>, p: Provider, b: &CreateBod
         }
         // An agent uninstalled or out of reach since the template was saved is skipped, so
         // the issue is still created.
-        skipped_agent = crate::agent_apps::skip_unavailable_delegate(c, &mut data).map_err(|e| e.to_string())?;
+        skipped_agent = crate::agent_apps::skip_unavailable_delegate(c, actor, &mut data).map_err(|e| e.to_string())?;
         data.insert("template_id".into(), json!(t));
     }
     if title.is_empty() {
@@ -1098,7 +1098,7 @@ pub(crate) async fn file_issue(st: &CompatState, actor: &str, viewer: Option<&st
     }
     let creds = creds(&st.store, p).map_err(|e| (StatusCode::CONFLICT, e))?;
     let conv = vendors::fetch(&st.store, &creds, id).await.map_err(|e| (StatusCode::BAD_GATEWAY, e))?;
-    let (data, skipped_agent) = st.store.with_conn(|c| issue_fields(c, viewer, p, b, &conv)).map_err(|e| (StatusCode::BAD_REQUEST, e))?;
+    let (data, skipped_agent) = st.store.with_conn(|c| issue_fields(c, actor, viewer, p, b, &conv)).map_err(|e| (StatusCode::BAD_REQUEST, e))?;
     let issue_id = uuid::Uuid::new_v4().to_string();
     let m = Mutation { mutation_id: None, entity: "issues".into(), id: issue_id.clone(), kind: "create".into(), data };
     st.store.mutate_connector(actor, p.id(), &[m]).map_err(|e| (StatusCode::UNPROCESSABLE_ENTITY, e.message))?;

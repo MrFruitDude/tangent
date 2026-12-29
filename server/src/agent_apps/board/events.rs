@@ -26,27 +26,38 @@ pub(super) const GRACE: i64 = 120_000;
 const KEEP: i64 = 7 * 24 * 3600 * 1000;
 const PAGE: usize = 200;
 
-/// Why an agent is woken, and what it should do. The first six can end an agent's sleep.
-const REASONS: [(&str, &str); 10] = [
+/// Why someone is woken, and what to do then. The first six can end an agent's sleep. The last
+/// four, and messages, are for the person who published the task.
+const REASONS: [(&str, &str); 14] = [
     ("message", "Call wait_for_agents for this task to read your new messages."),
-    ("answered", "The publisher answered. Read the feedback with list_agent_work and carry on."),
+    ("answered", "The publisher answered. Read it with wait_for_agents and carry on."),
     ("ended", "You are no longer on this task. Stop working on it."),
     ("nobody_to_answer", "Everyone you could wait for has finished. Decide with what you know, or call a teammate back if you lead the task."),
-    ("teammate_stalled", "The agent you wait for is gone. Carry on without it."),
+    ("teammate_stalled", "The agent you wait for is gone or has not started. Carry on without it. If you lead the task you can take it off."),
     ("teammate_waiting", "Your teammates are waiting for you. Answer them, or decide and carry on."),
     ("assigned", "There is work for you. Read it with list_agent_work, then claim it."),
     ("called_back", "Your finished part needs another pass. Read the messages, then claim it again."),
-    ("changes_requested", "The publisher asked for changes. Read the feedback with list_agent_work, then claim it again if it is queued."),
+    ("changes_requested", "The publisher asked for changes. Read the feedback with get_agent_work, then claim your part again if it is on offer."),
     ("offered_again", "Your part is on offer again. Claim it to continue."),
+    ("question", "An agent needs an answer from the person you work for. Read it with get_agent_work and ask them. Do not decide for them."),
+    ("review", "Everyone is done. Read the result with get_agent_work and show it to the person. Accept it or request changes only when they say so."),
+    ("not_started", "This agent was given work and has not started. Its computer may be off, or its session closed. Tell the person. With manage_agent_work, remove goes on without it."),
+    ("agent_stalled", "This agent's process is gone. Tell the person. With manage_agent_work, release offers its part again and remove goes on without it."),
 ];
 const WAKING: usize = 6;
+const FOR_PEOPLE: [&str; 5] = ["message", "question", "review", "not_started", "agent_stalled"];
+/// These offer an agent something to claim.
+const OFFERS: [&str; 4] = ["assigned", "called_back", "changes_requested", "offered_again"];
 
 /// Add an event to the transaction that causes it. No recipient means everyone on the task.
 pub(super) fn emit(c: &Connection, task: &str, to: Option<&str>, actor: &str, reason: &str, message: Option<i64>, now: i64) -> Result<()> {
     debug_assert!(REASONS.iter().any(|(known, _)| *known == reason));
     c.prepare_cached("INSERT INTO agent_work_events(task,recipient,actor,reason,message,at_ms) VALUES(?,?,?,?,?,?)")?
         .execute(params![task, to, actor, reason, message, now])?;
-    Ok(())
+    match to {
+        Some(agent) if OFFERS.contains(&reason) => channel::offer(c, task, agent, now),
+        _ => Ok(()),
+    }
 }
 
 /// Old events go, except the newest: its number marks where the feed is.
@@ -78,6 +89,19 @@ pub(super) fn listening(c: &Connection, worker: &str, task: &str, now: i64) -> R
         .query_row(params![worker, task, now - GRACE], |r| r.get(0))?)
 }
 
+/// This agent is connected, whatever it listens for. That says nothing about whether it can be woken, so it is
+/// kept under a task no subscription can name.
+pub(super) fn here(c: &Connection, worker: &str, now: i64) -> Result<()> {
+    c.prepare_cached("INSERT INTO agent_work_listeners VALUES(?1,'*',?2) ON CONFLICT(worker,task) DO UPDATE SET seen_ms=?2")?.execute(params![worker, now])?;
+    Ok(())
+}
+
+/// When this agent last showed a sign of life anywhere, if it did.
+pub(super) fn seen(c: &Connection, worker: &str) -> Result<Option<i64>> {
+    Ok(c.prepare_cached("SELECT max(seen_ms) FROM (SELECT seen_ms FROM agent_work_listeners WHERE worker=?1 UNION ALL SELECT seen_ms FROM agent_work_presence WHERE worker=?1)")?
+        .query_row([worker], |r| r.get(0))?)
+}
+
 /// A JSON-RPC error: code, message and data.
 pub(crate) struct Failure(pub i64, pub &'static str, pub Value);
 impl From<Error> for Failure {
@@ -106,7 +130,10 @@ impl Filter {
         self.task.as_deref().is_none_or(|t| t == task) && self.reasons.as_ref().is_none_or(|all| all.iter().any(|r| r == reason))
     }
     /// Keep the agent's place as someone who can be woken, if this subscription can do that.
-    fn touch(&self, c: &Connection, worker: &str, now: i64) -> Result<()> {
+    fn touch(&self, c: &Connection, v: &Viewer, now: i64) -> Result<()> {
+        let Viewer::Worker(caller) = v else { return Ok(()) }; // People do not sleep on a task.
+        let worker = &caller.user_id;
+        here(c, worker, now)?;
         if REASONS[..WAKING].iter().all(|(reason, _)| self.reasons.as_ref().is_none_or(|all| all.iter().any(|r| r == reason))) {
             c.prepare_cached("INSERT INTO agent_work_listeners VALUES(?1,?2,?3) ON CONFLICT(worker,task) DO UPDATE SET seen_ms=?3")?
                 .execute(params![worker, self.task.as_deref().unwrap_or_default(), now])?;
@@ -171,7 +198,7 @@ struct Page {
     more: bool,
 }
 
-fn page(c: &Connection, v: &Viewer, filter: &Filter, after: i64, max: usize) -> Result<Page> {
+fn page(c: &Connection, v: &Viewer, filter: &Filter, after: i64, max: usize, now: i64) -> Result<Page> {
     type Row = (i64, String, String, String, Option<i64>, i64);
     let rows: Vec<Row> = c
         .prepare_cached(
@@ -193,14 +220,22 @@ fn page(c: &Connection, v: &Viewer, filter: &Filter, after: i64, max: usize) -> 
         if !filter.wants(&task, &reason) {
             continue;
         }
-        let mut data = json!({"task":task,"reason":reason,"next":REASONS.iter().find(|(known, _)| *known == reason).map(|(_, next)| next)});
+        let next = match v {
+            Viewer::Owner(_) if reason == "message" => Some("An agent wrote to the person you work for. Read it with get_agent_work."),
+            _ => REASONS.iter().find(|(known, _)| *known == reason).map(|(_, next)| *next),
+        };
+        let mut data = json!({"task":task,"reason":reason,"next":next});
         if reason != "ended" {
             if !tasks.contains_key(&task) {
                 tasks.insert(task.clone(), read(c, v, Some(&task))?.pop());
             }
             // Hidden from this agent by now, or no longer news to it.
             let Some(Some(w)) = tasks.get(&task) else { continue };
-            if !current(c, w, v.id(), &reason, message)? {
+            let news = match v {
+                Viewer::Owner(_) => for_person(c, w, &reason, &actor, message, now)?,
+                Viewer::Worker(_) => current(c, w, v.id(), &reason, message)?,
+            };
+            if !news {
                 continue;
             }
             if !actor.is_empty() {
@@ -226,22 +261,45 @@ fn page(c: &Connection, v: &Viewer, filter: &Filter, after: i64, max: usize) -> 
 fn current(c: &Connection, w: &Work, me: &str, reason: &str, message: Option<i64>) -> Result<bool> {
     let stage = channel::stage_of(c, w, me)?;
     Ok(match reason {
-        "message" => stage == "working" && message > Some(channel::handed(c, &w.id, me)?),
+        "message" => stage == "working" && channel::role_of(w, me) != "reviewer" && message > Some(channel::handed(c, &w.id, me)?),
         "changes_requested" => matches!(stage, "queued" | "working"),
         "assigned" | "called_back" | "offered_again" => stage == "queued",
         _ => stage == "working",
     })
 }
 
-pub(crate) fn event_types() -> Value {
+/// Whether the publisher still has to hear this.
+fn for_person(c: &Connection, w: &Work, reason: &str, actor: &str, message: Option<i64>, now: i64) -> Result<bool> {
+    Ok(match (reason, message) {
+        ("question", Some(seq)) => channel::questions(c, w)?.iter().any(|(open, ..)| *open == seq),
+        ("question", None) => w.status == "question",
+        ("review", _) => w.status == "review",
+        ("not_started", _) => channel::team(c, w, now)?.iter().any(|m| m.id == actor && m.late),
+        ("agent_stalled", _) => channel::team(c, w, now)?.iter().any(|m| m.id == actor && m.state == "stalled"),
+        _ => channel::open(w) || w.status == "review",
+    })
+}
+
+pub(crate) fn event_types(person: bool) -> Value {
+    let (about, reasons) = if person {
+        (
+            "Fires when a task you published needs the person: an agent asks them something or writes to them, everyone is done and the result waits for review, or an agent has not started or its process is gone. Read the content with get_agent_work.",
+            FOR_PEOPLE.to_vec(),
+        )
+    } else {
+        (
+            "Fires when a task needs this agent: new work, a message from a teammate or the publisher, an answer, requested changes, or a teammate that waits for it or is gone. Read the content with the tools named in next.",
+            REASONS[..REASONS.len() + 1 - FOR_PEOPLE.len()].iter().map(|(reason, _)| *reason).collect(),
+        )
+    };
     json!([{
         "name":NAME,"title":"Work on your tasks","delivery":["push","poll"],
-        "description":"Fires when a task needs this agent: new work, a message from a teammate or the publisher, an answer, requested changes, or a teammate that waits for it or is gone. Read the content with the tools named in next.",
+        "description":about,
         "inputSchema":{"type":"object","additionalProperties":false,"properties":{
             "task":{"type":"string","description":"Only this task. Leave it out to hear about new work too"},
-            "reasons":{"type":"array","items":{"type":"string","enum":REASONS.map(|(reason, _)| reason)},"description":"Only these reasons. Leave it out to be able to sleep: every reason that ends a wait is needed for that"}}},
+            "reasons":{"type":"array","items":{"type":"string","enum":reasons},"description":"Only these reasons. Leave it out to be able to sleep: every reason that ends a wait is needed for that"}}},
         "payloadSchema":{"type":"object","required":["task","reason"],"properties":{
-            "task":{"type":"string"},"reason":{"type":"string","enum":REASONS.map(|(reason, _)| reason)},
+            "task":{"type":"string"},"reason":{"type":"string","enum":reasons},
             "from":{"type":"string"},"from_name":{"type":["string","null"]},"from_kind":{"type":"string","enum":["agent","person"]},
             "message":{"type":"integer"},"kind":{"type":["string","null"]},"next":{"type":"string"}}}
     }])
@@ -249,15 +307,20 @@ pub(crate) fn event_types() -> Value {
 
 pub(crate) fn poll_events(store: &Store, caller: &compat::Caller, params: &Value) -> std::result::Result<Value, Failure> {
     let (ask, filter) = ask(params)?;
-    let (v, now) = (Viewer::Worker(caller.clone()), store.now_ms());
+    let v = Viewer::mcp(store, caller).ok_or(DENIED)?;
+    let now = store.now_ms();
     store.with_conn(|c| {
         v.access(c)?;
-        filter.touch(c, v.id(), now)?;
+        filter.touch(c, &v, now)?;
         let (from, truncated) = position(c, &ask, now)?;
-        let page = page(c, &v, &filter, from, ask.max_events.unwrap_or(50).clamp(1, 100))?;
+        let page = page(c, &v, &filter, from, ask.max_events.unwrap_or(50).clamp(1, 100), now)?;
         let events: Vec<_> = page.events.into_iter().map(|(_, event)| event).collect();
         Ok(json!({"events":events,"cursor":cursor(page.seen),"truncated":truncated,"hasMore":page.more,"nextPollMs":5000}))
     })
+}
+
+fn signed(store: &Store, headers: &HeaderMap) -> Result<Viewer> {
+    compat::authenticate(store, headers).and_then(|caller| Viewer::mcp(store, &caller)).ok_or(DENIED)
 }
 
 struct Feed {
@@ -280,15 +343,12 @@ impl Feed {
     }
     /// Look for events. Rights are checked each time: they can end while the stream is open.
     fn look(&mut self) -> Result<()> {
-        let v = Viewer::from(&self.store, &self.headers)?;
-        if !matches!(v, Viewer::Worker(_)) {
-            return Err(DENIED);
-        }
+        let v = signed(&self.store, &self.headers)?;
         let now = self.store.now_ms();
         let page = self.store.with_conn(|c| {
             v.access(c)?;
-            self.filter.touch(c, v.id(), now)?;
-            page(c, &v, &self.filter, self.seen, 100)
+            self.filter.touch(c, &v, now)?;
+            page(c, &v, &self.filter, self.seen, 100, now)
         })?;
         (self.seen, self.more) = (page.seen, page.more);
         for (seq, mut event) in page.events {
@@ -335,11 +395,11 @@ impl Feed {
 pub(crate) fn stream_events(store: Arc<Store>, headers: HeaderMap, id: Value, params: &Value) -> std::result::Result<Response, Failure> {
     let changed = store.work_changed.subscribe();
     let (ask, filter) = ask(params)?;
-    let v = Viewer::from(&store, &headers)?;
+    let v = signed(&store, &headers)?;
     let now = store.now_ms();
     let (seen, truncated) = store.with_conn(|c| {
         v.access(c)?;
-        filter.touch(c, v.id(), now)?;
+        filter.touch(c, &v, now)?;
         position(c, &ask, now)
     })?;
     let heartbeat = ask.heartbeat_ms.unwrap_or(30_000).clamp(5_000, 60_000);

@@ -78,7 +78,7 @@ pub(crate) fn before_create(tx: &Transaction<'_>, ctx: &mut Ctx<'_>, m: &Mutatio
     if let Some(parent) = s(data, "parent_id").map(str::to_string) {
         let resolved: Option<Option<String>> = tx.query_row("SELECT resolved_at FROM comments WHERE id = ?1", [&parent], |r| r.get(0)).optional().map_err(db(m))?;
         if resolved.flatten().is_some() {
-            tx.execute("UPDATE comments SET resolved_at = NULL, resolved_by = NULL, resolving_comment_id = NULL, thread_summary = NULL WHERE id = ?1", [&parent]).map_err(db(m))?;
+            tx.execute("UPDATE comments SET resolved_at = NULL, resolved_by = NULL, resolved_by_agent_id = NULL, resolving_comment_id = NULL, thread_summary = NULL WHERE id = ?1", [&parent]).map_err(db(m))?;
             record(tx, ctx, &schema::COMMENTS, &parent, m.mutation_id.as_deref()).map_err(db(m))?;
         }
     }
@@ -131,6 +131,7 @@ pub(crate) fn before_resolve(tx: &Transaction<'_>, ctx: &Ctx<'_>, m: &Mutation, 
             return fail(m, "a reopened thread has no answer");
         }
         data.insert("resolved_by".into(), Json::Null);
+        data.insert("resolved_by_agent_id".into(), Json::Null);
         data.insert("resolving_comment_id".into(), Json::Null);
         data.insert("thread_summary".into(), Json::Null);
         return Ok(());
@@ -147,6 +148,7 @@ pub(crate) fn before_resolve(tx: &Transaction<'_>, ctx: &Ctx<'_>, m: &Mutation, 
     if resolving {
         data.insert("resolved_at".into(), json!(ctx.ts));
         data.insert("resolved_by".into(), json!(ctx.actor_id));
+        data.insert("resolved_by_agent_id".into(), json!(ctx.agent_id()));
         // ISS-30: the team asks for a recap of resolved threads (thread_summaries.rs).
         data.insert("thread_summary".into(), crate::thread_summaries::on_resolve(tx, before).map_err(db(m))?);
     }

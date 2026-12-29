@@ -45,6 +45,9 @@ use std::time::Duration;
 pub struct Config {
     /// Base URL used in `Issue.url`, webhook payloads and the OAuth pages.
     pub public_url: String,
+    /// Whether this server can send mail. Without it the sign-in pages ask for a token instead of
+    /// offering a code that never arrives. Set from the sign-in settings (`api::router_full`).
+    pub mail: bool,
     /// A shared public app directory chosen by this operator. Opened explicitly in a browser.
     pub marketplace_url: Option<String>,
     /// Delay before each webhook retry. Linear retries after a minute, an hour and six hours.
@@ -90,10 +93,20 @@ pub struct Config {
     pub atlassian_gateway: String,
 }
 
+/// The address to name for a server that listens on `addr`. "Every address" (`0.0.0.0`) is none that
+/// a client can check a sign-in against, so this computer's own is named instead.
+pub fn reachable(addr: &str) -> String {
+    match addr.parse::<std::net::SocketAddr>() {
+        Ok(a) if a.ip().is_unspecified() => format!("127.0.0.1:{}", a.port()),
+        _ => addr.to_string(),
+    }
+}
+
 impl Config {
     pub fn new(public_url: impl Into<String>) -> Self {
         Self {
             public_url: public_url.into().trim_end_matches('/').to_string(),
+            mail: true,
             marketplace_url: None,
             webhook_retries: vec![Duration::from_secs(60), Duration::from_secs(3600), Duration::from_secs(6 * 3600)],
             webhook_timeout: Duration::from_secs(10),
@@ -117,7 +130,7 @@ impl Config {
 
     /// `TANGENT_PUBLIC_URL`, else derived from the listen address.
     pub fn from_env(addr: &str) -> Self {
-        let mut c = Self::new(std::env::var("TANGENT_PUBLIC_URL").ok().filter(|s| !s.is_empty()).unwrap_or_else(|| format!("http://{addr}")));
+        let mut c = Self::new(std::env::var("TANGENT_PUBLIC_URL").ok().filter(|s| !s.is_empty()).unwrap_or_else(|| format!("http://{}", reachable(addr))));
         c.marketplace_url = std::env::var("TANGENT_MARKETPLACE_URL").ok().and_then(|s| apps::marketplace_url(s.trim()));
         c.github_webhook_secret = std::env::var("TANGENT_GITHUB_WEBHOOK_SECRET").ok().filter(|s| !s.is_empty());
         // Webhook retry delays in seconds (`60,3600,21600` by default; empty for none) and the
@@ -390,6 +403,11 @@ async fn graphql(State(st): State<CompatState>, headers: HeaderMap, body: Bytes)
         Ok(a) => a,
         Err(e) => return error_response(StatusCode::INTERNAL_SERVER_ERROR, "internal error", &e.to_string()),
     };
+    // Which of the person's agents this is, when it says so (`Tangent-Agent`, agent_identity.rs).
+    let agent = match crate::agent_identity::from_headers(&st.store, &caller.user_id, &headers) {
+        Ok(a) => a,
+        Err(e) => return error_response(StatusCode::BAD_REQUEST, "invalid input", &format!("Tangent-Agent: {e}")),
+    };
     // The caller's plan (`limits::Plans`): by email, OAuth app, or role.
     let (email, role): (Option<String>, Option<String>) = st
         .store
@@ -414,7 +432,7 @@ async fn graphql(State(st): State<CompatState>, headers: HeaderMap, body: Bytes)
     }
     let status = verdict.status(&caller.user_id, plan);
     let env = Env { store: st.store.clone(), config: st.config.clone(), caller, access, file_url_ttl: uploads::link_ttl(&headers), cache: RequestCache::per_request() };
-    let response = schema::SCHEMA.execute(request.data(env).data(status)).await;
+    let response = crate::agent_identity::writing_as_async(agent, schema::SCHEMA.execute(request.data(env).data(status))).await;
     let mut res = Json(response).into_response();
     verdict.headers(res.headers_mut());
     set_plan_header(&mut res, plan);

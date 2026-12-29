@@ -84,19 +84,20 @@ public struct UndoEntry: Sendable, Equatable {
 public struct DescriptionVersion: Decodable, Hashable, Sendable, Identifiable {
     public var at: String
     public var actorId: String?
+    public var agentId: String?
     public var description: String
     public var current: Bool
 
-    public var id: String { at + "|" + (actorId ?? "") }
+    public var id: String { at + "|" + (agentId ?? actorId ?? "") }
     public var date: Date { Dates.parse(at) ?? .distantPast }
 
-    public init(at: String, actorId: String?, description: String, current: Bool) {
-        (self.at, self.actorId, self.description, self.current) = (at, actorId, description, current)
+    public init(at: String, actorId: String?, agentId: String? = nil, description: String, current: Bool) {
+        (self.at, self.actorId, self.agentId, self.description, self.current) = (at, actorId, agentId, description, current)
     }
 
     enum CodingKeys: String, CodingKey {
         case at, description, current
-        case actorId = "actor_id"
+        case actorId = "actor_id", agentId = "agent_id"
     }
 }
 

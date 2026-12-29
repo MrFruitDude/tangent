@@ -261,6 +261,8 @@ pub static ISSUES: Entity = Entity {
         // not an `actor=app` install), so activity reads "created the issue via <app>"
         // (`store::Ctx::via`, set in the create itself).
         ro("created_via", Json),
+        // The creator's agent that filed it (agent_identity.rs).
+        ro("agent_id", Text),
         // Provenance (templates.rs): the template that made it (kept after the template is
         // deleted) and where it came in (`ISSUE_SOURCES`). Set on create only.
         w("template_id", Text),
@@ -319,6 +321,11 @@ pub static COMMENTS: Entity = Entity {
         w("anchor_offset", Int),
         // A comment on a page (documents.rs).
         w("document_id", Text),
+        // The author's agent that wrote it (agent_identity.rs), and `{agent_id}` when the text
+        // was last changed by someone else on the author's side (null: by the person).
+        ro("agent_id", Text),
+        ro("edited_by", Json),
+        ro("resolved_by_agent_id", Text),
     ],
 };
 
@@ -425,6 +432,7 @@ pub static PROJECT_UPDATES: Entity = Entity {
         ro("created_at", Text),
         ro("updated_at", Text),
         ro("edited_at", Text),
+        ro("agent_id", Text),
     ],
 };
 
@@ -556,6 +564,8 @@ pub static NOTIFICATIONS: Entity = Entity {
         w("deleted_at", Text),
         // Notifications about a page (documents.rs).
         ro("document_id", Text),
+        // The actor's agent that did it (agent_identity.rs).
+        ro("agent_id", Text),
     ],
 };
 
@@ -707,6 +717,8 @@ pub static RECURRING_ISSUES: Entity = Entity {
 /// Entities in dependency order (parents first), which is also bootstrap order.
 pub static ENTITIES: &[&Entity] = &[
     &USERS,
+    // The agents that work for them (agent_identity.rs).
+    &crate::agent_identity::AGENT_IDENTITIES,
     // The workspace's own settings row (workspace.rs).
     &crate::workspace::WORKSPACE,
     &TEAMS,
@@ -992,6 +1004,13 @@ pub const ADDED_COLUMNS: &[(&str, &str, &str)] = &[
     // Agent apps (agent_apps/).
     ("users", "agent", "TEXT"),
     ("issues", "delegate_id", "TEXT"),
+    // Which of a person's agents wrote it (agent_identity.rs).
+    ("ops", "agent_id", "TEXT"),
+    ("issues", "agent_id", "TEXT"),
+    ("comments", "agent_id", "TEXT"),
+    ("comments", "edited_by", "TEXT"),
+    ("comments", "resolved_by_agent_id", "TEXT"),
+    ("notifications", "agent_id", "TEXT"),
     // Project statuses, label groups and team labels (project_taxonomy.rs).
     ("teams", "project_statuses_custom", "INTEGER NOT NULL DEFAULT 0"),
     ("projects", "status_id", "TEXT"),

@@ -460,8 +460,8 @@ struct LatestInitiativeUpdatePeek: View {
                     if let i = ws.initiatives[initiativeId] { HealthIcon(state: ProjectHealthState(initiative: i), size: 14) }
                     Text(u.health.title).font(.inter(13, .semibold)).foregroundStyle(u.health.color)
                     Spacer()
-                    Avatar(user: u.userId.flatMap { ws.users[$0] }, size: 16)
-                    Text(u.userId.flatMap { ws.users[$0]?.name } ?? "Someone").font(.inter(12.5, .medium)).foregroundStyle(Color.cText2)
+                    AuthorAvatar(userId: u.userId, agentId: u.agentId, size: 16)
+                    AuthorName(userId: u.userId, agentId: u.agentId, size: 12.5, color: .cText2)
                     Text(DateText.relative(u.createdAt)).font(.inter(12)).foregroundStyle(Color.cText3)
                 }
                 MarkdownEditor(text: .constant(u.body), placeholder: "", size: 13.5, editable: false)
@@ -743,7 +743,7 @@ struct InitiativeOverview: View {
                 HealthIcon(state: ProjectHealthState(initiative: i), size: 14)
                 if let u = ws.latestInitiativeUpdate(i.id) {
                     Text(u.health.title).font(.inter(13, .semibold)).foregroundStyle(u.health.color)
-                    Text("· \(u.userId.flatMap { ws.users[$0]?.name } ?? "Someone"), \(DateText.relative(u.createdAt))")
+                    Text("· \(ws.author(u.userId, agent: u.agentId)?.signature ?? "Someone"), \(DateText.relative(u.createdAt))")
                         .font(.inter(12.5)).foregroundStyle(Color.cText3)
                     Text(Workspace.plainText(u.body)).font(.inter(12.5)).foregroundStyle(Color.cText2).lineLimit(1)
                 } else {
@@ -945,7 +945,7 @@ struct InitiativeActivityLine: View {
         HStack(alignment: .firstTextBaseline, spacing: 8) {
             Glyph(name: entry.kind == "project" ? "box" : "history", size: 12).foregroundStyle(Color.cText3)
                 .alignmentGuide(.firstTextBaseline) { $0[.bottom] - 2 }
-            (Text(entry.actorId.flatMap { ws.users[$0]?.name } ?? "Someone").foregroundStyle(Color.cText2).fontWeight(.medium)
+            (Text(ws.author(entry.actorId, agent: entry.agentId)?.signature ?? "Someone").foregroundStyle(Color.cText2).fontWeight(.medium)
                 + Text(" " + text).foregroundStyle(Color.cText3))
                 .font(.inter(12.5))
             Spacer(minLength: 8)
@@ -1009,8 +1009,8 @@ struct InitiativeUpdateCard: View {
             Rectangle().fill(u.health.color).frame(width: 3)
             VStack(alignment: .leading, spacing: 12) {
                 HStack(spacing: 8) {
-                    Avatar(user: u.userId.flatMap { ws.users[$0] }, size: 20)
-                    Text(u.userId.flatMap { ws.users[$0]?.name } ?? "Someone").font(.inter(13.5, .semibold)).foregroundStyle(Color.cText)
+                    AuthorAvatar(userId: u.userId, agentId: u.agentId, size: 20)
+                    AuthorName(userId: u.userId, agentId: u.agentId, size: 13.5, weight: .semibold)
                     Text(DateText.relative(u.createdAt)).font(.inter(12)).foregroundStyle(Color.cText3)
                     if u.editedAt != nil { Text("(edited)").font(.inter(12)).foregroundStyle(Color.cText3) }
                     Spacer()
@@ -1050,7 +1050,7 @@ struct InitiativeUpdateCard: View {
         .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(focused ? Color.cAccent.opacity(0.7) : Color.cBorder, lineWidth: 1))
         .contextMenu { menuItems(u) }
         .accessibilityElement(children: .contain)
-        .accessibilityLabel("Update by \(u.userId.flatMap { ws.users[$0]?.name } ?? "someone"), \(u.health.title)")
+        .accessibilityLabel("Update by \(ws.author(u.userId, agent: u.agentId)?.signature ?? "someone"), \(u.health.title)")
     }
 
     @ViewBuilder private func menuItems(_ u: InitiativeUpdate) -> some View {

@@ -65,7 +65,7 @@ extension Workspace {
     public func reopenThread(_ rootId: String) {
         guard comments[rootId]?.isResolved == true else { return }
         submit([Mutation(entity: Comment.entity, id: rootId, kind: "update", data: ["resolved_at": .null])])
-        overwriteLocal(entity: Comment.entity, id: rootId, ["resolved_by": .null, "resolving_comment_id": .null])
+        overwriteLocal(entity: Comment.entity, id: rootId, ["resolved_by": .null, "resolved_by_agent_id": .null, "resolving_comment_id": .null])
     }
 
     /// The reply shown as a resolved thread's answer.
@@ -123,7 +123,7 @@ extension Workspace {
         let firstLine = c.body.split(separator: "\n").first.map(String.init) ?? ""
         let plain = firstLine.replacingOccurrences(of: #"^[#>\-*\s]+"#, with: "", options: .regularExpression)
         f.title = plain.count > 80 ? String(plain.prefix(79)) + "…" : plain
-        let author = c.userId.flatMap { users[$0]?.name } ?? "Someone"
+        let author = self.author(c.userId, agent: c.agentId)?.signature ?? "Someone"
         let quoted = c.body.split(separator: "\n", omittingEmptySubsequences: false).map { "> " + $0 }.joined(separator: "\n")
         f.description = "\(quoted)\n\n— \(author) in [\(identifier(issue))](\(commentLink(id, server: server)))"
         f.projectId = issue.projectId

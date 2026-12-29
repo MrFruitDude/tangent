@@ -190,6 +190,14 @@ pub fn migrate(conn: &Connection) -> rusqlite::Result<()> {
         // NULL: every team the install sees. Otherwise a JSON list of team ids.
         conn.execute_batch("ALTER TABLE app_installs ADD COLUMN team_reach TEXT")?;
     }
+    // Who may give the agent work (`owner`, or NULL for everyone in its teams, as before the
+    // column existed), and whether its owner paused it.
+    for (name, decl) in [("work_from", "TEXT"), ("paused", "INTEGER NOT NULL DEFAULT 0")] {
+        let has: i64 = conn.query_row("SELECT COUNT(*) FROM pragma_table_info('app_installs') WHERE name = ?1", [name], |r| r.get(0))?;
+        if has == 0 {
+            conn.execute_batch(&format!("ALTER TABLE app_installs ADD COLUMN {name} {decl}"))?;
+        }
+    }
     conn.execute_batch(MIGRATIONS)?;
     let has: i64 = conn.query_row("SELECT COUNT(*) FROM pragma_table_info('agent_sessions') WHERE name = 'unresponsive_at'", [], |r| r.get(0))?;
     if has == 0 {
@@ -235,23 +243,51 @@ pub struct Agent {
     pub mentionable: bool,
     /// `app:assignable`: issues can be delegated to it.
     pub assignable: bool,
+    /// The person who connected it through the sign-in page. It works with their access and stops
+    /// when their account does. `None` for an app an admin installed for the workspace.
+    pub owner: Option<String>,
+    /// Only its owner may give it work.
+    pub private: bool,
+    pub paused: bool,
+}
+impl Agent {
+    /// Whether `user` may give it work: a person, or an agent that belongs to the same person.
+    pub fn works_for(&self, c: &Connection, user: &str) -> rusqlite::Result<bool> {
+        Ok(!self.private || self.owner.is_some() && (self.owner.as_deref() == Some(user) || agent(c, user)?.is_some_and(|a| a.owner == self.owner)))
+    }
 }
 
 fn has_scope(scopes: &str, scope: &str) -> bool {
     scopes.split_whitespace().any(|s| s == scope)
 }
 
-/// The agent behind `user`, if that user is an installed agent app's user.
+/// The person an agent belongs to, while they may have one: an active member or admin.
+pub(crate) fn active_owner(c: &Connection, owner: Option<&str>) -> rusqlite::Result<bool> {
+    let Some(owner) = owner else { return Ok(false) };
+    Ok(crate::auth::role_of(c, owner)?.is_some_and(|role| role != "guest"))
+}
+
+/// The agent behind `user`, if that user is an installed agent app's user. An agent whose owner
+/// has left or become a guest is none.
 pub fn agent(c: &Connection, user: &str) -> rusqlite::Result<Option<Agent>> {
-    let row: Option<(String, String, String, Option<String>)> = c
+    match connected_agent(c, user)? {
+        Some(a) if a.owner.is_some() && !active_owner(c, a.owner.as_deref())? => Ok(None),
+        found => Ok(found),
+    }
+}
+
+/// `agent`, also when its owner can no longer have one, so that an admin can still remove it.
+pub(crate) fn connected_agent(c: &Connection, user: &str) -> rusqlite::Result<Option<Agent>> {
+    type Row = (String, String, String, Option<String>, bool, Option<String>, Option<String>, bool);
+    let row: Option<Row> = c
         .query_row(
-            "SELECT a.client_id, u.name, i.scopes, i.team_reach FROM oauth_apps a JOIN app_installs i ON i.client_id = a.client_id \
+            "SELECT a.client_id, u.name, i.scopes, i.team_reach, a.dynamic, i.installer_id, i.work_from, i.paused FROM oauth_apps a JOIN app_installs i ON i.client_id = a.client_id \
              JOIN users u ON u.id = a.actor_user_id WHERE a.actor_user_id = ?1 AND u.active = 1",
             [user],
-            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?, r.get(6)?, r.get(7)?)),
         )
         .optional()?;
-    Ok(row.and_then(|(client_id, name, scopes, reach)| {
+    Ok(row.and_then(|(client_id, name, scopes, reach, dynamic, installer, work_from, paused)| {
         scopes.split_whitespace().any(|s| AGENT_SCOPES.contains(&s)).then(|| Agent {
             user_id: user.to_string(),
             client_id,
@@ -259,6 +295,10 @@ pub fn agent(c: &Connection, user: &str) -> rusqlite::Result<Option<Agent>> {
             teams: reach.and_then(|r| serde_json::from_str(&r).ok()),
             mentionable: has_scope(&scopes, "app:mentionable"),
             assignable: has_scope(&scopes, "app:assignable"),
+            // An empty owner is nobody: an agent that lost the record of its person stops too.
+            owner: dynamic.then(|| installer.unwrap_or_default()),
+            private: work_from.is_some(),
+            paused,
         })
     }))
 }
@@ -278,27 +318,35 @@ pub(crate) fn sync_user(store: &crate::Store, client_id: &str) -> anyhow::Result
 }
 
 pub(crate) fn sync_user_tx(tx: &Transaction<'_>, ctx: &mut Ctx<'_>, client_id: &str) -> rusqlite::Result<()> {
-    let row: Option<(Option<String>, Option<String>, Option<Option<String>>)> = tx
+    let row: Option<(Option<String>, Option<String>, Option<Option<String>>, Option<String>, Option<bool>, Option<String>)> = tx
         .query_row(
-            "SELECT a.actor_user_id, i.scopes, CASE WHEN i.client_id IS NULL THEN NULL ELSE i.team_reach END FROM oauth_apps a LEFT JOIN app_installs i ON i.client_id = a.client_id WHERE a.client_id = ?1",
+            "SELECT a.actor_user_id, i.scopes, CASE WHEN i.client_id IS NULL THEN NULL ELSE i.team_reach END, CASE WHEN i.work_from IS NOT NULL THEN i.installer_id END, i.paused, i.installer_id FROM oauth_apps a LEFT JOIN app_installs i ON i.client_id = a.client_id WHERE a.client_id = ?1",
             [client_id],
-            |r| Ok((r.get(0)?, r.get(1)?, Some(r.get(2)?))),
+            |r| Ok((r.get(0)?, r.get(1)?, Some(r.get(2)?), r.get(3)?, r.get(4)?, r.get(5)?)),
         )
         .optional()?;
-    let Some((Some(user), scopes, reach)) = row else { return Ok(()) };
+    let Some((Some(user), scopes, reach, only, paused, owner)) = row else { return Ok(()) };
     let scopes = scopes.unwrap_or_default();
     let is_agent = scopes.split_whitespace().any(|x| AGENT_SCOPES.contains(&x));
     let value = if is_agent {
         let teams: Option<Json> = reach.flatten().and_then(|r| serde_json::from_str(&r).ok());
-        Some(
-            json!({
-                "teams": teams,
-                "mentionable": has_scope(&scopes, "app:mentionable"),
-                "assignable": has_scope(&scopes, "app:assignable"),
-                "client_id": client_id,
-            })
-            .to_string(),
-        )
+        let mut value = json!({
+            "teams": teams,
+            "mentionable": has_scope(&scopes, "app:mentionable"),
+            "assignable": has_scope(&scopes, "app:assignable"),
+            "client_id": client_id,
+        });
+        // Whose agent it is, shown next to its name.
+        if let Some(owner) = owner {
+            value["owner_id"] = json!(owner);
+        }
+        if let Some(only) = only {
+            value["only_for"] = json!(only);
+        }
+        if paused == Some(true) {
+            value["paused"] = json!(true);
+        }
+        Some(value.to_string())
     } else {
         None
     };
@@ -466,7 +514,10 @@ pub(crate) fn before_write(tx: &Transaction<'_>, ctx: &Ctx<'_>, m: &Mutation, en
             Some(t) => Some(t.to_string()),
             None => tx.query_row("SELECT team_id FROM issues WHERE id = ?1", [&m.id], |r| r.get(0)).optional().map_err(db(m))?,
         };
-        if let Some(why) = delegate_problem(tx, &d, team.as_deref()).map_err(db(m))? {
+        let before: Option<String> = tx.query_row("SELECT delegate_id FROM issues WHERE id = ?1", [&m.id], |r| r.get(0)).optional().map_err(db(m))?.flatten();
+        let new = before.as_deref() != Some(d.as_str());
+        let why = if new { handing_problem(tx, &d, team.as_deref(), ctx.actor_id) } else { delegate_problem(tx, &d, team.as_deref()) };
+        if let Some(why) = why.map_err(db(m))? {
             return fail(m, why);
         }
     }
@@ -488,14 +539,29 @@ pub fn delegate_problem(c: &Connection, user: &str, team: Option<&str>) -> rusql
     Ok(None)
 }
 
-/// Drop a template's preset agent from an issue create (`data`) when it can no longer be
-/// delegated the issue: uninstalled, mention-only, or out of the team's reach since the template
-/// was saved. The issue is still filed, without the agent, as the composer leaves out an agent
+/// Why `by` can't hand `user` an issue in `team` now: `delegate_problem`, and whether the agent
+/// takes work at the moment, and from them.
+pub fn handing_problem(c: &Connection, user: &str, team: Option<&str>, by: &str) -> rusqlite::Result<Option<String>> {
+    if let Some(why) = delegate_problem(c, user, team)? {
+        return Ok(Some(why));
+    }
+    let Some(a) = agent(c, user)? else { return Ok(None) };
+    if a.paused {
+        return Ok(Some(format!("{} is paused", a.name)));
+    }
+    if !a.works_for(c, by)? {
+        return Ok(Some(format!("{} takes work only from the person who connected it", a.name)));
+    }
+    Ok(None)
+}
+
+/// Drop a template's preset agent from an issue create (`data`) when `by` can't hand it the
+/// issue: uninstalled, mention-only, out of the team's reach, paused, or only for its owner. The issue is still filed, without the agent, as the composer leaves out an agent
 /// that isn't available. Returns a note saying which agent was skipped and why.
-pub fn skip_unavailable_delegate(c: &Connection, data: &mut Map<String, Json>) -> rusqlite::Result<Option<String>> {
+pub fn skip_unavailable_delegate(c: &Connection, by: &str, data: &mut Map<String, Json>) -> rusqlite::Result<Option<String>> {
     let Some(d) = data.get("delegate_id").and_then(Json::as_str).map(str::to_string) else { return Ok(None) };
     let team = data.get("team_id").and_then(Json::as_str).map(str::to_string);
-    let Some(why) = delegate_problem(c, &d, team.as_deref())? else { return Ok(None) };
+    let Some(why) = handing_problem(c, &d, team.as_deref(), by)? else { return Ok(None) };
     data.remove("delegate_id");
     let name: Option<String> = c.query_row("SELECT name FROM users WHERE id = ?1", [&d], |r| r.get(0)).optional()?;
     let name = name.unwrap_or_else(|| "an agent that no longer exists".into());

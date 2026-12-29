@@ -143,6 +143,7 @@ pub fn router_shared(store: Arc<Store>, config: Arc<AuthConfig>) -> Router {
         // invite code for `/accept`.
         .route("/api/invites/{id}", delete(invites::revoke))
         .route("/api/invites/{id}/accept", post(invites::accept))
+        .route("/", get(pages::home_page))
         .route("/invite/{code}", get(pages::invite_page))
         .route("/api/auth/email/start", post(email::start))
         .route("/api/auth/email/verify", post(email::verify))

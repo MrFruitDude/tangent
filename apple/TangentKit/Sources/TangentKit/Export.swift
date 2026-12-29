@@ -250,7 +250,7 @@ extension Workspace {
         return f.string(from: d)
     }
 
-    private func authorName(_ c: Comment) -> String { c.createdAs?.name ?? users[c.userId ?? ""]?.name ?? "Someone" }
+    private func authorName(_ c: Comment) -> String { c.createdAs?.name ?? author(c.userId, agent: c.agentId)?.signature ?? "Someone" }
 
     /// A thread as Markdown: the comment, its quote when inline, then its replies.
     private func threadMarkdown(_ c: Comment) -> String {
@@ -276,7 +276,7 @@ extension Workspace {
         if let e = i.estimate { props.append(("Estimate", "\(e)")) }
         if let d = i.dueDate { props.append(("Due date", d)) }
         if let p = i.parentId.flatMap({ issues[$0] }) { props.append(("Parent", "\(identifier(p)) \(p.title)")) }
-        if let c = i.creatorId.flatMap({ users[$0]?.name }) { props.append(("Created by", c)) }
+        if let c = author(i.creatorId, agent: i.agentId)?.signature { props.append(("Created by", c)) }
         props.append(("Created", Self.stamp(i.createdAt)))
         var out = "# \(identifier(i)): \(i.title)\n\n"
         out += props.map { "- **\($0.0):** \($0.1)" }.joined(separator: "\n") + "\n"
@@ -331,10 +331,10 @@ extension Workspace {
         if let d = i.dueDate { props.append("Due \(d)") }
         var doc = PrintableDocument.layout(title: "\(identifier(i)) \(i.title)", byline: props.filter { !$0.isEmpty }.joined(separator: " · "), markdown: i.description, notes: [])
         let time = { (d: Date) in Self.absoluteTime(d, timeZone: timeZone) }
-        var items: [(Date, [PrintableDocument.Block])] = [(i.createdAt, [.paragraph("**\(name(i.creatorId).isEmpty ? "Someone" : name(i.creatorId))** created the issue · \(time(i.createdAt))")])]
+        var items: [(Date, [PrintableDocument.Block])] = [(i.createdAt, [.paragraph("**\(author(i.creatorId, agent: i.agentId)?.signature ?? "Someone")** created the issue · \(time(i.createdAt))")])]
         for e in history {
             guard let text = describe(e) else { continue }
-            let who = name(e.actorId).isEmpty ? "Tangent" : name(e.actorId)
+            let who = author(e.actorId, agent: e.agentId)?.signature ?? "Tangent"
             items.append((e.date, [.paragraph("**\(who)** \(text) · \(time(e.date))")]))
         }
         for c in comments.values where c.issueId == id {

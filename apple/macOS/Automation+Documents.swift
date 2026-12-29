@@ -62,7 +62,7 @@ extension Automation {
         }
         func line(_ d: TangentKit.Document, depth: Int = 0) -> String {
             let p = ws.place(ofDocument: d.id)
-            return String(repeating: "  ", count: depth) + "\(d.title) [\(ws.placeTitle(p))] by \(d.creatorId.flatMap { ws.users[$0]?.name } ?? "-")"
+            return String(repeating: "  ", count: depth) + "\(d.title) [\(ws.placeTitle(p))] by \(ws.author(d.creatorId, agent: d.agentId)?.signature ?? "-")"
         }
         func threads(_ d: TangentKit.Document) -> [Comment] { ws.documentThreads(d.id, includeResolved: true) }
         func thread(_ d: TangentKit.Document, _ n: String) -> Comment? {
@@ -185,9 +185,9 @@ extension Automation {
         case "threads":
             guard let d = page(rest) else { return "error no page" }
             return threads(d).enumerated().map { i, c in
-                let who = c.userId.flatMap { ws.users[$0]?.name } ?? "-"
+                let who = ws.author(c.userId, agent: c.agentId)?.signature ?? "-"
                 let q = c.anchorQuote.map { " on “\($0)”" } ?? ""
-                let replies = ws.replies(to: c.id).map { r in (r.userId.flatMap { ws.users[$0]?.name } ?? "-") + ": " + r.body }
+                let replies = ws.replies(to: c.id).map { r in (ws.author(r.userId, agent: r.agentId)?.signature ?? "-") + ": " + r.body }
                 return "\(i + 1). \(who)\(q): \(c.body)" + (replies.isEmpty ? "" : " | replies: " + replies.joined(separator: "; ")) + (c.isResolved ? " [resolved]" : "")
             }.joined(separator: "\n")
         case "info":

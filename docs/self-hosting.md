@@ -13,7 +13,7 @@ host start a server for a new team in a few minutes ("Launch a team server", bel
 | An organization running a launch host | [Guided setup](#launch-a-team-server) | Managed address, sign-in and invites |
 
 Use one server and one volume per workspace. The native apps connect to the server. The root
-URL is not a browser version of the app.
+URL shows how to connect an assistant or the app. It is not a browser version of the app.
 
 ### One computer
 

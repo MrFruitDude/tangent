@@ -98,10 +98,14 @@ impl McpSession {
             assert_eq!(t["inputSchema"]["type"], "object", "{name} takes an object");
             assert!(t["inputSchema"]["properties"].is_object(), "{name} lists its properties");
         }
-        // 5. Clients that list prompts and resources whatever the server advertises get empty
-        //    lists, not errors.
+        // 5. Clients that list prompts and resources whatever the server advertises get lists,
+        //    not errors. Every prompt can be offered as a command.
         if p.lists_everything {
-            for (method, key) in [("prompts/list", "prompts"), ("resources/list", "resources"), ("resources/templates/list", "resourceTemplates")] {
+            let r = s.rpc("prompts/list", json!({})).await;
+            for q in r["result"]["prompts"].as_array().unwrap_or_else(|| panic!("{}: {r}", p.product)) {
+                assert!(q["name"].is_string() && q["description"].is_string() && q["arguments"].is_array(), "{}: {q}", p.product);
+            }
+            for (method, key) in [("resources/list", "resources"), ("resources/templates/list", "resourceTemplates")] {
                 let r = s.rpc(method, json!({})).await;
                 assert_eq!(r["result"][key], json!([]), "{}: {method} answers an empty list: {r}", p.product);
             }

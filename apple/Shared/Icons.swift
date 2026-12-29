@@ -300,32 +300,6 @@ struct Avatar: View {
     }
 }
 
-/// Keep the installing app in the byline while showing the person it credited.
-struct AuthorAvatar: View {
-    let user: User?
-    let outside: OutsideAuthor?
-    let size: CGFloat
-
-    var body: some View {
-        if let outside {
-            // An app can supply an arbitrary web host. Never attach the Tangent session.
-            AsyncImage(url: outside.portraitURL) { phase in
-                if let image = phase.image {
-                    image.resizable().scaledToFill()
-                } else {
-                    Circle().fill(Color.cAccent)
-                        .overlay(Text(outside.initials).font(.inter(size * 0.42, .semibold)).foregroundStyle(.white))
-                }
-            }
-            .frame(width: size, height: size)
-            .clipShape(Circle())
-            .accessibilityLabel(outside.name)
-        } else {
-            Avatar(user: user, size: size)
-        }
-    }
-}
-
 struct LabelDot: View {
     var color: String
     var body: some View { Circle().fill(Color(hexString: color)).frame(width: 8, height: 8) }

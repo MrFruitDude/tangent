@@ -127,6 +127,8 @@ public struct InitiativeUpdate: Record {
     public let id: String
     public var initiativeId: String
     public var userId: String?
+    /// The person's agent that posted it (`AgentIdentity.swift`).
+    public var agentId: String?
     public var health: ProjectHealth
     public var body: String
     public var createdAt: Date
@@ -141,6 +143,7 @@ public struct InitiativeUpdate: Record {
         self.id = id
         self.initiativeId = i
         self.userId = row["user_id"]?.string
+        self.agentId = row["agent_id"]?.string
         self.health = row["health"]?.string.flatMap(ProjectHealth.init(rawValue:)) ?? .onTrack
         self.body = row["body"]?.string ?? ""
         self.createdAt = Dates.parse(row["created_at"]?.string) ?? Date()
@@ -170,6 +173,7 @@ public struct InitiativeActivity: Decodable, Hashable, Sendable, Identifiable {
     public var kind: String
     public var at: String
     public var actorId: String?
+    public var agentId: String?
     public var field: String?
     public var from: JSON?
     public var to: JSON?
@@ -184,6 +188,7 @@ public struct InitiativeActivity: Decodable, Hashable, Sendable, Identifiable {
     enum CodingKeys: String, CodingKey {
         case kind, at, field, from, to, action
         case actorId = "actor_id"
+        case agentId = "agent_id"
         case projectId = "project_id"
         case updateId = "update_id"
     }

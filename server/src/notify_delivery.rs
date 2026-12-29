@@ -156,6 +156,8 @@ struct Alert {
     id: String,
     user_id: String,
     actor: Option<String>,
+    /// The actor's agent that did it (agent_identity.rs).
+    agent: Option<String>,
     kind: String,
     issue_id: Option<String>,
     comment_id: Option<String>,
@@ -170,7 +172,8 @@ struct Alert {
 
 fn urgency(c: &Connection, a: &Alert) -> Urgency {
     let cat = category_of(&a.kind);
-    if matches!(cat, "assignments" | "mentions" | "reminders") {
+    // An agent that waits for its person does nothing until they answer.
+    if matches!(cat, "assignments" | "mentions" | "reminders") || a.kind == "agent_work" {
         return Urgency::High;
     }
     if let Some(issue) = &a.issue_id {
@@ -233,11 +236,30 @@ fn summary_line(data: &Json) -> String {
     format!("{what}: {list}")
 }
 
+/// The start of a longer text, in one line.
+fn short(text: &str) -> String {
+    let one: String = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    if one.chars().count() > 140 { format!("{}…", one.chars().take(140).collect::<String>()) } else { one }
+}
+
+/// What an agent's work needs from its person (agent_apps/board/inbox.rs).
+pub(crate) fn agent_sentence(who: &str, data: &Json, short: impl Fn(&str) -> String) -> String {
+    match data["reason"].as_str() {
+        Some("question") => format!("{who} asks: {}", short(data["text"].as_str().unwrap_or_default())),
+        Some("review") => "The result of your agents is ready for review".into(),
+        Some("agent_stalled") => format!("{who} has stopped. Offer its part again or go on without it"),
+        _ => format!("{who} has not started. Its computer may be off"),
+    }
+}
+
 fn describe(c: &Connection, public_url: &str, a: &Alert) -> Text {
     let name = |id: &Option<String>| -> String {
         id.as_ref().and_then(|id| c.query_row("SELECT name FROM users WHERE id = ?1", [id], |r| r.get::<_, String>(0)).optional().ok().flatten()).unwrap_or_else(|| "Tangent".into())
     };
-    let who = name(&a.actor);
+    let who = match &a.agent {
+        Some(_) => crate::agent_identity::signature(c, a.actor.as_deref(), a.agent.as_deref()).ok().flatten().unwrap_or_else(|| name(&a.actor)),
+        None => name(&a.actor),
+    };
     let mut heading = String::new();
     let mut url = format!("{public_url}/inbox");
     if let Some(issue) = &a.issue_id
@@ -263,8 +285,7 @@ fn describe(c: &Connection, public_url: &str, a: &Alert) -> Text {
     let state_name = |id: &Json| id.as_str().and_then(|id| c.query_row("SELECT name FROM workflow_states WHERE id = ?1", [id], |r| r.get::<_, String>(0)).ok());
     let snippet = || -> String {
         let body: String = a.comment_id.as_ref().and_then(|id| c.query_row("SELECT body FROM comments WHERE id = ?1", [id], |r| r.get(0)).ok()).unwrap_or_default();
-        let one: String = body.split_whitespace().collect::<Vec<_>>().join(" ");
-        if one.chars().count() > 140 { format!("{}…", one.chars().take(140).collect::<String>()) } else { one }
+        short(&body)
     };
     let line = match a.kind.as_str() {
         "assigned" => format!("{who} assigned you"),
@@ -296,6 +317,8 @@ fn describe(c: &Connection, public_url: &str, a: &Alert) -> Text {
             format!("{} {verb}", a.data["actor"].as_str().unwrap_or("Someone"))
         }
         "pr_checks" => format!("Checks failed: {}", a.data["failing"].as_array().map(|f| f.iter().filter_map(Json::as_str).collect::<Vec<_>>().join(", ")).unwrap_or_default()),
+        // Agents' shared work (agent_apps/board/inbox.rs).
+        "agent_work" => agent_sentence(&who, &a.data, short),
         "pr_queue" => if a.data["queue"] == "added" { "Added to the merge queue".into() } else { "Removed from the merge queue".into() },
         // An update summary (pulse.rs): how many updates, and the first few with their health.
         crate::pulse::DIGEST_KIND => {
@@ -313,7 +336,7 @@ fn describe(c: &Connection, public_url: &str, a: &Alert) -> Text {
 fn alerts(c: &Connection, sql_where: &str, args: &[&dyn rusqlite::ToSql], limit: usize) -> rusqlite::Result<Vec<Alert>> {
     let sql = format!(
         "SELECT n.id, n.user_id, n.actor_id, n.kind, n.issue_id, n.comment_id, n.project_id, n.document_id, n.data, n.created_at, \
-         n.read_at IS NOT NULL, n.snoozed_until IS NOT NULL, n.deleted_at IS NOT NULL FROM notifications n WHERE {sql_where} ORDER BY n.created_at, n.rowid LIMIT {limit}"
+         n.read_at IS NOT NULL, n.snoozed_until IS NOT NULL, n.deleted_at IS NOT NULL, n.agent_id FROM notifications n WHERE {sql_where} ORDER BY n.created_at, n.rowid LIMIT {limit}"
     );
     let mut stmt = c.prepare(&sql)?;
     stmt.query_map(args, |r| {
@@ -322,6 +345,7 @@ fn alerts(c: &Connection, sql_where: &str, args: &[&dyn rusqlite::ToSql], limit:
             id: r.get(0)?,
             user_id: r.get(1)?,
             actor: r.get(2)?,
+            agent: r.get(13)?,
             kind: r.get(3)?,
             issue_id: r.get(4)?,
             comment_id: r.get(5)?,
@@ -894,6 +918,29 @@ async fn server_news(State(st): State<RouteState>, headers: HeaderMap, body: Byt
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_agents_question_is_urgent_and_quoted_everywhere() {
+        let store = crate::Store::open_memory().unwrap();
+        let mia = store.create_user("Mia", None, "#000").unwrap();
+        let coder = store.create_user("Coder", None, "#111").unwrap();
+        let (team, _) = crate::seed::create_team(&store, &mia, "TNG", "Tangent", "#000").unwrap();
+        let issue: crate::store::Mutation = serde_json::from_value(serde_json::json!({"entity":"issues","id":"i1","kind":"create","data":{"team_id":team,"title":"Checkout"}})).unwrap();
+        store.mutate(&mia, None, &[issue]).unwrap();
+        let data = serde_json::json!({"reason":"question","text":format!("Which\nregion? {}", "x".repeat(200))});
+        store
+            .write_internal(&coder, |tx, ctx| crate::inbox::notify_about(tx, ctx, &mia, "agent_work", &[crate::targets::Target::Issue("i1".into())], None, data.clone(), None))
+            .unwrap();
+        store.with_conn(|c| {
+            let a = alerts(c, "n.kind = ?1", &[&"agent_work"], 10).unwrap().remove(0);
+            let text = describe(c, "http://t", &a);
+            assert!(text.line.starts_with("Coder asks: Which region? x") && text.line.ends_with('…'), "{}", text.line);
+            assert_eq!((text.heading.as_str(), urgency(c, &a)), ("TNG-1 Checkout", Urgency::High));
+            let row = crate::store::read_row(c, &crate::schema::NOTIFICATIONS, &a.id).unwrap().unwrap();
+            let slack = crate::chat::notify::describe_notification(c, "http://t", &row).unwrap();
+            assert!(slack.contains("TNG-1") && slack.contains("Coder asks: Which"), "{slack}");
+        });
+    }
 
     #[test]
     fn old_device_tables_become_one_row_per_person_and_token() {

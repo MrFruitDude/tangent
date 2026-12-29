@@ -82,6 +82,10 @@ async fn agent_session_over_http() {
     assert_eq!(init["result"]["protocolVersion"], "2025-03-26", "a supported version is echoed");
     assert_eq!(init["result"]["serverInfo"]["name"], "tangent");
     assert!(init["result"]["capabilities"]["tools"].is_object());
+    let instructions = init["result"]["instructions"].as_str().unwrap();
+    for skill in [include_str!("../src/skills/tangent-issues.md"), include_str!("../src/skills/tangent-collaboration.md")] {
+        assert!(instructions.contains(skill));
+    }
     let (status, body) = c.raw(json!({"jsonrpc": "2.0", "method": "notifications/initialized"}), Some(&c.token.clone())).await;
     assert_eq!((status, body.as_str()), (202, ""));
 
@@ -135,9 +139,10 @@ async fn agent_session_over_http() {
     assert_eq!(issue["id"], issue_id.as_str());
     assert_eq!(issue["priority_label"], "Low");
     assert_eq!(issue["description"], "Takes 9s with 50k issues.");
-    assert_eq!(issue["creator"]["email"], "ada@example.com");
+    // An agent wrote it through Ada's connection: hers, but not passed off as her.
+    assert_eq!((issue["creator"]["kind"].as_str(), issue["creator"]["owner"]["email"].as_str()), (Some("agent"), Some("ada@example.com")));
     assert_eq!(issue["comments"][0]["body"], "Fixed by caching the bootstrap snapshot.");
-    assert_eq!(issue["comments"][0]["author"]["email"], "ada@example.com");
+    assert_eq!((issue["comments"][0]["author"]["name"].as_str(), issue["comments"][0]["author"]["owner"]["email"].as_str()), (Some("Unnamed agent"), Some("ada@example.com")));
 
     // The writes went through the op log as the token's user, so the apps receive them.
     let ops = store.ops_since(0, 100_000).unwrap();

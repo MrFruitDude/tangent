@@ -721,7 +721,7 @@ fn compose(c: &Connection, channel_id: &str, team_id: &str, template: Option<&Js
         return Ok(Ok(Composed { data, files, links, subs, customer: None, skipped_agent: None }));
     };
     let template_id = t["id"].as_str().unwrap_or_default();
-    let applied = crate::intake_addresses::apply_template(c, template_id, &mut data).map_err(|e| e.to_string())?;
+    let applied = crate::intake_addresses::apply_template(c, INBOUND_USER_ID, template_id, &mut data).map_err(|e| e.to_string())?;
     subs = applied.subs;
     let skipped_agent = applied.skipped_agent;
     // Every Ask starts in triage, whatever status the template presets.

@@ -64,6 +64,9 @@ pub static DOCUMENTS: Entity = Entity {
         ro("created_at", Text),
         ro("updated_at", Text),
         ro("updated_by", Text),
+        // Which of their agents created it, and last changed it (agent_identity.rs).
+        ro("agent_id", Text),
+        ro("updated_by_agent_id", Text),
         // Live co-editing (doc_collab.rs): the body's revision, and two commands never stored:
         // the revision a body write was based on, and a revision to roll the body back to.
         ro("revision", Int),
@@ -643,6 +646,7 @@ pub(crate) fn before_create(tx: &Transaction<'_>, ctx: &mut Ctx<'_>, m: &Mutatio
             }
             data.insert("creator_id".into(), json!(ctx.actor_id));
             data.insert("updated_by".into(), json!(ctx.actor_id));
+            data.insert("updated_by_agent_id".into(), json!(ctx.agent_id()));
             data.insert("created_at".into(), ts.clone());
             data.insert("updated_at".into(), ts);
         }
@@ -707,6 +711,7 @@ pub(crate) fn before_update(tx: &Transaction<'_>, ctx: &mut Ctx<'_>, m: &Mutatio
             if !data.is_empty() {
                 data.insert("updated_at".into(), json!(ctx.ts));
                 data.insert("updated_by".into(), json!(ctx.actor_id));
+                data.insert("updated_by_agent_id".into(), json!(ctx.agent_id()));
             }
             Ok(())
         }

@@ -373,7 +373,7 @@ fn create_issue_from(store: &Store, who: &Who, new: &NewIssue, template: Option<
         {
             data.insert("description".into(), json!(b));
         }
-        let applied = store.with_conn(|c| crate::intake_addresses::apply_template(c, t, &mut data))?;
+        let applied = store.with_conn(|c| crate::intake_addresses::apply_template(c, &who.actor, t, &mut data))?;
         // What the form said wins over the template's presets.
         if let Some(p) = new.priority {
             data.insert("priority".into(), json!(p));

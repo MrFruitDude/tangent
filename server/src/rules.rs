@@ -327,6 +327,9 @@ fn check_triage_actions(tx: &Transaction<'_>, m: &Mutation, author: &str, team: 
         if let Some(why) = crate::agent_apps::delegate_problem(tx, d, Some(&target)).map_err(&db)? {
             return fail(m, why);
         }
+        if let Some(a) = crate::agent_apps::agent(tx, d).map_err(&db)?.filter(|a| a.private) {
+            return fail(m, format!("{} takes work only from the person who connected it, so a rule can't hand it issues", a.name));
+        }
     }
     Ok(())
 }

@@ -25,6 +25,36 @@ import Testing
     #expect(AgentWorkItem.Media(id: "../secret", filename: "Screenshot.png", actor: "a", version: 1).preview(server: url) == nil)
 }
 
+@Test func multiplayerSaysWhatWaitsForThePerson() throws {
+    let decoder = JSONDecoder()
+    decoder.keyDecodingStrategy = .convertFromSnakeCase
+    func item(_ status: String, _ more: String = "") throws -> AgentWorkItem {
+        try decoder.decode(AgentWorkItem.self, from: Data(#"{"id":"w","issue_id":"i","brief":"B","worker":"a","version":2,"status":"\#(status)"\#(more)}"#.utf8))
+    }
+    let team = #", "team":[{"id":"a","role":"lead","name":"Coder","state":"stalled","available":false},{"id":"b","role":"peer","name":"QA","state":"queued","late":true},{"id":"c","role":"reviewer","name":"Check","state":"approved"}]"#
+    let stuck = try item("working", team + #", "needs_you":[{"reason":"question","from":"QA","question":"Which region?","reply_to":7},{"reason":"agent_stalled","agent":"Coder"},{"reason":"not_started","agent":"QA"}]"#)
+    #expect(stuck.needs.map(\.text) == ["QA asks: Which region?", "Coder has stopped", "QA has not started. Its computer may be off"])
+    #expect(stuck.needs[0].replyTo == 7 && stuck.stuck.map(\.id) == ["a", "b"] && stuck.stuck[0].available == false && stuck.stuck[1].available == nil)
+    #expect(try item("accepted", team).stuck.isEmpty)
+    // A server from before `needs_you`.
+    #expect(try item("review").needs.count == 1 && item("question").needs.count == 1 && item("working").needs.isEmpty)
+
+    func checks(_ state: String) throws -> String {
+        try #require(item("review", #", "pull_request_state":{"submitted":null,"checks":{"state":"\#(state)","failing":["lint","test"]}}"#).pullRequestState).text
+    }
+    #expect(try checks("passed") == "Checks passed" && checks("failed") == "Checks failed: lint, test")
+    #expect(try checks("unknown") == "Checks are not known" && checks("something new") == "Checks are not known")
+}
+
+@Test func agentsThatTakeNoWorkFromMeAreNotOffered() {
+    func agent(_ id: String, _ more: [String: JSON]) -> User {
+        User(row: ["id": .string(id), "name": .string(id), "agent": .object(["assignable": .bool(true)].merging(more) { $1 })])!
+    }
+    let all = [agent("open", [:]), agent("mine", ["only_for": .string("me")]), agent("theirs", ["only_for": .string("you")]), agent("paused", ["paused": .bool(true)])]
+    #expect(AgentSessionRules.agents(all, team: "t", me: "me").map(\.id) == ["mine", "open"])
+    #expect(AgentSessionRules.agents(all, team: "t").map(\.id) == ["open"])
+}
+
 @Test func multiplayerSuggestionsIgnoreSelfReferencesAndUnknownIDs() throws {
     let candidates = [RelatedWork.Candidate(id: "a", title: "Checkout"), .init(id: "b", title: "Orders")]
     let matches = try RelatedWork.parse(Data("""

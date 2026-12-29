@@ -67,6 +67,8 @@ public struct ProjectUpdate: Record {
     public let id: String
     public var projectId: String
     public var userId: String?
+    /// The person's agent that posted it (`AgentIdentity.swift`).
+    public var agentId: String?
     public var health: ProjectHealth
     /// Markdown; files are `/api/files/<id>` links.
     public var body: String
@@ -80,6 +82,7 @@ public struct ProjectUpdate: Record {
         self.id = id
         self.projectId = projectId
         self.userId = row["user_id"]?.string
+        self.agentId = row["agent_id"]?.string
         self.health = row["health"]?.string.flatMap(ProjectHealth.init(rawValue:)) ?? .onTrack
         self.body = row["body"]?.string ?? ""
         self.summary = UpdateSummary(diff: row["diff"]?.object ?? [:])
@@ -266,6 +269,7 @@ public struct ProjectActivity: Decodable, Hashable, Sendable, Identifiable {
     public var kind: String
     public var at: String
     public var actorId: String?
+    public var agentId: String?
     public var field: String?
     public var from: JSON?
     public var to: JSON?
@@ -282,6 +286,7 @@ public struct ProjectActivity: Decodable, Hashable, Sendable, Identifiable {
     enum CodingKeys: String, CodingKey {
         case kind, at, field, from, to, action, name, health
         case actorId = "actor_id"
+        case agentId = "agent_id"
         case milestoneId = "milestone_id"
         case updateId = "update_id"
     }

@@ -332,7 +332,7 @@ pub(crate) fn prune(conn: &Connection, now_ms: i64) -> rusqlite::Result<usize> {
         "DELETE FROM document_revisions WHERE rowid IN (
            SELECT rowid FROM (
              SELECT r.rowid, r.document_id, r.revision,
-                    ROW_NUMBER() OVER (PARTITION BY r.document_id, COALESCE(r.actor_id, ''), CASE WHEN r.created_at < ?2 THEN substr(r.created_at, 1, 10) ELSE substr(r.created_at, 1, 15) END
+                    ROW_NUMBER() OVER (PARTITION BY r.document_id, COALESCE(r.actor_id, ''), COALESCE(r.agent_id, ''), CASE WHEN r.created_at < ?2 THEN substr(r.created_at, 1, 10) ELSE substr(r.created_at, 1, 15) END
                                        ORDER BY r.revision DESC) AS n
              FROM document_revisions r WHERE r.created_at < ?1
            ) old
@@ -413,11 +413,13 @@ pub(crate) fn before_update(tx: &Transaction<'_>, ctx: &mut Ctx<'_>, m: &Mutatio
         // The agent writing for a person (an AI page edit) is the revision's author.
         let (author, kind) = match ctx.revision_agent {
             Some(agent) => (agent, "agent"),
+            None if ctx.agent_id().is_some() => (ctx.actor_id, "agent"),
             None => (ctx.actor_id, actor_kind(tx, ctx.actor_id).map_err(db)?),
         };
+        let agent = ctx.agent_id().filter(|_| ctx.revision_agent.is_none());
         tx.execute(
-            "INSERT INTO document_revisions (document_id, revision, body, submitted, actor_id, actor_kind, client_id, restored_from, created_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
-            params![m.id, next, body, submitted, (!author.is_empty()).then_some(author), kind, ctx.client_id, restored_from, ctx.ts],
+            "INSERT INTO document_revisions (document_id, revision, body, submitted, actor_id, actor_kind, client_id, restored_from, created_at, agent_id) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
+            params![m.id, next, body, submitted, (!author.is_empty()).then_some(author), kind, ctx.client_id, restored_from, ctx.ts, agent],
         )
         .map_err(db)?;
     }
@@ -432,6 +434,9 @@ pub struct Revision {
     pub at: String,
     pub actor_id: Option<String>,
     pub actor_kind: String,
+    /// The person's agent that wrote it (agent_identity.rs).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub agent_id: Option<String>,
     pub body: String,
     pub restored_from: Option<i64>,
     /// The revisions this version stands for (a burst of typing), oldest first.
@@ -444,13 +449,14 @@ struct Raw {
     body: String,
     actor_id: Option<String>,
     actor_kind: String,
+    agent_id: Option<String>,
     restored_from: Option<i64>,
     at: String,
 }
 
 fn raw_revisions(conn: &Connection, doc: &str) -> rusqlite::Result<Vec<Raw>> {
-    let mut st = conn.prepare("SELECT revision, body, actor_id, actor_kind, restored_from, created_at FROM document_revisions WHERE document_id = ?1 ORDER BY revision")?;
-    st.query_map([doc], |r| Ok(Raw { revision: r.get(0)?, body: r.get(1)?, actor_id: r.get(2)?, actor_kind: r.get(3)?, restored_from: r.get(4)?, at: r.get(5)? }))?.collect()
+    let mut st = conn.prepare("SELECT revision, body, actor_id, actor_kind, restored_from, created_at, agent_id FROM document_revisions WHERE document_id = ?1 ORDER BY revision")?;
+    st.query_map([doc], |r| Ok(Raw { revision: r.get(0)?, body: r.get(1)?, actor_id: r.get(2)?, actor_kind: r.get(3)?, restored_from: r.get(4)?, at: r.get(5)?, agent_id: r.get(6)? }))?.collect()
 }
 
 fn visible(conn: &Connection, doc: &str, viewer: &str) -> Result<(), String> {
@@ -471,7 +477,7 @@ pub fn revisions(conn: &Connection, doc: &str, viewer: &str) -> Result<Vec<Revis
         let t = crate::time::parse_ts(&r.at).unwrap_or(0);
         if let Some(last) = out.last_mut() {
             let lt = crate::time::parse_ts(&last.at).unwrap_or(0);
-            if last.actor_id == r.actor_id && r.restored_from.is_none() && last.restored_from.is_none() && last.revision != 0 && t - lt <= BURST_SECS * 1000 {
+            if last.actor_id == r.actor_id && last.agent_id == r.agent_id && r.restored_from.is_none() && last.restored_from.is_none() && last.revision != 0 && t - lt <= BURST_SECS * 1000 {
                 last.revision = r.revision;
                 last.body = r.body.clone();
                 last.at = r.at.clone();
@@ -483,6 +489,7 @@ pub fn revisions(conn: &Connection, doc: &str, viewer: &str) -> Result<Vec<Revis
             at: r.at.clone(),
             actor_id: r.actor_id.clone(),
             actor_kind: r.actor_kind.clone(),
+            agent_id: r.agent_id.clone(),
             body: r.body.clone(),
             restored_from: r.restored_from,
             first_revision: r.revision,
@@ -503,6 +510,8 @@ pub struct Span {
     pub length: usize,
     pub actor_id: Option<String>,
     pub actor_kind: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub agent_id: Option<String>,
 }
 
 /// Who wrote each part of the current body, as runs of one writer.
@@ -510,10 +519,10 @@ pub fn authorship(conn: &Connection, doc: &str, viewer: &str) -> Result<Vec<Span
     visible(conn, doc, viewer)?;
     let raw = raw_revisions(conn, doc).map_err(|e| e.to_string())?;
     let mut by_rev: std::collections::HashMap<i64, (Vec<char>, Vec<usize>)> = Default::default();
-    let mut writers: Vec<(Option<String>, String)> = vec![];
+    let mut writers: Vec<(Option<String>, String, Option<String>)> = vec![];
     let mut prev: Option<(Vec<char>, Vec<usize>)> = None;
     for r in &raw {
-        writers.push((r.actor_id.clone(), r.actor_kind.clone()));
+        writers.push((r.actor_id.clone(), r.actor_kind.clone(), r.agent_id.clone()));
         let w = writers.len() - 1;
         let chars: Vec<char> = r.body.chars().collect();
         let (from_chars, from_attr) = match r.restored_from.and_then(|f| by_rev.get(&f)) {
@@ -540,10 +549,10 @@ pub fn authorship(conn: &Connection, doc: &str, viewer: &str) -> Result<Vec<Span
     let mut offset = 0;
     for (c, w) in chars.iter().zip(attr) {
         let len = c.len_utf16();
-        let (actor, kind) = &writers[w];
+        let (actor, kind, agent) = &writers[w];
         match spans.last_mut() {
-            Some(s) if &s.actor_id == actor => s.length += len,
-            _ => spans.push(Span { start: offset, length: len, actor_id: actor.clone(), actor_kind: kind.clone() }),
+            Some(s) if &s.actor_id == actor && &s.agent_id == agent => s.length += len,
+            _ => spans.push(Span { start: offset, length: len, actor_id: actor.clone(), actor_kind: kind.clone(), agent_id: agent.clone() }),
         }
         offset += len;
     }

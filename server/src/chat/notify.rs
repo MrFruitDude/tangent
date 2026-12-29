@@ -157,7 +157,7 @@ fn actor_name(c: &Connection, op: &Op, row: &Json, entity: &crate::schema::Entit
     {
         return n;
     }
-    name(c, op.actor_id.as_deref()).unwrap_or_else(|| "Someone".into())
+    crate::agent_identity::signature(c, op.actor_id.as_deref(), op.agent_id.as_deref()).ok().flatten().unwrap_or_else(|| "Someone".into())
 }
 
 fn issue_link(c: &Connection, base: &str, issue: &Json) -> String {
@@ -522,6 +522,7 @@ pub fn describe_notification(c: &Connection, base: &str, n: &Json) -> Option<Str
                 format!("{actor} changed the {} of {target} in “{view}”", crate::project_views::fields_sentence(&fields))
             }
         }
+        "agent_work" => format!("{target}: {}", crate::notify_delivery::agent_sentence(&actor, &n["data"], snippet)),
         other => format!("{actor}: {other} on {target}"),
     };
     Some(text)

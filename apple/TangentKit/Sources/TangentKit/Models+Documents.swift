@@ -94,6 +94,9 @@ public struct Document: Record {
     public var createdAt: Date
     public var updatedAt: Date
     public var updatedBy: String?
+    /// The agents that made the page and last changed it, for those people (`AgentIdentity.swift`).
+    public var agentId: String?
+    public var updatedByAgentId: String?
     /// A team page's cycle (CYC-23, server/src/team_home.rs).
     public var cycleId: String?
     /// The body's revision on the server (`doc_collab.rs`); edits are merged against it.
@@ -115,6 +118,8 @@ public struct Document: Record {
         self.createdAt = Dates.parse(row["created_at"]?.string) ?? Date()
         self.updatedAt = Dates.parse(row["updated_at"]?.string) ?? createdAt
         self.updatedBy = row["updated_by"]?.string
+        self.agentId = row["agent_id"]?.string
+        self.updatedByAgentId = row["updated_by_agent_id"]?.string
     }
 }
 

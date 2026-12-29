@@ -18,6 +18,9 @@ CREATE TABLE IF NOT EXISTS agent_work_presence (
  lease TEXT, lease_ms INTEGER, expires_ms INTEGER, released INTEGER NOT NULL DEFAULT 0,
  managed INTEGER NOT NULL DEFAULT 0,
  waiting_until_ms INTEGER, cursor INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(task,worker)
+);
+CREATE TABLE IF NOT EXISTS agent_work_offers (
+ task TEXT NOT NULL, worker TEXT NOT NULL, at_ms INTEGER NOT NULL, told INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(task,worker)
 );";
 
 /// Added after the first version of these tables. `cursor` is what an agent confirmed, `offered`
@@ -26,9 +29,12 @@ pub(super) fn migrate(c: &Connection) -> rusqlite::Result<()> {
     for (table, name, kind) in [
         ("agent_work_messages", "request", "TEXT"),
         ("agent_work_messages", "request_hash", "TEXT"),
+        ("agent_work_messages", "via", "TEXT"),
         ("agent_work_presence", "offered", "INTEGER NOT NULL DEFAULT 0"),
         ("agent_work_presence", "asleep", "INTEGER NOT NULL DEFAULT 0"),
         ("agent_work_presence", "told_ms", "INTEGER"),
+        ("agent_work_presence", "shut_out", "INTEGER NOT NULL DEFAULT 0"),
+        ("agent_work_presence", "claim", "TEXT"),
     ] {
         let known = c.query_row("SELECT EXISTS(SELECT 1 FROM pragma_table_info(?1) WHERE name=?2)", [table, name], |r| r.get::<_, bool>(0))?;
         if !known {
@@ -41,8 +47,13 @@ pub(super) fn migrate(c: &Connection) -> rusqlite::Result<()> {
 /// For each agent and round. Enough for a long discussion, low enough to end agents thanking each other.
 const MAX_MESSAGES: i64 = 100;
 /// Below the 60 second limit agent CLIs put on one HTTP tool call.
-const MAX_WAIT: u64 = 50;
-const LOST: Error = Error(StatusCode::GONE, "This contribution was taken over or its lease ended. Stop working on it.");
+pub(super) const MAX_WAIT: u64 = 50;
+const ALONE: Error = Error(StatusCode::CONFLICT, "You review on your own, without messages. Read the task with get_agent_work. Then submit, or send it back once with reopen and a note.");
+const LOST: Error = Error(StatusCode::GONE, "This contribution was taken over or given up. Stop working on it.");
+/// An agent that was offered work and shows no sign of life is reported after this long, one that
+/// is connected but busy with something else after `BUSY`.
+const LATE: i64 = 5 * 60_000;
+const BUSY: i64 = 30 * 60_000;
 
 #[derive(Default)]
 struct Presence {
@@ -79,26 +90,53 @@ fn presence(c: &Connection, task: &str, worker: &str) -> Result<Option<Presence>
 }
 
 /// Start or take over a contribution. The token fences off whichever process held it before.
-pub(super) fn start(c: &Connection, task: &str, worker: &str, seconds: Option<i64>, now: i64) -> Result<Option<String>> {
+/// `request` lets the process ask again for a lease whose answer it never got.
+pub(super) fn start(c: &Connection, task: &str, worker: &str, seconds: Option<i64>, request: Option<&str>, now: i64) -> Result<Option<String>> {
     if seconds.is_some_and(|s| !(15..=3600).contains(&s)) {
         return Err(Error(StatusCode::BAD_REQUEST, "Use a lease of 15 to 3600 seconds"));
     }
     let token = seconds.map(|_| uuid::Uuid::new_v4().to_string());
     let length = seconds.map(|s| s * 1000);
     c.execute(
-        "INSERT INTO agent_work_presence(task,worker,seen_ms,lease,lease_ms,expires_ms,managed) VALUES(?1,?2,?3,?4,?5,?3+?5,?4 IS NOT NULL)
-         ON CONFLICT(task,worker) DO UPDATE SET doing=NULL,seen_ms=?3,lease=?4,lease_ms=?5,expires_ms=?3+?5,managed=?4 IS NOT NULL,released=0,waiting_until_ms=NULL,asleep=0,offered=cursor",
-        params![task, worker, now, token, length],
+        "INSERT INTO agent_work_presence(task,worker,seen_ms,lease,lease_ms,expires_ms,managed,claim) VALUES(?1,?2,?3,?4,?5,?3+?5,?4 IS NOT NULL,?6)
+         ON CONFLICT(task,worker) DO UPDATE SET doing=NULL,seen_ms=?3,lease=?4,lease_ms=?5,expires_ms=?3+?5,managed=?4 IS NOT NULL,claim=?6,released=0,waiting_until_ms=NULL,asleep=0,offered=cursor",
+        params![task, worker, now, token, length, request],
     )?;
+    taken(c, task, worker)?;
     Ok(token)
 }
 
-/// A worker that took a lease must show it, in time, on every write. Showing it renews it.
+/// The lease this same request already got, if its answer was lost on the way.
+pub(super) fn claimed(c: &Connection, task: &str, worker: &str, request: Option<&str>) -> Result<Option<String>> {
+    let Some(request) = request else { return Ok(None) };
+    Ok(c.query_row("SELECT lease FROM agent_work_presence WHERE task=? AND worker=? AND claim=? AND NOT released", [task, worker, request], |r| r.get(0)).optional()?.flatten())
+}
+
+/// This agent was told that there is something to claim. From now on it is expected to start.
+pub(super) fn offer(c: &Connection, task: &str, worker: &str, now: i64) -> Result<()> {
+    c.prepare_cached("INSERT OR REPLACE INTO agent_work_offers(task,worker,at_ms) VALUES(?,?,?)")?.execute(params![task, worker, now])?;
+    Ok(())
+}
+
+fn taken(c: &Connection, task: &str, worker: &str) -> Result<()> {
+    c.prepare_cached("DELETE FROM agent_work_offers WHERE task=? AND worker=?")?.execute([task, worker])?;
+    Ok(())
+}
+
+/// Offered long enough ago that someone should know it has not started.
+fn late(c: &Connection, task: &str, worker: &str, now: i64) -> Result<bool> {
+    let at: Option<i64> = c.prepare_cached("SELECT at_ms FROM agent_work_offers WHERE task=? AND worker=?")?.query_row([task, worker], |r| r.get(0)).optional()?;
+    let Some(waited) = at.map(|at| now - at).filter(|waited| *waited >= LATE) else { return Ok(false) };
+    Ok(waited >= BUSY || events::seen(c, worker)?.is_none_or(|at| at <= now - events::GRACE))
+}
+
+/// A worker that took a lease must show it on every write. Showing it renews it, also after it ran
+/// out: a computer that slept or lost its connection keeps its work unless someone else took over.
 pub(super) fn hold(c: &Connection, task: &str, worker: &str, lease: Option<&str>, now: i64) -> Result<()> {
     let Some(p) = presence(c, task, worker)? else {
         return if lease.is_some() { Err(LOST) } else { Ok(()) };
     };
-    if p.released || p.lease.as_deref() != lease || p.expires.is_some_and(|at| at <= now) {
+    if p.released || p.lease.as_deref() != lease {
         return Err(LOST);
     }
     c.execute(
@@ -165,6 +203,7 @@ pub(super) fn settle(c: &Connection, w: &Work, worker: &str, why: &str, now: i64
 /// Off the task. Its process loses access, and no lease from before counts if it is added again.
 pub(super) fn leave(c: &Connection, w: &Work, worker: &str, why: &str, now: i64) -> Result<()> {
     settle(c, w, worker, why, now)?;
+    taken(c, &w.id, worker)?;
     c.execute("DELETE FROM agent_work_presence WHERE task=? AND worker=?", [&w.id, worker])?;
     Ok(())
 }
@@ -174,7 +213,24 @@ pub(super) struct Member {
     pub state: &'static str,
     waiting: bool,
     asleep: bool,
-    view: Value,
+    /// Offered a while ago and still not started.
+    pub late: bool,
+    pub reviewer: bool,
+    pub view: Value,
+}
+
+impl Member {
+    /// Its part is still to come: it works, or will start soon. Not one that is gone, was never
+    /// given a part, or only reviews.
+    pub fn expected(&self) -> bool {
+        !self.reviewer && !self.late && matches!(self.state, "queued" | "working") && self.view["available"] != false
+    }
+}
+
+/// Judges the result without the team's reasons: no messages from or to it, in any way they travel.
+/// It reads only what the publisher said.
+fn apart(w: &Work, id: &str) -> bool {
+    w.mates.iter().any(|m| m.id == id && m.reviewer)
 }
 
 /// Where an agent stands, before asking whether its process is still there.
@@ -213,47 +269,66 @@ pub(super) fn wake(c: &Connection, task: &str, worker: &str) -> Result<()> {
 /// The agents on this task: the lead, then everyone with an assignment. Agents that work together
 /// and have none yet are listed as `approved`. A handoff partner joins only once the task is theirs.
 pub(super) fn team(c: &Connection, w: &Work, now: i64) -> Result<Vec<Member>> {
-    let mates = w.mates.iter().filter(|m| w.shared.together || m.status != "approved");
+    let mates = w.mates.iter().filter(|m| w.shared.together || m.reviewer || m.status != "approved");
     let mut out = vec![];
-    for (id, role) in std::iter::once((&w.worker, "lead")).chain(mates.map(|m| (&m.id, "peer"))) {
+    for (id, role) in std::iter::once((&w.worker, "lead")).chain(mates.map(|m| (&m.id, if m.reviewer { "reviewer" } else { "peer" }))) {
         let p = presence(c, &w.id, id)?.unwrap_or_default();
         let base = stage(w, id, p.released);
         // Asleep without anyone listening for its events: the session was closed.
         let gone = p.expires.is_some_and(|at| at <= now) || p.asleep && !events::listening(c, id, &w.id, now)?;
-        let state = if base == "working" && gone { "stalled" } else { base };
+        // Paused by its owner, or no longer allowed to work here: nobody should wait for it.
+        let able = base == "done" || eligible(c, id, &w.team, &w.publisher).is_ok();
+        let state = if base == "working" && (gone || !able) { "stalled" } else { base };
         // Whoever has something to read is about to act.
-        let waiting = state == "working" && p.waiting.is_some_and(|until| until > now) && !pending(c, &w.id, id, p.cursor)?;
+        let waiting = state == "working" && p.waiting.is_some_and(|until| until > now) && role != "reviewer" && !pending(c, &w.id, id, p.cursor)?;
         let mut view = json!({"id":id,"role":role,"name":members::name(c, id)?,"state":state,"doing":p.doing,"waiting":waiting,"asleep":p.asleep && state == "working",
             "seen_ms":(p.seen > 0).then_some(p.seen)});
-        if state == "approved" {
-            view["available"] = json!(eligible(c, id, &w.team).is_ok());
+        if state == "approved" || !able {
+            view["available"] = json!(able);
         }
-        out.push(Member { id: id.clone(), state, waiting, asleep: p.asleep, view });
+        let late = state == "queued" && late(c, &w.id, id, now)?;
+        if late {
+            view["late"] = json!(true);
+        }
+        out.push(Member { id: id.clone(), state, waiting, asleep: p.asleep, late, reviewer: role == "reviewer", view });
     }
     Ok(out)
 }
 
 /// Everyone sees messages to the whole team, their own and those sent to them.
 /// The publisher sees all of them. Up to 100 at a time: the latest, or the next after `after`.
-fn messages(c: &Connection, w: &Work, v: &Viewer, after: i64, incoming: bool) -> Result<Vec<Value>> {
+pub(super) fn messages(c: &Connection, w: &Work, v: &Viewer, after: i64, incoming: bool) -> Result<Vec<Value>> {
     let owner = matches!(v, Viewer::Owner(_));
+    let apart = apart(w, v.id());
+    if apart && incoming {
+        return Ok(vec![]);
+    }
     // Reading on from a point starts with the oldest, so a busy team never hides anything.
     let order = if incoming || after > 0 { "ASC" } else { "DESC" };
     let mut q = c.prepare_cached(&format!(
-        "SELECT seq,sender,recipient,kind,body,reply_to,at_ms FROM (
+        "SELECT seq,sender,recipient,kind,body,reply_to,at_ms,via FROM (
            SELECT * FROM agent_work_messages WHERE task=?1 AND seq>?2
-           AND (?4 OR recipient IS NULL OR recipient=?3 OR sender=?3) AND (NOT ?5 OR sender<>?3)
+           AND CASE WHEN ?6 THEN sender IN (?3,?7) ELSE ?4 OR recipient IS NULL OR recipient=?3 OR sender=?3 END AND (NOT ?5 OR sender<>?3)
            ORDER BY seq {order} LIMIT 100) ORDER BY seq"
     ))?;
-    let rows = q.query_map(params![w.id, after, v.id(), owner, incoming], |r| {
+    let rows = q.query_map(params![w.id, after, v.id(), owner, incoming, apart, w.publisher], |r| {
         let sender: String = r.get(1)?;
         let role = role_of(w, &sender);
-        Ok(json!({"seq":r.get::<_,i64>(0)?,"from":sender,"from_role":role,"from_kind":if role == "publisher" { "person" } else { "agent" },"to":r.get::<_,Option<String>>(2)?,
-            "kind":r.get::<_,String>(3)?,"body":r.get::<_,String>(4)?,"reply_to":r.get::<_,Option<i64>>(5)?,"at_ms":r.get::<_,i64>(6)?}))
+        let via: Option<String> = r.get(7)?;
+        let mut m = json!({"seq":r.get::<_,i64>(0)?,"from":sender,"from_role":role,"from_kind":if role == "publisher" { "person" } else { "agent" },"to":r.get::<_,Option<String>>(2)?,
+            "kind":r.get::<_,String>(3)?,"body":r.get::<_,String>(4)?,"reply_to":r.get::<_,Option<i64>>(5)?,"at_ms":r.get::<_,i64>(6)?});
+        if via.is_some() {
+            m["via"] = json!(via); // Written by the assistant this person uses.
+        }
+        Ok(m)
     })?;
     let mut out = rows.collect::<rusqlite::Result<Vec<_>>>()?;
     for m in &mut out {
         m["from_name"] = json!(members::name(c, m["from"].as_str().unwrap_or_default())?);
+        // The publisher's decision means little without what they were asked.
+        if apart && let Some(seq) = m["reply_to"].as_i64() {
+            m["question"] = json!(c.query_row("SELECT body FROM agent_work_messages WHERE seq=? AND task=?", params![seq, w.id], |r| r.get::<_, String>(0)).optional()?);
+        }
     }
     if !incoming {
         delivery(c, w, v, &mut out)?;
@@ -266,7 +341,7 @@ fn delivery(c: &Connection, w: &Work, v: &Viewer, list: &mut [Value]) -> Result<
     let owner = matches!(v, Viewer::Owner(_));
     let mut q = c.prepare_cached("SELECT worker,cursor,offered FROM agent_work_presence WHERE task=?")?;
     let at: std::collections::HashMap<String, (i64, i64)> = q.query_map([&w.id], |r| Ok((r.get(0)?, (r.get(1)?, r.get(2)?))))?.collect::<rusqlite::Result<_>>()?;
-    let readers: Vec<&String> = std::iter::once(&w.worker).chain(w.mates.iter().filter(|m| m.status != "approved").map(|m| &m.id)).collect();
+    let readers: Vec<&String> = std::iter::once(&w.worker).chain(w.mates.iter().filter(|m| m.status != "approved" && !m.reviewer).map(|m| &m.id)).collect();
     for m in list {
         let (seq, from) = (m["seq"].as_i64().unwrap_or(0), m["from"].as_str().unwrap_or_default());
         if !owner && from != v.id() {
@@ -295,23 +370,37 @@ fn pending(c: &Connection, task: &str, worker: &str, cursor: i64) -> Result<bool
 
 /// Messages this agent was not handed yet.
 fn unread(c: &Connection, w: &Work, v: &Viewer) -> Result<i64> {
+    if apart(w, v.id()) {
+        return Ok(0);
+    }
     let cursor = handed(c, &w.id, v.id())?;
     Ok(c.prepare_cached("SELECT count(*) FROM agent_work_messages WHERE task=?1 AND seq>?2 AND (recipient IS NULL OR recipient=?3) AND sender<>?3")?
         .query_row(params![w.id, cursor, v.id()], |r| r.get(0))?)
 }
 
-fn role_of(w: &Work, id: &str) -> &'static str {
+/// Whether the publisher told this agent something in this round that it was not handed yet.
+pub(super) fn unheard(c: &Connection, w: &Work, me: &str) -> Result<bool> {
+    if apart(w, me) {
+        return Ok(false);
+    }
+    let told = "SELECT EXISTS(SELECT 1 FROM agent_work_messages WHERE task=?1 AND round=?2 AND seq>?3 AND sender=?4 AND (recipient IS NULL OR recipient=?5) AND kind<>'answer')";
+    Ok(c.prepare_cached(told)?.query_row(params![w.id, w.shared.round, handed(c, &w.id, me)?, w.publisher, me], |r| r.get(0))?)
+}
+
+pub(super) fn role_of(w: &Work, id: &str) -> &'static str {
     if id == w.worker {
         "lead"
     } else if id == w.publisher {
         "publisher"
+    } else if apart(w, id) {
+        "reviewer"
     } else {
         "peer"
     }
 }
 
 /// Questions still open in this round: seq, who asked, and whom (nobody in particular: everyone).
-fn questions(c: &Connection, w: &Work) -> Result<Vec<(i64, String, Option<String>)>> {
+pub(super) fn questions(c: &Connection, w: &Work) -> Result<Vec<(i64, String, Option<String>)>> {
     let mut q = c.prepare_cached(
         "SELECT seq,sender,recipient FROM agent_work_messages m WHERE task=?1 AND round=?2 AND kind='question'
          AND NOT EXISTS(SELECT 1 FROM agent_work_messages a WHERE a.task=m.task AND a.reply_to=m.seq AND a.kind='answer') ORDER BY seq",
@@ -321,8 +410,11 @@ fn questions(c: &Connection, w: &Work) -> Result<Vec<(i64, String, Option<String
 }
 
 /// The open questions `id` could answer.
-fn open_questions(c: &Connection, w: &Work, id: &str) -> Result<Vec<Value>> {
+pub(super) fn open_questions(c: &Connection, w: &Work, id: &str) -> Result<Vec<Value>> {
     let mut out = vec![];
+    if apart(w, id) {
+        return Ok(out);
+    }
     for (seq, from, to) in questions(c, w)? {
         if from != id && to.as_deref().is_none_or(|to| to == id) {
             let body: String = c.query_row("SELECT body FROM agent_work_messages WHERE seq=?", [seq], |r| r.get(0))?;
@@ -334,8 +426,15 @@ fn open_questions(c: &Connection, w: &Work, id: &str) -> Result<Vec<Value>> {
 
 /// Extra fields on every board item. Existing clients ignore them.
 pub(super) fn describe(c: &Connection, w: &Work, v: &Viewer, now: i64, item: &mut Value) -> Result<()> {
-    let team = team(c, w, now)?;
+    let mut team = team(c, w, now)?;
     if matches!(v, Viewer::Worker(_)) {
+        // Nothing to give the reviewer or to ask it, so before its turn the others only hear of it.
+        if let Some(i) = team.iter().position(|m| m.reviewer && m.state == "approved") {
+            item["reviewed_by"] = team.remove(i).view["name"].take();
+        }
+        if apart(w, v.id()) {
+            team.iter_mut().for_each(|m| m.view["doing"] = Value::Null);
+        }
         item["state"] = json!(team.iter().find(|m| m.id == v.id()).map(|m| m.state));
         item["unread"] = json!(unread(c, w, v)?);
         item["open_questions"] = json!(open_questions(c, w, v.id())?);
@@ -343,30 +442,34 @@ pub(super) fn describe(c: &Connection, w: &Work, v: &Viewer, now: i64, item: &mu
         // This list is polled: send the count, and only the questions a person has to answer.
         item["messages"] = json!(c.query_row("SELECT count(*) FROM agent_work_messages WHERE task=?", [&w.id], |r| r.get::<_, i64>(0))?);
         item["open_questions"] = json!(open_questions(c, w, v.id())?);
+        item["needs_you"] = json!(tools::needs(c, w, &team)?);
     }
     item["team"] = team.into_iter().map(|m| m.view).collect();
     Ok(())
 }
 
 /// The newest message each task holds for this worker, so the event stream wakes for it.
-pub(super) fn newest(c: &Connection, task: &str, v: &Viewer) -> Result<i64> {
+pub(super) fn newest(c: &Connection, w: &Work, v: &Viewer) -> Result<i64> {
+    if apart(w, v.id()) {
+        return Ok(0);
+    }
     Ok(c.query_row(
         "SELECT coalesce(max(seq),0) FROM agent_work_messages WHERE task=?1 AND sender<>?2 AND (recipient IS NULL OR recipient=?2)",
-        [task, v.id()],
+        [&w.id, v.id()],
         |r| r.get(0),
     )?)
 }
 
-fn hex(text: &str) -> String {
+pub(super) fn hex(text: &str) -> String {
     use sha2::Digest;
     sha2::Sha256::digest(text).iter().map(|b| format!("{b:02x}")).collect()
 }
 
-fn open(w: &Work) -> bool {
+pub(super) fn open(w: &Work) -> bool {
     matches!(w.status.as_str(), "queued" | "working" | "question")
 }
 
-fn one(c: &Connection, v: &Viewer, id: &str) -> Result<Work> {
+pub(super) fn one(c: &Connection, v: &Viewer, id: &str) -> Result<Work> {
     read(c, v, Some(id))?.pop().ok_or(HIDDEN)
 }
 
@@ -374,9 +477,9 @@ fn one(c: &Connection, v: &Viewer, id: &str) -> Result<Work> {
 #[allow(clippy::too_many_arguments)]
 pub(super) fn append(c: &Connection, w: &Work, from: &str, to: Option<&str>, kind: &str, body: &str, reply_to: Option<i64>, now: i64) -> Result<i64> {
     let seq = store_message(c, w, from, to, kind, body, reply_to, now)?;
-    if to != Some(&w.publisher) {
-        events::emit(c, &w.id, to, from, "message", Some(seq), now)?;
-    }
+    // A question to the publisher stands out: it stops an agent until a person has answered.
+    let reason = if to == Some(&w.publisher) && kind == "question" { "question" } else { "message" };
+    events::emit(c, &w.id, to, from, reason, Some(seq), now)?;
     Ok(seq)
 }
 
@@ -387,6 +490,14 @@ pub(super) fn store_message(c: &Connection, w: &Work, from: &str, to: Option<&st
         params![w.id, w.shared.round, from, to, kind, body, reply_to, now],
     )?;
     Ok(c.last_insert_rowid())
+}
+
+/// Note which assistant wrote a person's message, if one did.
+pub(super) fn sent_through(c: &Connection, seq: i64, v: &Viewer) -> Result<()> {
+    if let Viewer::Owner(Person { via: Some(app), .. }) = v {
+        c.execute("UPDATE agent_work_messages SET via=? WHERE seq=?", params![app, seq])?;
+    }
+    Ok(())
 }
 
 #[derive(Deserialize)]
@@ -406,7 +517,7 @@ pub(crate) struct Post {
 pub(super) fn send(store: &Store, v: &Viewer, id: &str, p: Post) -> Result<Value> {
     let now = store.now_ms();
     let body = field(p.body)?;
-    if matches!(v, Viewer::Worker(_)) {
+    if v.model() {
         secrets::refuse(&body)?;
     }
     if p.request_id.as_ref().is_some_and(|r| r.is_empty() || r.len() > 64) {
@@ -438,8 +549,16 @@ pub(super) fn send(store: &Store, v: &Viewer, id: &str, p: Post) -> Result<Value
         if !open(&w) && !(late_answer && w.status == "review") {
             return Err(Error(StatusCode::CONFLICT, "This task is no longer in progress"));
         }
+        if apart(&w, v.id()) {
+            return Err(ALONE);
+        }
         let mut members = team(&tx, &w, now)?;
-        members.retain(|m| m.state != "approved"); // They cannot read this yet.
+        if let Some(who) = p.to.as_deref()
+            && find(&tx, members.iter().filter(|m| m.reviewer).map(|m| m.id.as_str()), who)?.is_some()
+        {
+            return Err(Error(StatusCode::CONFLICT, "The reviewer judges the result on its own and gets no messages"));
+        }
+        members.retain(|m| m.state != "approved" && !m.reviewer); // They cannot read this yet, or never.
         if let Viewer::Worker(_) = v {
             match members.iter().find(|m| m.id == v.id()).map(|m| m.state) {
                 Some("working") | Some("stalled") => hold(&tx, &w.id, v.id(), p.lease.as_deref(), now)?,
@@ -489,7 +608,7 @@ pub(super) fn send(store: &Store, v: &Viewer, id: &str, p: Post) -> Result<Value
         if !late_answer && to.as_ref().is_some_and(|to| to != v.id() && members.iter().any(|m| &m.id == to && m.state == "done")) {
             return Err(Error(
                 StatusCode::CONFLICT,
-                "That agent has finished and will not read this. The lead can call it back with reopen, if its result has to change.",
+                "That agent has finished and will not read this. If its result has to change, call it back with reopen: the lead can do that with a teammate, and a teammate with the lead.",
             ));
         }
         if to.as_deref() == Some(v.id()) {
@@ -500,11 +619,13 @@ pub(super) fn send(store: &Store, v: &Viewer, id: &str, p: Post) -> Result<Value
             params![w.id, w.shared.round, v.id()],
             |r| r.get(0),
         )?;
-        // People can always step in, and an answer always gets through to end a discussion.
-        if count >= MAX_MESSAGES && matches!(v, Viewer::Worker(_)) && kind != "answer" {
+        // People can always step in, and the answer to an open question always gets through.
+        let settles = kind == "answer" && questions(&tx, &w)?.iter().any(|(seq, ..)| Some(*seq) == p.reply_to);
+        if count >= MAX_MESSAGES && matches!(v, Viewer::Worker(_)) && !settles {
             return Err(Error(StatusCode::TOO_MANY_REQUESTS, "Message limit reached. Decide with what you know and submit."));
         }
         let seq = append(&tx, &w, v.id(), to.as_deref(), kind, &body, p.reply_to, now)?;
+        sent_through(&tx, seq, v)?;
         tx.execute("UPDATE agent_work_messages SET request=?2,request_hash=?3 WHERE seq=?1", params![seq, p.request_id, p.request_id.as_ref().map(|_| &hash)])?;
         tx.commit()?;
         // What the sender can expect: someone waiting reads it now, someone working at its next look.
@@ -552,8 +673,10 @@ pub(super) fn beat(store: &Store, v: &Viewer, id: &str, b: Beat) -> Result<Value
         )?;
         confirm(&tx, &w.id, v.id(), b.received)?;
         if b.stopped {
-            tx.execute("UPDATE agent_work_presence SET expires_ms=?3 WHERE task=?1 AND worker=?2 AND lease IS NOT NULL", params![w.id, v.id(), now])?;
-            rouse(&tx, &w, now)?;
+            // Nobody has the new token, so a late call of that process cannot bring it back.
+            let over = uuid::Uuid::new_v4().to_string();
+            tx.execute("UPDATE agent_work_presence SET expires_ms=?3,lease=?4,claim=NULL WHERE task=?1 AND worker=?2 AND lease IS NOT NULL", params![w.id, v.id(), now, over])?;
+            rouse(&tx, &w, false, now)?;
         }
         let mut item = json!({"version":w.version,"status":w.status});
         describe(&tx, &w, v, now, &mut item)?;
@@ -583,13 +706,15 @@ pub(crate) struct Wait {
 
 /// Whether waiting can still bring something, for any number of agents. An agent waits for those
 /// it asked, or for anyone if it asked nobody in particular. Follow that from one waiting agent to
-/// the next: if nobody at the end can act, they are all waiting for each other.
-fn why_wait(members: &[Member], asked: &[(i64, String, Option<String>)], me: &str, w: &Work) -> &'static str {
+/// the next: if nobody at the end can act, they are all waiting for each other. An agent that is
+/// about to sleep, or sleeps, is also not left waiting for one that never started (`or_late`).
+fn why_wait(members: &[Member], asked: &[(i64, String, Option<String>)], me: &str, w: &Work, or_late: bool) -> &'static str {
+    let gone = |m: &Member| m.state == "stalled" || or_late && m.late;
     let on_person = |id: &str| (w.status == "question" && id == w.worker) || asked.iter().any(|(_, from, to)| from == id && to.as_deref() == Some(&w.publisher));
     let awaits = |id: &str| -> Vec<&Member> {
         let mine: Vec<_> = asked.iter().filter(|(_, from, _)| from == id).map(|(_, _, to)| to).collect();
         let named = !mine.is_empty() && mine.iter().all(|to| to.is_some());
-        let others = members.iter().filter(|m| m.id != id && m.state != "approved");
+        let others = members.iter().filter(|m| m.id != id && m.state != "approved" && !m.reviewer);
         others.filter(|m| !named || mine.iter().any(|to| to.as_deref() == Some(&m.id))).collect()
     };
     if on_person(me) {
@@ -599,12 +724,12 @@ fn why_wait(members: &[Member], asked: &[(i64, String, Option<String>)], me: &st
     if first.iter().all(|m| m.state == "done") {
         return "nobody_to_answer";
     }
-    if first.iter().all(|m| matches!(m.state, "done" | "stalled")) {
+    if first.iter().all(|m| m.state == "done" || gone(m)) {
         return "teammate_stalled";
     }
     let (mut next, mut seen) = (first, std::collections::HashSet::from([me]));
     while let Some(m) = next.pop() {
-        if !seen.insert(&m.id) || matches!(m.state, "done" | "stalled") {
+        if !seen.insert(&m.id) || m.state == "done" || gone(m) {
             continue;
         }
         if !m.waiting || on_person(&m.id) {
@@ -617,7 +742,7 @@ fn why_wait(members: &[Member], asked: &[(i64, String, Option<String>)], me: &st
 
 /// Wake the agents that sleep on this task although waiting can no longer bring anything. Of
 /// those who wait for each other only one is woken: the others then have someone to wait for.
-pub(super) fn rouse(c: &Connection, w: &Work, now: i64) -> Result<()> {
+pub(super) fn rouse(c: &Connection, w: &Work, or_late: bool, now: i64) -> Result<()> {
     let sleeping = c.prepare_cached("SELECT EXISTS(SELECT 1 FROM agent_work_presence WHERE task=? AND asleep)")?.query_row([&w.id], |r| r.get::<_, bool>(0))?;
     if !sleeping || !open(w) {
         return Ok(());
@@ -628,7 +753,7 @@ pub(super) fn rouse(c: &Connection, w: &Work, now: i64) -> Result<()> {
             continue;
         }
         let id = members[i].id.clone();
-        let reason = why_wait(&members, &asked, &id, w);
+        let reason = why_wait(&members, &asked, &id, w, or_late);
         if reason != "timeout" {
             events::emit(c, &w.id, Some(&id), "", reason, None, now)?;
             wake(c, &w.id, &id)?;
@@ -638,26 +763,98 @@ pub(super) fn rouse(c: &Connection, w: &Work, now: i64) -> Result<()> {
     Ok(())
 }
 
-/// Nothing signals that a lease ran out or a sleeping agent's session was closed. Look for both,
-/// once each, and wake the teammates who wait for them.
-pub(super) fn lapsed(c: &Connection, now: i64) -> Result<bool> {
+/// Nothing signals that a lease ran out or a sleeping agent's session was closed, and an agent can
+/// be paused, disconnected or lose the task. Look for all of them, once each, and wake the
+/// teammates who wait for them. Nobody is told what they did themselves: `by` is the person who
+/// just changed what an agent may do.
+pub(super) fn lapsed(c: &Connection, now: i64, by: Option<&str>) -> Result<bool> {
+    let out = shut_out(c, now)?;
     let mut q = c.prepare_cached(
-        "SELECT task,worker FROM agent_work_presence p WHERE (expires_ms<=?1 AND told_ms IS NOT expires_ms)
-         OR (asleep AND told_ms IS NOT seen_ms AND NOT EXISTS(SELECT 1 FROM agent_work_listeners l WHERE l.worker=p.worker AND l.task IN ('',p.task) AND l.seen_ms>?1-?2))",
+        "SELECT task,worker FROM agent_work_presence p WHERE NOT shut_out AND (expires_ms<=?1 AND told_ms IS NOT expires_ms
+         OR asleep AND told_ms IS NOT seen_ms AND NOT EXISTS(SELECT 1 FROM agent_work_listeners l WHERE l.worker=p.worker AND l.task IN ('',p.task) AND l.seen_ms>?1-?2))",
     )?;
-    let gone: Vec<(String, String)> = q.query_map([now, events::GRACE], |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<rusqlite::Result<_>>()?;
+    let mut gone: Vec<(String, String)> = q.query_map([now, events::GRACE], |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<rusqlite::Result<_>>()?;
     for (task, worker) in &gone {
         c.execute("UPDATE agent_work_presence SET told_ms=coalesce(expires_ms,seen_ms) WHERE task=? AND worker=?", [task, worker])?;
     }
+    let lapses = gone.len();
+    gone.extend(out);
     let tasks: std::collections::BTreeSet<_> = gone.iter().map(|(task, _)| task).collect();
     for task in &tasks {
         // As the publisher sees it. Every agent's own access is checked when it reads the event.
         let publisher: Option<String> = c.query_row("SELECT publisher FROM agent_work WHERE id=?", [task], |r| r.get(0)).optional()?;
-        if let Some(w) = publisher.and_then(|p| one(c, &Viewer::Owner(p), task).ok()) {
-            rouse(c, &w, now)?;
+        if let Some(w) = publisher.and_then(|p| one(c, &Viewer::person(p), task).ok()) {
+            if open(&w) {
+                let team = team(c, &w, now)?;
+                let theirs = by == Some(w.publisher.as_str());
+                for (i, (_, worker)) in gone.iter().enumerate().filter(|(_, (t, worker))| t == *task && team.iter().any(|m| m.id == *worker && m.state == "stalled")) {
+                    if theirs && i >= lapses {
+                        continue;
+                    }
+                    events::emit(c, &w.id, Some(&w.publisher), worker, "agent_stalled", None, now)?;
+                }
+            }
+            rouse(c, &w, false, now)?;
         }
     }
-    Ok(!tasks.is_empty())
+    Ok(!tasks.is_empty() | missing(c, now)?)
+}
+
+/// Agents that were in the middle of a part when they lost the right to work on it, once each. One
+/// that may go on gets the usual time to come back, as after a restart. If it does not, it has
+/// stopped like any other.
+fn shut_out(c: &Connection, now: i64) -> Result<Vec<(String, String)>> {
+    let mut q = c.prepare_cached(
+        "SELECT p.task,p.worker,w.team_id,w.publisher,p.shut_out,p.told_ms IS NOT NULL AND p.told_ms=coalesce(p.expires_ms,p.seen_ms) FROM agent_work_presence p JOIN agent_work w ON w.id=p.task LEFT JOIN agent_work_members m ON m.task=p.task AND m.worker=p.worker
+         WHERE w.status IN ('working','question') AND (p.shut_out OR m.status='working' OR p.worker=w.worker AND w.summary IS NULL AND NOT p.released)",
+    )?;
+    let rows: Vec<([String; 4], bool, bool)> = q.query_map([], |r| Ok(([r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?], r.get(4)?, r.get(5)?)))?.collect::<rusqlite::Result<_>>()?;
+    let mut out = vec![];
+    for ([task, worker, team, publisher], was, told) in rows {
+        let is = match eligible(c, &worker, &team, &publisher) {
+            Ok(()) => false,
+            Err(e) if e.0.is_server_error() => return Err(e),
+            Err(_) => true,
+        };
+        if is == was {
+            continue;
+        }
+        c.execute("UPDATE agent_work_presence SET shut_out=?3 WHERE task=?1 AND worker=?2", params![task, worker, is])?;
+        if !is {
+            c.execute("UPDATE agent_work_listeners SET seen_ms=?2 WHERE worker=?1", params![worker, now])?;
+            c.execute("UPDATE agent_work_presence SET expires_ms=max(expires_ms,?3+lease_ms) WHERE task=?1 AND worker=?2 AND lease IS NOT NULL AND told_ms IS NOT expires_ms", params![task, worker, now])?;
+        } else if !told {
+            out.push((task, worker));
+        }
+    }
+    Ok(out)
+}
+
+/// Tell the person, once for each offer, about an agent that did not start.
+fn missing(c: &Connection, now: i64) -> Result<bool> {
+    let mut q = c.prepare_cached("SELECT task,worker FROM agent_work_offers WHERE told=0 AND at_ms<=?")?;
+    let offers: Vec<(String, String)> = q.query_map([now - LATE], |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<rusqlite::Result<_>>()?;
+    let mut told = false;
+    for (task, worker) in offers {
+        let publisher: Option<String> = c.query_row("SELECT publisher FROM agent_work WHERE id=?", [&task], |r| r.get(0)).optional()?;
+        let w = publisher.and_then(|p| one(c, &Viewer::person(p), &task).ok()).filter(open);
+        let state = match &w {
+            Some(w) => team(c, w, now)?.into_iter().find(|m| m.id == worker),
+            None => None,
+        };
+        match (w, state) {
+            (Some(w), Some(m)) if m.state == "queued" => {
+                if m.late {
+                    c.execute("UPDATE agent_work_offers SET told=1 WHERE task=? AND worker=?", [&task, &worker])?;
+                    events::emit(c, &task, Some(&w.publisher), &worker, "not_started", None, now)?;
+                    rouse(c, &w, true, now)?;
+                    told = true;
+                }
+            }
+            _ => taken(c, &task, &worker)?, // Started, off the task, or the task is over.
+        }
+    }
+    Ok(told)
 }
 
 /// What a waiting agent gets back, or `None` while there is still a reason to wait.
@@ -666,6 +863,9 @@ fn look(store: &Store, v: &Viewer, id: &str, q: &Wait, until: i64, last: bool) -
     store.with_conn(|c| {
         let tx = c.unchecked_transaction()?;
         let w = one(&tx, v, id)?;
+        if apart(&w, v.id()) {
+            return Err(ALONE);
+        }
         let members = team(&tx, &w, now)?;
         let me = members.iter().find(|m| m.id == v.id()).map(|m| m.state);
         if matches!(me, Some("working" | "stalled")) {
@@ -684,7 +884,7 @@ fn look(store: &Store, v: &Viewer, id: &str, q: &Wait, until: i64, last: bool) -
         } else if !open(&w) {
             "closed"
         } else {
-            why_wait(&members, &questions(&tx, &w)?, v.id(), &w)
+            why_wait(&members, &questions(&tx, &w)?, v.id(), &w, q.sleep)
         };
         let done = reason != "timeout" || last;
         if done && q.sleep && reason == "timeout" {
@@ -775,7 +975,7 @@ pub(crate) async fn post_wait(State(store): State<Arc<Store>>, h: HeaderMap, Pat
 }
 
 /// The channel as MCP tools, for an installed agent's own session.
-pub(crate) fn tools() -> Vec<Value> {
+pub(super) fn tools() -> Vec<Value> {
     let tool = |name: &str, description: &str, required: &[&str], mut fields: Value| {
         fields["id"] = json!({"type":"string","description":"The task ID from list_agent_work"});
         fields["lease"] = json!({"type":"string","description":"The lease from your claim, if you asked for one"});
@@ -803,32 +1003,4 @@ pub(crate) fn tools() -> Vec<Value> {
             json!({"doing":{"type":"string"}}),
         ),
     ]
-}
-
-/// Run a channel tool; `None` for another name.
-pub(crate) async fn call_tool(store: &Store, caller: &compat::Caller, name: &str, args: &serde_json::Map<String, Value>) -> Option<std::result::Result<Value, String>> {
-    if !matches!(name, "message_agents" | "wait_for_agents" | "report_agent_progress") {
-        return None;
-    }
-    let v = Viewer::Worker(caller.clone());
-    let mut fields = args.clone();
-    let Some(Value::String(id)) = fields.remove("id") else {
-        return Some(Err("Task ID required".into()));
-    };
-    let fields = Value::Object(fields);
-    let bad = |e: serde_json::Error| format!("Check the arguments: {e}");
-    Some(match name {
-        "message_agents" => match serde_json::from_value(fields) {
-            Ok(p) => send(store, &v, &id, p).map_err(|e| e.1.into()),
-            Err(e) => Err(bad(e)),
-        },
-        "report_agent_progress" => match serde_json::from_value(fields) {
-            Ok(b) => beat(store, &v, &id, b).map_err(|e| e.1.into()),
-            Err(e) => Err(bad(e)),
-        },
-        _ => match serde_json::from_value(fields) {
-            Ok(q) => wait(store, &v, &id, q).await.map_err(|e| e.1.into()),
-            Err(e) => Err(bad(e)),
-        },
-    })
 }

@@ -84,7 +84,7 @@ struct DelegateMenu: View {
 
     /// Shown when the issue has a delegate or some agent can work in its team.
     static func shows(_ ws: Workspace, _ issue: Issue) -> Bool {
-        issue.delegateId != nil || !AgentSessionRules.agents(Array(ws.users.values), team: issue.teamId).isEmpty
+        issue.delegateId != nil || !AgentSessionRules.agents(Array(ws.users.values), team: issue.teamId, me: ws.meId).isEmpty
     }
 
     var body: some View {
@@ -93,7 +93,7 @@ struct DelegateMenu: View {
         Menu {
             Button("No delegate") { ws.setDelegate([issue.id], to: nil) }
             Divider()
-            ForEach(AgentSessionRules.agents(Array(ws.users.values), team: issue.teamId)) { a in
+            ForEach(AgentSessionRules.agents(Array(ws.users.values), team: issue.teamId, me: ws.meId)) { a in
                 Button(a.name) { ws.setDelegate([issue.id], to: a.id) }
             }
         } label: {
@@ -112,17 +112,14 @@ struct DelegateMenu: View {
     }
 }
 
-/// An agent's avatar: its initials on a rounded square, so agents read apart from people.
+/// An installed agent's avatar: a plain character in its colour, so agents read apart from people.
 struct AgentAvatar: View {
     var user: User?
     var size: CGFloat = 18
 
     var body: some View {
         if let user {
-            RoundedRectangle(cornerRadius: size * 0.28)
-                .fill(Color(hexString: user.color))
-                .overlay(Text(user.initials).font(.inter(size * 0.42, .semibold)).foregroundStyle(.white))
-                .frame(width: size, height: size)
+            AgentBlob(color: user.color, look: nil, size: size)
                 .accessibilityLabel(user.name)
         } else {
             RoundedRectangle(cornerRadius: size * 0.28)

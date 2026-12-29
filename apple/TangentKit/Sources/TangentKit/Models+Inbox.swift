@@ -65,6 +65,8 @@ public enum NotificationKind: String, CaseIterable, Sendable {
     /// A run of an automation I own or started failed (`server/src/automations/runs.rs`, AUTO-27).
     case automationRunFailed = "automation_run_failed"
     case codingInput = "coding_input"
+    /// My agents need me: a question, a result, or one that stopped or never started (`server/src/agent_apps/board/inbox.rs`).
+    case agentWork = "agent_work"
     // Customer requests (server/src/customers.rs): a new request on what I follow, and news
     // from customer pages I follow.
     case customerRequest = "customer_request", customerRequestAdded = "customer_request_added"
@@ -123,6 +125,7 @@ public enum NotificationKind: String, CaseIterable, Sendable {
         case .projectViewEntered: "Project added to a view you follow"
         case .projectViewChanged: "Project changed in a view you follow"
         case .announcement: "Announcement"
+        case .agentWork: "Your agents need you"
         case .webhookDisabled: "Webhook turned off"
         case .automationRunFailed: "Automation run failed"
         case .codingInput: "Tangent Code needs your input"
@@ -157,6 +160,8 @@ public struct InboxNotification: Record {
     public let id: String
     public var userId: String
     public var actorId: String?
+    /// The actor's agent that did it (`AgentIdentity.swift`).
+    public var agentId: String?
     public var kind: NotificationKind
     public var issueId: String?
     public var commentId: String?
@@ -179,6 +184,7 @@ public struct InboxNotification: Record {
         self.id = id
         self.userId = userId
         self.actorId = row["actor_id"]?.string
+        self.agentId = row["agent_id"]?.string
         self.kind = row["kind"]?.string.flatMap(NotificationKind.init(rawValue:)) ?? .unknown
         self.issueId = row["issue_id"]?.string
         self.commentId = row["comment_id"]?.string
@@ -193,6 +199,9 @@ public struct InboxNotification: Record {
         self.snoozedUntil = Dates.parse(row["snoozed_until"]?.string)
         self.deletedAt = Dates.parse(row["deleted_at"]?.string)
     }
+
+    /// Whose doing it was, as `InboxActor.id`.
+    public var actorKey: String { agentId ?? actorId ?? InboxActor.serverId }
 
     public var isUnread: Bool { readAt == nil }
     public func isSnoozed(at now: Date = Date()) -> Bool { snoozedUntil.map { $0 > now } ?? false }

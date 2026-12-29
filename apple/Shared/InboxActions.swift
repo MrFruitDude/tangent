@@ -169,8 +169,8 @@ extension AppModel {
             })
         }
         items.append(.divider("actor"))
-        let actorKey = n.actorId ?? InboxActor.serverId
-        let actorName = n.actorId.flatMap { ws.users[$0]?.name } ?? "Tangent"
+        let actorKey = n.actorKey
+        let actorName = ws.author(n.actorId, agent: n.agentId)?.name ?? "Tangent"
         items.append(InboxMenuNode(id: "only-actor", title: "Show only from \(actorName)") { InboxUI.shared.actor = actorKey })
         items.append(InboxMenuNode(id: "clear-actor", title: "Delete all from \(actorName)", destructive: true) { ws.clearInbox(from: actorKey) })
         items.append(.divider("delete"))
@@ -454,10 +454,12 @@ struct InboxListColumn: View {
                 .overlay(alignment: .bottom) { Rectangle().fill(Color.cSeparator).frame(height: Tokens.hairline) }
             }
             if let actor = ui.actor {
-                let name = ws.inboxActors().first { $0.id == actor }?.name ?? ws.users[actor]?.name ?? "Tangent"
+                let from = ws.inboxActors().first { $0.id == actor }
+                let agent = from?.agentId ?? (ws.agentIdentities[actor] == nil ? nil : actor)
+                let name = from?.name ?? ws.author(actor, agent: agent)?.name ?? "Tangent"
                 HStack(spacing: 8) {
                     HStack(spacing: 6) {
-                        Avatar(user: ws.users[actor], size: 16)
+                        AuthorAvatar(userId: from?.userId ?? actor, agentId: agent, size: 16)
                         Text("From \(name)").font(.inter(12.5, .medium)).foregroundStyle(Color.cText)
                         Button { ui.actor = nil } label: { Glyph(name: "x", size: 12).foregroundStyle(Color.cText3) }
                             .buttonStyle(.plain).help("Show everyone")
@@ -591,7 +593,7 @@ struct InboxRow: View {
                 if n.kind == .pulseDigest {
                     Glyph(name: "activity", size: 18).foregroundStyle(Color.cAccent).frame(width: 32, height: 32)  // an update summary (PulseViews.swift)
                 } else {
-                    Avatar(user: n.actorId.flatMap { ws.users[$0] }, size: 32)
+                    AuthorAvatar(userId: n.actorId, agentId: n.agentId, size: 32)
                 }
             }
             .overlay(alignment: .bottomTrailing) { InboxKindBadge(kind: n.kind).offset(x: 4, y: 3) }

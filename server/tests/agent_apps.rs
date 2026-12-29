@@ -18,6 +18,17 @@ use tangent_server::{Store, router_full, seed};
 use tokio::sync::mpsc;
 use tower::ServiceExt;
 
+#[path = "agent_apps/code.rs"]
+mod code;
+#[path = "agent_apps/mcp_people.rs"]
+mod mcp_people;
+#[path = "agent_apps/overview.rs"]
+mod overview;
+#[path = "agent_apps/recovery.rs"]
+mod recovery;
+#[path = "agent_apps/review.rs"]
+mod review;
+
 const CALLBACK: &str = "https://vendor.example/oauth/callback";
 const SECRET_HEADER: &str = "linear-signature";
 
@@ -972,7 +983,7 @@ async fn multiplayer_is_private_versioned_and_requires_both_results() {
     let split = mcp(&bot, "tools/call", json!({"name":"change_agent_work","arguments":args}))
         .await
         .1;
-    assert_eq!(split["result"]["structuredContent"]["shared"]["peer_status"], "queued", "{split}");
+    assert_eq!((&split["result"]["structuredContent"]["saved"], &split["result"]["structuredContent"]["version"]), (&json!(true), &json!(3)), "{split}");
     drop(wake(stream).await);
     drop(wake(subscribe().await.unwrap().into_body()).await);
     let uri = mcp(&qa, "resources/list", json!({})).await.1["result"]["resources"][0]["uri"].clone();
@@ -1025,17 +1036,19 @@ async fn multiplayer_is_private_versioned_and_requires_both_results() {
     result["pull_request"] = json!("https://github.com.evil.example/a/b/pull/5");
     assert_eq!(post(&bot, result.clone()).await.0, StatusCode::BAD_REQUEST);
     result["pull_request"] = json!("https://github.com/example/shop/pull/42");
-    assert_eq!(post(&bot, result).await.1["status"], "working");
-    assert_eq!(post(&owner, json!({"action":"accept","version":9})).await.0, StatusCode::CONFLICT);
+    assert_eq!(post(&bot, result.clone()).await.0, StatusCode::CONFLICT, "its teammate's part would be missing");
     assert_eq!(
         post(
             &qa,
-            json!({"action":"submit","version":9,"summary":"Verified","evidence":"Mobile tests"})
+            json!({"action":"submit","version":8,"summary":"Verified","evidence":"Mobile tests"})
         )
         .await
         .1["status"],
-        "review"
+        "working"
     );
+    assert_eq!(post(&owner, json!({"action":"accept","version":9})).await.0, StatusCode::CONFLICT);
+    result["version"] = json!(9);
+    assert_eq!(post(&bot, result).await.1["status"], "review");
     let item = &a.send(&a.mia, "GET", WORK, None).await.1[0];
     assert_eq!(item["shared"]["document"], "Fix + Test");
     assert_eq!(item["activity"].as_array().unwrap().len(), 10);
@@ -1222,23 +1235,25 @@ async fn a_lost_process_is_noticed_replaced_and_locked_out() {
     p.a.store.set_now(Some(start + 70_000));
     assert_eq!(p.to(&p.peer, "wait", json!({"lease":second,"seconds":30})).await.1["reason"], "teammate_stalled");
     assert_eq!(p.item(&p.owner).await["team"][0]["state"], "stalled");
-    assert_eq!(p.act(&p.lead, json!({"action":"edit","version":4,"document":"late","lease":first})).await.0, StatusCode::GONE);
+    // It only slept. Nobody took over, so its finished work is still welcome.
+    assert_eq!(p.act(&p.lead, json!({"action":"edit","version":4,"document":"late","lease":first})).await.0, StatusCode::OK);
+    assert_eq!(p.item(&p.owner).await["team"][0]["state"], "working");
 
     // A worker cannot release anyone. The publisher can, and a new process then takes over.
-    assert_eq!(p.act(&p.peer, json!({"action":"release","version":4,"worker":p.lead_id,"lease":second})).await.0, StatusCode::CONFLICT);
-    assert_eq!(p.act(&p.owner, json!({"action":"release","version":4,"worker":p.lead_id})).await.0, StatusCode::OK);
+    assert_eq!(p.act(&p.peer, json!({"action":"release","version":5,"worker":p.lead_id,"lease":second})).await.0, StatusCode::CONFLICT);
+    assert_eq!(p.act(&p.owner, json!({"action":"release","version":5,"worker":p.lead_id})).await.0, StatusCode::OK);
     assert_eq!(p.item(&p.lead).await["state"], "queued");
-    let third = p.act(&p.lead, json!({"action":"claim","version":5,"lease_seconds":60})).await.1["lease"].clone();
+    let third = p.act(&p.lead, json!({"action":"claim","version":6,"lease_seconds":60})).await.1["lease"].clone();
     assert_ne!(first, third);
-    let save = |lease: &Value| json!({"action":"edit","version":6,"document":"New process","lease":lease});
+    let save = |lease: &Value| json!({"action":"edit","version":7,"document":"New process","lease":lease});
     assert_eq!(p.act(&p.lead, save(&first)).await.0, StatusCode::GONE);
     assert_eq!(p.act(&p.lead, save(&third)).await.0, StatusCode::OK);
 
     // A live contribution cannot be resumed by a second process. An expired one can.
     p.to(&p.peer, "presence", json!({"lease":second})).await;
-    assert_eq!(p.act(&p.peer, json!({"action":"resume","version":7,"lease_seconds":60})).await.0, StatusCode::CONFLICT);
+    assert_eq!(p.act(&p.peer, json!({"action":"resume","version":8,"lease_seconds":60})).await.0, StatusCode::CONFLICT);
     p.a.store.set_now(Some(start + 140_000));
-    let again = p.act(&p.peer, json!({"action":"resume","version":7,"lease_seconds":60})).await;
+    let again = p.act(&p.peer, json!({"action":"resume","version":8,"lease_seconds":60})).await;
     assert_eq!(again.0, StatusCode::OK, "{again:?}");
     assert_eq!(p.to(&p.peer, "messages", json!({"kind":"note","body":"old","lease":second})).await.0, StatusCode::GONE);
     assert_eq!(p.to(&p.peer, "messages", json!({"kind":"note","body":"new","lease":again.1["lease"]})).await.0, StatusCode::OK);
@@ -1246,7 +1261,7 @@ async fn a_lost_process_is_noticed_replaced_and_locked_out() {
 
     // A process that knows it failed says so, and a waiting teammate hears at once.
     let (woke, _) = tokio::join!(p.to(&p.peer, "wait", json!({"lease":again.1["lease"],"seconds":30})), async {
-        let lead = p.act(&p.lead, json!({"action":"resume","version":8,"lease_seconds":60})).await.1;
+        let lead = p.act(&p.lead, json!({"action":"resume","version":9,"lease_seconds":60})).await.1;
         tokio::time::sleep(Duration::from_millis(200)).await;
         p.to(&p.lead, "presence", json!({"lease":lead["lease"],"doing":"Stopped","stopped":true})).await
     });
@@ -1330,8 +1345,9 @@ async fn mcp_agents_message_and_wait_for_each_other() {
     let names = rpc(&p.lead, "tools/list", json!({})).await.to_string();
     let person = rpc(&p.owner, "tools/list", json!({})).await.to_string();
     for name in ["message_agents", "wait_for_agents", "report_agent_progress"] {
-        assert!(names.contains(name) && !person.contains(name), "{name}");
+        assert!(names.contains(name) && (person.contains(name) || name == "report_agent_progress"), "{name}");
     }
+    assert!(!person.contains("report_agent_progress"));
     let mut stream = p.a.router.clone().oneshot(Request::builder().uri("/mcp").header("authorization", &p.peer).body(Body::empty()).unwrap()).await.unwrap().into_body();
     stream.frame().await.unwrap().unwrap();
     let (woke, heard, _) = tokio::join!(
@@ -1346,7 +1362,7 @@ async fn mcp_agents_message_and_wait_for_each_other() {
     assert_eq!(heard["result"]["structuredContent"]["messages"][0]["body"], "Orders now have a key", "{heard}");
     let bad = rpc(&p.lead, "tools/call", json!({"name":"message_agents","arguments":{"id":id,"kind":"note"}})).await;
     assert_eq!(bad["result"]["isError"], true, "{bad}");
-    let denied = rpc(&p.owner, "tools/call", json!({"name":"wait_for_agents","arguments":{"id":id}})).await;
+    let denied = rpc(&p.owner, "tools/call", json!({"name":"report_agent_progress","arguments":{"id":id}})).await;
     assert!(denied["error"]["message"].as_str().unwrap().contains("unknown tool"), "{denied}");
 }
 
@@ -1388,7 +1404,11 @@ async fn messages_arrive_once_and_are_never_lost() {
     assert_eq!((&all[3]["read_by"], &all[3]["sent_to"], &all[3]["from_kind"]), (&json!(0), &json!(2), &json!("person")));
 
     // A retry still gets its answer after the reader has left. A new message does not.
-    p.act(&p.peer, json!({"action":"submit","version":4,"summary":"Tested","evidence":"Log"})).await;
+    let done = json!({"action":"submit","version":4,"summary":"Tested","evidence":"Log"});
+    let unread = p.act(&p.peer, done.clone()).await;
+    assert!(unread.0 == StatusCode::CONFLICT && unread.1.to_string().contains("publisher wrote to you"), "{unread:?}");
+    p.to(&p.peer, "wait", json!({})).await;
+    assert_eq!(p.act(&p.peer, done).await.0, StatusCode::OK);
     assert_eq!(post("One more", "b").await.1["repeated"], true);
     assert_eq!(post("Too late", "c").await.0, StatusCode::CONFLICT);
 
@@ -1440,10 +1460,13 @@ async fn mcp_without_a_handshake_checks_every_request() {
     assert_eq!((&found["supportedVersions"][0], &found["resultType"], &found["cacheScope"]), (&json!(MODERN), &json!("complete"), &json!("private")));
     assert_eq!(found["capabilities"]["extensions"]["io.modelcontextprotocol/events"], json!({}));
     assert_eq!(found["_meta"]["io.modelcontextprotocol/serverInfo"]["name"], "tangent");
-    // A person's connection has the tools, not the agents' events.
+    // A person hears when a task needs them, not what the agents tell each other.
     let person = ask(&p.owner, "server/discover", json!({}), vec![]).await.1["result"].clone();
-    assert!(person["capabilities"]["extensions"].is_null());
-    assert_eq!(ask(&p.owner, "events/list", json!({}), vec![]).await.0, StatusCode::NOT_FOUND);
+    assert_eq!(person["capabilities"]["extensions"], found["capabilities"]["extensions"]);
+    let known = |v: &Value| v["result"]["events"][0]["payloadSchema"]["properties"]["reason"]["enum"].clone();
+    assert_eq!(known(&ask(&p.owner, "events/list", json!({}), vec![]).await.1), json!(["message", "question", "review", "not_started", "agent_stalled"]));
+    let agent = known(&ask(&p.lead, "events/list", json!({}), vec![]).await.1);
+    assert!(agent.to_string().contains("teammate_waiting") && !agent.to_string().contains("review"), "{agent}");
     assert!(ask(&p.lead, "tools/list", json!({}), vec![]).await.1["result"]["ttlMs"].is_number());
 
     let list = json!({"name":"list_agent_work","arguments":{}});
@@ -1524,15 +1547,16 @@ async fn events_tell_each_agent_what_concerns_it() {
     let answered = poll(&p.lead, before, json!({})).await;
     assert_eq!((reasons(&answered), &answered["events"][0]["data"]["from_kind"]), (vec!["answered".into()], &json!("person")));
     p.act(&p.peer, done(0)).await;
+    p.to(&p.lead, "wait", json!({})).await;
     assert_eq!(p.act(&p.lead, done(0)).await.1["status"], "review");
     let version = p.item(&p.owner).await["version"].clone();
     p.act(&p.owner, json!({"action":"changes","version":version,"feedback":"Shorter"})).await;
-    for who in [&p.lead, &p.peer] {
-        at = poll(who, at["cursor"].clone(), json!({"maxEvents":1})).await;
-        assert_eq!(reasons(&at), ["changes_requested"]);
-        at["cursor"] = answered["cursor"].clone();
-    }
+    at = poll(&p.lead, answered["cursor"].clone(), json!({})).await;
+    assert_eq!(reasons(&at), ["changes_requested"]);
+    // The teammate cannot start before the lead has, so that is when it hears.
+    assert_eq!(poll(&p.peer, answered["cursor"].clone(), json!({})).await["events"], json!([]));
     p.act(&p.lead, json!({"action":"claim"})).await;
+    assert_eq!(reasons(&poll(&p.peer, answered["cursor"].clone(), json!({})).await), ["changes_requested"]);
     p.act(&p.owner, json!({"action":"release","worker":p.lead_id})).await;
     assert_eq!(reasons(&poll(&p.lead, answered["cursor"].clone(), json!({"arguments":{"reasons":["offered_again"]}})).await), ["offered_again"]);
     p.act(&p.owner, json!({"action":"cancel"})).await;

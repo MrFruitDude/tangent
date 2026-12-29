@@ -256,6 +256,22 @@ pub fn may_authorize(store: &Store, app: &App, user: &str, actor: &str) -> Resul
     r.unwrap_or_else(|e| Err(Denial::Forbidden(e.to_string())))
 }
 
+/// Whether `user` may connect this self-registered client as an agent of their own. Whoever may
+/// connect an app as themselves may do that. Once it is someone's agent, only they and admins can:
+/// otherwise anyone with the client's public ID could take over another person's agent.
+pub fn may_join(store: &Store, app: &App, user: &str) -> Result<(), Denial> {
+    may_authorize(store, app, user, "user")?;
+    let taken = store.with_conn(|c| -> rusqlite::Result<bool> {
+        let owner: Option<Option<String>> = c.query_row("SELECT installer_id FROM app_installs WHERE client_id = ?1", [&app.client_id], |r| r.get(0)).optional()?;
+        Ok(owner.is_some_and(|o| o.as_deref() != Some(user)) && !is_admin(c, user)?)
+    });
+    match taken {
+        Ok(false) => Ok(()),
+        Ok(true) => Err(Denial::Forbidden("This connection is already another person's agent. Add Tangent to your client again to connect your own.".into())),
+        Err(e) => Err(Denial::Forbidden(e.to_string())),
+    }
+}
+
 pub fn grant_scopes(store: &Store, user: &str, client_id: &str) -> Vec<String> {
     let s: Option<String> = store.with_conn(|c| c.query_row("SELECT scopes FROM oauth_grants WHERE user_id = ?1 AND client_id = ?2", params![user, client_id], |r| r.get(0)).optional()).ok().flatten();
     s.map(|s| s.split_whitespace().map(str::to_string).collect()).unwrap_or_default()
@@ -440,7 +456,7 @@ label.check { display:flex; align-items:center; gap:8px; font-weight:450; margin
 fieldset { border:1px solid var(--line); border-radius:10px; padding:10px 12px 4px; margin:0 0 16px; } legend { font-size:13px; color:var(--muted); padding:0 4px; }
 button { display:inline-flex; justify-content:center; align-items:center; width:100%; font:inherit; font-weight:560; cursor:pointer; border:0; border-radius:8px; padding:10px 14px; background:var(--accent); color:var(--accent-ink); }
 button.secondary { background:transparent; color:var(--ink); border:1px solid var(--line); }
-.row { display:flex; gap:8px; } .err { color:var(--err); font-size:14px; }
+.row { display:flex; gap:8px; } .row ~ .note, form ~ .note { margin-top:14px; } .err { color:var(--err); font-size:14px; }
 details.alt { margin-top:16px; color:var(--muted); font-size:13px; } details.alt summary { cursor:pointer; margin-bottom:10px; }
 code { font:13px/1.4 ui-monospace,"SF Mono",Menlo,monospace; word-break:break-all; }
 .key { border:1px solid var(--line); border-radius:10px; margin:0 0 14px; } .key div { padding:10px 12px; } .key div + div { border-top:1px solid var(--line); } .key span { display:block; font-size:12px; color:var(--muted); }
@@ -452,17 +468,47 @@ a.install { display:inline-block; text-decoration:none; font-weight:560; font-si
 @media (max-width: 520px) { .card { grid-template-columns:40px 1fr; } .card a.install { grid-column: 2; justify-self:start; } }
 "#;
 
-/// The script on a consent page that signs in with an emailed code, then reloads.
+/// The script on a consent page that signs in with an emailed code or a pasted token, then
+/// reloads: the page then shows every choice. Without scripts a pasted token authorizes directly.
 pub const SIGNIN_SCRIPT: &str = r#"
 const ef = document.getElementById('email-form'), cf = document.getElementById('code-form'), err = document.getElementById('err');
 let email = '';
 const fail = (m) => { err.textContent = m; err.hidden = false; };
 const post = async (url, body) => { const r = await fetch(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }); const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error((j.error && j.error.message) || 'That did not work. Try again.'); return j; };
-ef.addEventListener('submit', async (e) => { e.preventDefault(); err.hidden = true; email = document.getElementById('email').value;
+if (ef) ef.addEventListener('submit', async (e) => { e.preventDefault(); err.hidden = true; email = document.getElementById('email').value;
   try { await post('/api/auth/email/start', { email }); ef.hidden = true; cf.hidden = false; document.getElementById('code').focus(); } catch (x) { fail(x.message); } });
-cf.addEventListener('submit', async (e) => { e.preventDefault(); err.hidden = true;
+if (cf) cf.addEventListener('submit', async (e) => { e.preventDefault(); err.hidden = true;
   try { const out = await post('/api/auth/email/verify', { email, code: document.getElementById('code').value }); await post('/oauth/session', { token: out.token }); location.reload(); } catch (x) { fail(x.message); } });
+const tf = document.getElementById('token-form');
+if (tf) tf.addEventListener('submit', async (e) => { if (e.submitter && e.submitter.value === 'deny') return; e.preventDefault(); err.hidden = true;
+  try { await post('/oauth/session', { token: document.getElementById('token').value.trim() }); location.reload(); } catch (x) { fail('That token did not work. Check it and try again.'); } });
 "#;
+
+/// How a person signs in on these pages: with an emailed code, or a pasted token as the way out.
+/// Where the server sends no mail the token is the only way, so it is what the page asks for.
+/// `hidden` are more fields of the token form, `buttons` what it offers.
+pub fn signin(mail: bool, hidden: &str, buttons: &str) -> String {
+    let token = format!(
+        r#"<form id="token-form" method="post" action="/oauth/authorize">{hidden}<label for="token">Tangent token or API key</label>
+<input id="token" name="token" type="password" autocomplete="off" required>
+<div class="row">{buttons}</div></form>"#
+    );
+    let err = r#"<p id="err" class="err" role="alert" hidden></p>"#;
+    if !mail {
+        return format!(
+            r#"<section id="signin">{token}{err}<p class="note">Whoever runs this server has the first token. In the app you make your own under Settings, API. A teammate gets one by accepting an invite.</p></section>"#
+        );
+    }
+    format!(
+        r#"<section id="signin"><form id="email-form"><label for="email">Sign in with your work email</label>
+<input id="email" type="email" autocomplete="email" required><button type="submit">Email me a code</button></form>
+<form id="code-form" hidden><label for="code">Enter the 6-digit code we sent you</label>
+<input id="code" inputmode="numeric" autocomplete="one-time-code" required><button type="submit">Sign in</button></form>
+{err}</section>
+<details class="alt"><summary>Use a token instead</summary>
+{token}</details>"#
+    )
+}
 
 /// A self-contained page with a strict CSP (only this page's nonce-tagged style and script).
 pub fn html(status: StatusCode, title: &str, body: &str, script: Option<&str>) -> Response {
@@ -882,6 +928,11 @@ pub(crate) fn uninstall_tx(tx: &rusqlite::Transaction<'_>, ctx: &mut crate::stor
         if tx.execute("UPDATE users SET active = 0 WHERE id = ?1 AND active = 1", [actor])? > 0 {
             record(tx, ctx, &schema::USERS, actor, None)?;
         }
+        // A client that registered itself may come back with another person. It starts as a new
+        // agent then: what the old one worked on was given to it by, and for, somebody else.
+        if a.dynamic {
+            tx.execute("UPDATE oauth_apps SET actor_user_id = NULL WHERE client_id = ?1", [&a.client_id])?;
+        }
     }
     // REST hooks the app or its grants made go with it.
     super::rest_hooks::prune(tx)?;
@@ -1064,11 +1115,11 @@ fn new_app_form(a: &AppInput, csrf: &str, error: Option<&str>) -> String {
 pub async fn new_app_page(State(st): State<CompatState>, headers: HeaderMap, Query(q): Query<HashMap<String, String>>) -> Response {
     let a = prefill(&q);
     let Some((_, token)) = session(&st.store, &headers) else {
-        let body = r#"<h1>New OAuth app</h1><p class="lede">Sign in to register an app.</p>
-<form id="email-form"><label for="email">Work email</label><input id="email" type="email" autocomplete="email" required><button type="submit">Email me a code</button></form>
-<form id="code-form" hidden><label for="code">Enter the 6-digit code we sent you</label><input id="code" inputmode="numeric" autocomplete="one-time-code" required><button type="submit">Sign in</button></form>
-<p id="err" class="err" role="alert" hidden></p>"#;
-        return html(StatusCode::OK, "New OAuth app", body, Some(SIGNIN_SCRIPT));
+        let body = format!(
+            r#"<h1>New OAuth app</h1><p class="lede">Sign in to register an app.</p>{}"#,
+            signin(st.config.mail, "", r#"<button type="submit">Sign in</button>"#)
+        );
+        return html(StatusCode::OK, "New OAuth app", &body, Some(SIGNIN_SCRIPT));
     };
     html(StatusCode::OK, "New OAuth app", &new_app_form(&a, &csrf_for(&token), None), None)
 }
@@ -1613,6 +1664,17 @@ pub fn grant_app(store: &Store, caller: &super::Caller) -> Option<Value> {
 /// filed it through an app's grant (`created_via`), as Linear names the integration.
 pub fn bot_actor(env: &super::Env, row: &Value, author: &str) -> async_graphql::Result<super::model::Out> {
     let Some(user) = row[author].as_str() else { return Ok(super::model::Out::Null) };
+    // One of the author's own agents wrote it (agent_identity.rs).
+    if let Some(agent) = row["agent_id"].as_str() {
+        let (name, owner) = env.db(|c| {
+            let seen = !env.access.guest;
+            let name: Option<String> = c.query_row("SELECT name FROM agent_identities WHERE id = ?1", [agent], |r| r.get(0)).optional()?.filter(|_| seen);
+            Ok((name, c.query_row("SELECT name FROM users WHERE id = ?1", [user], |r| r.get::<_, String>(0)).optional()?))
+        })?;
+        return Ok(super::model::Out::One(super::model::Obj::Plain(json!({
+            "id": agent, "type": "agent", "subType": Value::Null, "name": name.unwrap_or_else(|| "An agent".into()), "userDisplayName": owner, "avatarUrl": Value::Null,
+        }))));
+    }
     let a: Option<App> = env.db(|c| c.query_row(&format!("SELECT {APP_COLUMNS} FROM oauth_apps WHERE actor_user_id = ?1"), [user], app_row).optional())?;
     let Some(a) = a else {
         return Ok(match row.get("created_via").filter(|v| v.is_object()) {

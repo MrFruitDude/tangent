@@ -7,6 +7,8 @@ public struct HistoryEntry: Decodable, Hashable, Sendable, Identifiable {
     public var kind: String
     public var at: String
     public var actorId: String?
+    /// The actor's agent that did it (`AgentIdentity.swift`).
+    public var agentId: String?
     public var field: String?
     public var from: JSON?
     public var to: JSON?
@@ -15,13 +17,14 @@ public struct HistoryEntry: Decodable, Hashable, Sendable, Identifiable {
     public var id: String { "\(at)|\(field ?? kind)|\(to?.string ?? from?.string ?? "")" }
     public var date: Date { Dates.parse(at) ?? .distantPast }
 
-    public init(kind: String, at: String, actorId: String?, field: String?, from: JSON?, to: JSON?) {
-        (self.kind, self.at, self.actorId, self.field, self.from, self.to) = (kind, at, actorId, field, from, to)
+    public init(kind: String, at: String, actorId: String?, agentId: String? = nil, field: String?, from: JSON?, to: JSON?) {
+        (self.kind, self.at, self.actorId, self.agentId, self.field, self.from, self.to) = (kind, at, actorId, agentId, field, from, to)
     }
 
     enum CodingKeys: String, CodingKey {
         case kind, at, field, from, to
         case actorId = "actor_id"
+        case agentId = "agent_id"
     }
 }
 
@@ -68,7 +71,7 @@ extension Workspace {
         case "assignee_id":
             let u = { (id: String) in self.users[id]?.name }
             let a = name(from, u, missing: "a former member"), b = name(to, u, missing: "a former member")
-            if a == nil, to?.string == e.actorId, b != nil { return "self-assigned the issue" }
+            if a == nil, e.agentId == nil, to?.string == e.actorId, b != nil { return "self-assigned the issue" }
             return change("assignee", a, b, set: "assigned to", unset: "unassigned")
         case "delegate_id":
             // ISS-36: issues are delegated to agents; set, swap and clear show like the assignee.
@@ -163,7 +166,7 @@ extension Workspace {
         let issue = n.issueId.flatMap { issues[$0] }
         let project = n.projectId.flatMap { projects[$0] }
         let title = issue.map { "\(identifier($0)) \($0.title)" } ?? project?.name ?? n.initiativeId.flatMap { initiatives[$0]?.name } ?? n.kind.title
-        let who = n.actorId.flatMap { users[$0]?.name } ?? "Someone"
+        let who = author(n.actorId, agent: n.agentId)?.signature ?? "Someone"
         if let what = projectSentence(n) {
             var body = n.kind == .updateReminder || n.kind == .reminder || n.kind == .initiativeUpdateReminder ? what : "\(who) \(what)"
             if let c = n.commentId.flatMap({ comments[$0] }) {

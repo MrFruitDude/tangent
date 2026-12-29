@@ -264,7 +264,7 @@ extension Workspace {
     public func setResolved(_ commentId: String, _ resolved: Bool) {
         guard let c = comments[commentId], canResolve(c), (c.resolvedAt != nil) != resolved else { return }
         submit([Mutation(entity: Comment.entity, id: commentId, kind: "update", data: ["resolved_at": resolved ? stamp : .null])])
-        overwriteLocal(entity: Comment.entity, id: commentId, resolved ? ["resolved_by": .from(meId)] : ["resolved_by": .null])
+        overwriteLocal(entity: Comment.entity, id: commentId, resolved ? ["resolved_by": .from(meId)] : ["resolved_by": .null, "resolved_by_agent_id": .null])
     }
 
     // MARK: Activity sentences

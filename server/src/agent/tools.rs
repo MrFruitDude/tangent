@@ -409,7 +409,7 @@ impl Cx<'_> {
                 "id": p["id"], "identifier": p["identifier"], "name": p["name"], "description": p["description"], "status": p["status"],
                 "health": p["health"], "lead": name_of(&p["lead_id"]), "priority": p["priority"], "start_date": p["start_date"], "target_date": p["target_date"],
                 "milestones": milestones.iter().map(|m| json!({ "id": m["id"], "name": m["name"], "target_date": m["target_date"] })).collect::<Vec<_>>(),
-                "recent_updates": updates.iter().map(|u| json!({ "health": u["health"], "author": name_of(&u["user_id"]), "body": u["body"], "created_at": u["created_at"] })).collect::<Vec<_>>(),
+                "recent_updates": updates.iter().map(|u| json!({ "health": u["health"], "author": crate::agent_identity::signature(c, u["user_id"].as_str(), u["agent_id"].as_str().filter(|_| !self.access.guest)).ok().flatten(), "body": u["body"], "created_at": u["created_at"] })).collect::<Vec<_>>(),
                 "issues_by_status_type": by_type,
                 "issue_count": issues.len(),
             }))

@@ -255,8 +255,36 @@ fn person(u: &Json) -> Json {
     json!({ "login": u["login"], "id": u["id"], "avatar": u["avatar_url"], "bot": is_bot(u) })
 }
 
+/// Checks belong to one commit. With a new head, what the old one passed says nothing any more.
+fn new_head(data: &mut Map<String, Json>, sha: &Json) {
+    if sha.is_string() && data.get("head_sha") != Some(sha) {
+        data.remove("checks");
+        data.remove("checks_incomplete");
+        data.insert("head_sha".into(), sha.clone());
+        let early = data.remove("early");
+        let runs = early.as_ref().and_then(Json::as_array).into_iter().flatten().find(|e| e["sha"] == *sha);
+        for (name, state) in runs.and_then(|e| e["runs"].as_object()).into_iter().flatten() {
+            record_check(data, name, state.as_str().unwrap_or_default());
+        }
+    }
+}
+
+/// GitHub may report a check before the commit it ran on. Keep it until that commit is the newest
+/// one: a failed check that got lost would make the others look like everything passed.
+fn early_check(data: &mut Map<String, Json>, sha: &str, name: &str, state: &str) {
+    let mut early = data.remove("early").and_then(|e| e.as_array().cloned()).unwrap_or_default();
+    match early.iter_mut().find(|e| e["sha"] == sha) {
+        Some(e) => e["runs"][name] = json!(state),
+        None => early.push(json!({ "sha": sha, "runs": { name: state } })),
+    }
+    // Mostly these are late checks of older commits.
+    let old = early.len().saturating_sub(8);
+    data.insert("early".into(), Json::Array(early.split_off(old)));
+}
+
 /// Copy a pull request object (a webhook's or the REST API's) into the kept data.
 fn merge_pr(data: &mut Map<String, Json>, pr: &Json) {
+    new_head(data, &pr["head"]["sha"]);
     let merged = pr["merged"].as_bool() == Some(true) || pr["merged_at"].is_string();
     let state = if merged { "merged" } else if pr["state"] == "closed" { "closed" } else { "open" };
     let mut set = |k: &str, v: Json| {
@@ -307,7 +335,8 @@ fn record_review(data: &mut Map<String, Json>, login: &str, state: &str) {
     }
 }
 
-/// The checks of the head commit: runs by name, and the overall state.
+/// The checks of the head commit: runs by name, the overall state, and which commit that was.
+/// Checks kept before there was a `sha` stay without one until the next commit.
 fn record_check(data: &mut Map<String, Json>, name: &str, state: &str) -> (Option<String>, Option<String>) {
     let before = data.get("checks").and_then(|c| c["state"].as_str()).map(str::to_string);
     let mut runs = data.get("checks").and_then(|c| c["runs"].as_object().cloned()).unwrap_or_default();
@@ -321,7 +350,8 @@ fn record_check(data: &mut Map<String, Json>, name: &str, state: &str) -> (Optio
         "success"
     };
     let failing: Vec<&String> = runs.iter().filter(|(_, v)| v.as_str() == Some("failure")).map(|(k, _)| k).collect();
-    data.insert("checks".into(), json!({ "state": overall, "failing": failing, "total": runs.len(), "runs": runs }));
+    let sha = data.get("checks").map_or_else(|| data.get("head_sha").cloned(), |c| c.get("sha").cloned());
+    data.insert("checks".into(), json!({ "state": overall, "failing": failing, "total": runs.len(), "runs": runs, "sha": sha }));
     (before, Some(overall.to_string()))
 }
 
@@ -405,6 +435,40 @@ fn repo_access(conn: &Connection, host: &str, repo: &str, login: &str, now_ms: i
         |r| r.get::<_, i64>(0).map(|a| a != 0),
     )
     .optional()
+}
+
+/// What GitHub last said about the pull request at `link`, for one person: its state, branches, head
+/// commit and that commit's checks. `None` when nothing is known here, or when the repository is
+/// private and nobody confirmed that this person can read it.
+pub(crate) fn known(conn: &Connection, link: &str, user: &str, now_ms: i64) -> rusqlite::Result<Option<Json>> {
+    let parts: Vec<&str> = link.trim_start_matches("https://").split('/').collect();
+    let [host, owner, name, "pull", number] = parts[..] else { return Ok(None) };
+    let Ok(number) = number.parse() else { return Ok(None) };
+    let Some((host, repo, private, d)) = load(conn, &pr_key(host, &format!("{owner}/{name}"), number))? else { return Ok(None) };
+    if private {
+        let mut q = conn.prepare_cached("SELECT login FROM user_identities WHERE user_id = ?1 AND provider = 'github'")?;
+        let Some(login) = q.query_row([user], |r| r.get::<_, String>(0)).optional()? else { return Ok(None) };
+        if repo_access(conn, &host, &repo, &login, now_ms)? != Some(true) {
+            return Ok(None);
+        }
+    }
+    let head = d.get("head_sha").filter(|h| h.is_string());
+    let checks = match (d.get("checks"), head) {
+        // One that failed may be among those that could not be read.
+        (c, _) if d.contains_key("checks_incomplete") && c.is_none_or(|c| c["state"] != "failure") => json!({ "state": "unknown" }),
+        (Some(c), Some(head)) if c.get("sha") == Some(head) => {
+            let state = match c["state"].as_str() {
+                Some("success") => "passed",
+                Some("failure") => "failed",
+                Some("pending") => "running",
+                _ => "unknown",
+            };
+            json!({ "state": state, "failing": c["failing"], "total": c["total"] })
+        }
+        (None, Some(_)) => json!({ "state": "none" }),
+        _ => json!({ "state": "unknown" }),
+    };
+    Ok(Some(json!({ "state": d.get("state"), "draft": d.get("draft"), "base": d.get("base"), "branch": d.get("branch"), "head": head, "checks": checks })))
 }
 
 fn user_of_login(conn: &Connection, login: &str) -> Option<String> {
@@ -739,12 +803,18 @@ async fn backfill(store: &Store, data: &Json) -> Result<(), String> {
                 }
             }
         }
-        if let Some(sha) = full["head"]["sha"].as_str()
-            && let Ok(runs) = get_json(store, &h, inst, &format!("/repos/{repo}/commits/{sha}/check-runs?per_page=100")).await
-        {
-            for run in runs["check_runs"].as_array().into_iter().flatten() {
-                if let Some(st) = check_state(s(run, "status"), run["conclusion"].as_str()) {
-                    record_check(&mut d, s(run, "name"), st);
+        if let Some(sha) = full["head"]["sha"].as_str() {
+            d.insert("checks_incomplete".into(), json!(true));
+            for page in 1..=10 {
+                let Ok(runs) = get_json(store, &h, inst, &format!("/repos/{repo}/commits/{sha}/check-runs?per_page=100&page={page}")).await else { break };
+                for run in runs["check_runs"].as_array().into_iter().flatten() {
+                    if let Some(st) = check_state(s(run, "status"), run["conclusion"].as_str()) {
+                        record_check(&mut d, s(run, "name"), st);
+                    }
+                }
+                if runs["total_count"].as_i64().unwrap_or(0) <= page * 100 {
+                    d.remove("checks_incomplete");
+                    break;
                 }
             }
         }
@@ -757,6 +827,7 @@ async fn backfill(store: &Store, data: &Json) -> Result<(), String> {
                 let key = pr_key(&host, &repo, *number);
                 // What webhooks added (participants, queue, comments) stays.
                 let mut d = load(tx, &key)?.map(|(_, _, _, d)| d).unwrap_or_default();
+                new_head(&mut d, fresh.get("head_sha").unwrap_or(&Json::Null));
                 for (k, v) in fresh {
                     if k == "reviews" {
                         let mut reviews = d.get("reviews").and_then(Json::as_object).cloned().unwrap_or_default();
@@ -1011,7 +1082,12 @@ pub fn on_event(store: &Store, origin: &crate::github_app::Origin, event: &str, 
             let actor_login = s(&actor, "login").to_string();
             match event {
                 "pull_request" => {
+                    let before = d.get("head_sha").cloned();
                     merge_pr(&mut d, &payload["pull_request"]);
+                    // Checks that came before their commit count from here on.
+                    if d.get("head_sha") != before.as_ref() {
+                        check_change = d.get("checks").map(|c| (None, c["state"].as_str().map(str::to_string)));
+                    }
                     match action.as_str() {
                         "enqueued" => {
                             d.insert("queue".into(), json!("queued"));
@@ -1057,10 +1133,17 @@ pub fn on_event(store: &Store, origin: &crate::github_app::Origin, event: &str, 
                     let item = if event == "check_run" { &payload["check_run"] } else { &payload["check_suite"] };
                     let sha = item["head_sha"].as_str();
                     let head = d.get("head_sha").and_then(Json::as_str);
-                    if sha.is_some() && head.is_some() && sha != head {
-                        continue; // checks of an older commit
-                    }
+                    let other = sha.filter(|sha| head.is_some_and(|head| head != *sha));
                     let name = if event == "check_run" { s(item, "name").to_string() } else { format!("suite:{}", item["app"]["slug"].as_str().unwrap_or("checks")) };
+                    if let Some(other) = other {
+                        if let Some(st) = check_state(s(item, "status"), item["conclusion"].as_str())
+                            && d.get("url").is_some()
+                        {
+                            early_check(&mut d, other, &name, st);
+                            save(tx, &key, &host, &repo, number, private, installation, &d, &ctx.ts.clone())?;
+                        }
+                        continue;
+                    }
                     if let Some(st) = check_state(s(item, "status"), item["conclusion"].as_str()) {
                         check_change = Some(record_check(&mut d, &name, st));
                     }
@@ -1129,18 +1212,16 @@ pub fn on_event(store: &Store, origin: &crate::github_app::Origin, event: &str, 
                         }
                     }
                 }
-                ("check_run" | "check_suite", _) => {
-                    if let Some((before, Some(after))) = &check_change
-                        && after == "failure"
-                        && before.as_deref() != Some("failure")
-                    {
-                        let failing = d.get("checks").map(|c| c["failing"].clone()).unwrap_or(Json::Null);
-                        for (v, row) in rows.iter().filter(|(_, r)| r["authored"] == true) {
-                            notified += notify(tx, ctx, v, row, "pr_checks", json!({ "checks": "failure", "failing": failing }))? as i64;
-                        }
-                    }
-                }
                 _ => {}
+            }
+            if let Some((before, Some(after))) = &check_change
+                && after == "failure"
+                && before.as_deref() != Some("failure")
+            {
+                let failing = d.get("checks").map(|c| c["failing"].clone()).unwrap_or(Json::Null);
+                for (v, row) in rows.iter().filter(|(_, r)| r["authored"] == true) {
+                    notified += notify(tx, ctx, v, row, "pr_checks", json!({ "checks": "failure", "failing": failing }))? as i64;
+                }
             }
             // REV-24: the author's draft goes ready once review is requested or approved.
             if auto_ready && !author_login.is_empty() {
@@ -1668,5 +1749,35 @@ mod tests {
         assert_eq!((before.as_deref(), after.as_deref()), (Some("success"), Some("failure")));
         assert_eq!(d["checks"]["failing"], json!(["lint"]));
         assert_eq!(d["checks"]["total"], 2);
+    }
+
+    #[test]
+    fn checks_belong_to_one_commit() {
+        let head = |sha: &str| json!({ "head": { "sha": sha } });
+        let mut d = Map::new();
+        merge_pr(&mut d, &head("a"));
+        record_check(&mut d, "build", "success");
+        assert_eq!(d["checks"]["sha"], "a");
+        merge_pr(&mut d, &head("a"));
+        merge_pr(&mut d, &json!({}));
+        assert_eq!(d["checks"]["state"], "success", "the same commit, or an answer without one");
+        d.insert("head_sha".into(), json!("a"));
+        merge_pr(&mut d, &head("b"));
+        assert!(!d.contains_key("checks"), "nothing ran on this commit yet");
+        // A check that GitHub reports before the commit it ran on.
+        early_check(&mut d, "c", "lint", "failure");
+        early_check(&mut d, "a", "build", "success");
+        assert!(!d.contains_key("checks"));
+        merge_pr(&mut d, &head("c"));
+        assert_eq!((&d["checks"]["state"], &d["checks"]["sha"], d.get("early")), (&json!("failure"), &json!("c"), None));
+        for i in 0..20 {
+            early_check(&mut d, &format!("old{i}"), "build", "success");
+        }
+        assert_eq!(d["early"].as_array().unwrap().len(), 8);
+        merge_pr(&mut d, &head("d"));
+        // Kept by an older version: nobody knows which commit those runs were for.
+        d.insert("checks".into(), json!({ "state": "failure", "runs": { "lint": "failure" } }));
+        record_check(&mut d, "build", "success");
+        assert_eq!((&d["checks"]["state"], &d["checks"]["sha"]), (&json!("failure"), &Json::Null));
     }
 }

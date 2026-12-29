@@ -28,10 +28,15 @@ targets:
       - path: macOS
       - path: Shared
         excludes: ["Resources/**"]
+      - path: ../server/src/skills/tangent-issues.md
+        buildPhase: resources
+      - path: ../server/src/skills/tangent-collaboration.md
+        buildPhase: resources
       - path: Shared/Resources/Fonts
         buildPhase: resources
       - path: Shared/Resources/Icons.xcassets
       - path: Shared/Resources/LICENSE-lucide.txt
+      - path: Shared/Resources/LICENSE-thumbs.txt
         buildPhase: resources
       - path: Shared/Resources/Mermaid
         buildPhase: resources
@@ -76,10 +81,15 @@ targets:
       - path: iOS
       - path: Shared
         excludes: ["Resources/**"]
+      - path: ../server/src/skills/tangent-issues.md
+        buildPhase: resources
+      - path: ../server/src/skills/tangent-collaboration.md
+        buildPhase: resources
       - path: Shared/Resources/Fonts
         buildPhase: resources
       - path: Shared/Resources/Icons.xcassets
       - path: Shared/Resources/LICENSE-lucide.txt
+      - path: Shared/Resources/LICENSE-thumbs.txt
         buildPhase: resources
     dependencies:
       - package: TangentKit

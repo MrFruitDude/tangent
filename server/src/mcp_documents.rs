@@ -78,7 +78,7 @@ impl Cx<'_> {
                 None => None,
             };
             let words: Vec<String> = arg("query").map(|q| q.to_lowercase().split_whitespace().map(str::to_string).collect()).unwrap_or_default();
-            let names = Names::load(c)?;
+            let names = self.names(c)?;
             let picked: Vec<&Json> = docs
                 .iter()
                 .filter(|d| {
@@ -121,12 +121,12 @@ impl Cx<'_> {
                     }
                 }
             };
-            let names = Names::load(c)?;
+            let names = self.names(c)?;
             let places = self.places(c, &[&doc], &by_id).map_err(|e| e.to_string())?;
             let mut out = self.document_summary(&doc, &by_id, &names, &places);
             out["content"] = doc["body"].clone();
             out["created_at"] = doc["created_at"].clone();
-            out["updated_by"] = names.user(doc["updated_by"].as_str());
+            out["updated_by"] = names.author(doc["updated_by"].as_str(), doc["updated_by_agent_id"].as_str());
             out["sub_pages"] = json!(docs
                 .iter()
                 .filter(|d| d["parent_id"].as_str() == Some(str_of(&doc, "id").as_str()))
@@ -166,7 +166,7 @@ impl Cx<'_> {
             "initiative": initiative,
             "issue": issue,
             "parent": d["parent_id"].as_str().and_then(|p| by_id.get(p)).map(|p| json!({ "id": p["id"], "title": p["title"] })),
-            "creator": names.user(d["creator_id"].as_str()),
+            "creator": names.author(d["creator_id"].as_str(), d["agent_id"].as_str()),
             "updated_at": d["updated_at"],
             "url": crate::documents::link(&id),
         })

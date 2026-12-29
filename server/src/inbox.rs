@@ -224,8 +224,11 @@ pub(crate) fn notify_about(
     data: Json,
     mid: Option<&str>,
 ) -> rusqlite::Result<bool> {
-    if user_id == ctx.actor_id || user_id.is_empty() {
-        return Ok(false); // your own actions never notify you
+    // Your own actions never notify you, and neither does what your agents do, except when one
+    // of them asks for you by name (agent_identity.rs).
+    let called = kind == "mention" && ctx.agent_id().is_some();
+    if (user_id == ctx.actor_id && !called) || user_id.is_empty() {
+        return Ok(false);
     }
     let person: i64 = tx.query_row("SELECT COUNT(*) FROM users WHERE id = ?1 AND kind = 'person'", [user_id], |r| r.get(0))?;
     if person == 0 {
@@ -247,8 +250,8 @@ pub(crate) fn notify_about(
     let id = uuid::Uuid::new_v4().to_string();
     let actor = (!ctx.actor_id.is_empty()).then_some(ctx.actor_id);
     tx.execute(
-        "INSERT INTO notifications (id, user_id, actor_id, kind, issue_id, comment_id, data, created_at, project_id, project_update_id, initiative_id, initiative_update_id, document_id) \
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)",
+        "INSERT INTO notifications (id, user_id, actor_id, kind, issue_id, comment_id, data, created_at, project_id, project_update_id, initiative_id, initiative_update_id, document_id, agent_id) \
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)",
         params![
             id,
             user_id,
@@ -262,7 +265,8 @@ pub(crate) fn notify_about(
             col("project_update_id"),
             col("initiative_id"),
             col("initiative_update_id"),
-            col("document_id")
+            col("document_id"),
+            ctx.agent_id()
         ],
     )?;
     record(tx, ctx, &schema::NOTIFICATIONS, &id, mid)?;

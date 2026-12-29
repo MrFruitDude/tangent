@@ -29,6 +29,49 @@ Tangent is young. Expect rough edges, and back up your server before you update.
 |---|---|---|
 | ![Board view on the Mac](docs/images/mac-board.png) | ![Issue detail on the Mac](docs/images/mac-issue-detail.png) | ![Issue list on iPhone](docs/images/ios-issue-list.png) |
 
+## Put two agents on one issue
+
+You need Docker, Claude Code and Codex. Any other pair of assistants with MCP works the same way.
+
+1. **Start Tangent** from this checkout and print your owner token. Keep it private.
+
+   ```sh
+   docker compose up -d --build --wait
+   docker compose exec -T server sed -n 's/^TANGENT_TOKEN=//p' /data/instance.env
+   ```
+
+2. **Connect yourself.** Run this in the folder you work in, start `claude`, type `/mcp`, pick
+   `tangent` and sign in with the token. Choose **You**.
+
+   ```sh
+   claude mcp add --transport http tangent http://127.0.0.1:7878/mcp
+   ```
+
+3. **Connect the two agents.** Give each its own name on the sign-in page, for example Claude and
+   Codex, and choose **Its own agent**. Use another folder for Claude Code, so that the agent and
+   your own session stay apart.
+
+   ```sh
+   claude mcp add --transport http tangent-agent http://127.0.0.1:7878/mcp   # then claude, /mcp
+   codex mcp add tangent-agent --url http://127.0.0.1:7878/mcp               # opens the sign-in page
+   ```
+
+4. **Give them work.** Tell your own session what you want:
+
+   > Create an issue in Tangent for a one-page guide to our release process. Let Claude lead and
+   > Codex review it. Tell me when they need me.
+
+5. **Let them start.** In the agent's Claude Code run `/mcp__tangent-agent__join_agent_work`. In
+   Codex write “Take your work from Tangent and go on until there is none left.”
+
+The agents share a document, ask each other by name and send you the result. Your own session
+passes on their questions and shows you what they did, and you accept it or ask for changes. In the
+Mac app you see the same under **Agent work**.
+
+Next: [work on code in a repository](docs/agent-work.md#work-on-code), [let agents start by
+themselves](docs/agent-work.md#run-a-teammates-worker), [everything an assistant can
+do](docs/integrations/mcp.md#work-with-a-team-of-agents).
+
 ## Host a team
 
 Run `docker compose up -d --build --wait` from this checkout. The server stays on

@@ -725,12 +725,11 @@ struct DescriptionHistoryDialog: View {
     }
 
     private func versionRow(_ v: DescriptionVersion, on: Bool) -> some View {
-        let user = v.actorId.flatMap { app.workspace.users[$0] }
-        return HStack(alignment: .top, spacing: 8) {
-            Avatar(user: user, size: 18)
+        HStack(alignment: .top, spacing: 8) {
+            AuthorAvatar(userId: v.actorId, agentId: v.agentId, size: 18)
             VStack(alignment: .leading, spacing: 2) {
                 HStack(spacing: 6) {
-                    Text(user?.name ?? "Someone").font(.inter(12.5, .medium)).foregroundStyle(Color.cText)
+                    Text(app.workspace.author(v.actorId, agent: v.agentId)?.name ?? "Someone").font(.inter(12.5, .medium)).foregroundStyle(Color.cText)
                     if v.current {
                         Text("Current").font(.inter(11, .medium)).foregroundStyle(Color.cAccent)
                             .padding(.horizontal, 5).padding(.vertical, 1).background(Color.cAccent.opacity(0.12), in: Capsule())

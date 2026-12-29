@@ -1,5 +1,6 @@
-//! The two small pages people reach from an email: accept an invite (`/invite/{code}`) and sign
-//! in with a link (`/auth/email/{token}`). Each is self-contained HTML. Opening a page changes
+//! The page at the server's own address, which says how to connect, and the two small pages people
+//! reach from an email: accept an invite (`/invite/{code}`) and sign in with a link
+//! (`/auth/email/{token}`). Each is self-contained HTML. Opening a page changes
 //! nothing; its button POSTs to the API, so mail scanners that prefetch links cannot use them
 //! up. The result shows the server URL and the new token once, with a `tangent://connect` link.
 //!
@@ -10,7 +11,7 @@ use super::AuthState;
 use super::email::login_by_link;
 use super::invites::pending_by_code;
 use axum::extract::{Path, State};
-use axum::http::{HeaderValue, StatusCode, header};
+use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use serde_json::json;
 
@@ -75,8 +76,9 @@ input:focus-visible, button:focus-visible, .primary:focus-visible { outline: 2px
 .key div { padding: 10px 12px; }
 .key div + div { border-top: 1px solid var(--line); }
 .key span { display: block; font-size: 12px; color: var(--muted); }
-.key code { font: 13px/1.4 ui-monospace, "SF Mono", Menlo, monospace; word-break: break-all; user-select: all; }
+.key code { font: 13px/1.4 ui-monospace, "SF Mono", Menlo, monospace; overflow-wrap: anywhere; user-select: all; }
 .note { color: var(--muted); font-size: 13px; margin: 8px 0 0; }
+.note a { color: inherit; }
 [hidden] { display: none !important; }
 "#;
 
@@ -153,11 +155,38 @@ pub(crate) const DONE: &str = r##"<section id="done" class="done" hidden>
 <a id="open" class="primary" href="#">Open in Tangent</a>
 <div class="key"><div><span>Server</span><code id="server"></code></div><div><span>Token</span><code id="token"></code></div></div>
 <p class="note">This token is shown once and signs you in, so keep it private.</p>
+<p class="note">To use Tangent from Claude Code, Codex or another assistant, see <a href="/" target="_blank" rel="noopener">how to connect</a>. Sign in there with the same token or your email.</p>
 </section>"##;
 
 fn dead_end(server_name: &str, title: &str, message: &str) -> Response {
     let body = format!("<h1>{}</h1><p class=\"lede\">{}</p>", escape(title), escape(message));
     page(StatusCode::NOT_FOUND, title, server_name, &body, None)
+}
+
+/// `GET /`: what this address is and how to connect to it. It says nothing about the workspace.
+pub async fn home_page(State(st): State<AuthState>, headers: HeaderMap) -> Response {
+    // Assistants sign in at the address the server knows for itself, whatever this page was opened with.
+    let (here, base) = (st.config.base_for(&headers), st.config.trusted_base());
+    let name = here.split("://").last().unwrap_or_default();
+    let local = here == base || ["localhost", "127.0.0.1", "[::1]"].iter().any(|l| name == *l || name.starts_with(&format!("{l}:")));
+    let only_there = if local {
+        ""
+    } else {
+        r#"<p class="note">Assistants can connect only on the server's own computer so far. To connect from others, set <code>TANGENT_PUBLIC_URL</code> on the server to the address they use.</p>"#
+    };
+    let (here, base) = (escape(&here), escape(&base));
+    let body = format!(
+        r#"<h1>Connect to Tangent</h1>
+<p class="lede">This is a Tangent server. You use it from your assistant or the Mac and iPhone app, not in the browser.</p>
+<div class="key">
+<div><span>Claude Code. Then type /mcp there and sign in</span><code>claude mcp add --transport http tangent {base}/mcp</code></div>
+<div><span>Codex. It opens the sign-in page</span><code>codex mcp add tangent --url {base}/mcp</code></div>
+<div><span>Another assistant with MCP</span><code>{base}/mcp</code></div>
+<div><span>Mac and iPhone app</span><code>{here}</code></div>
+</div>{only_there}
+<p class="note">When you sign in, choose <strong>You</strong> to give out work and see everything you can see. Choose <strong>Its own agent</strong> to let that assistant take on work.</p>"#
+    );
+    page(StatusCode::OK, "Connect to Tangent", &st.config.server_name, &body, None)
 }
 
 /// `GET /invite/{code}`: who invited you, a name field and an "Accept invite" button.

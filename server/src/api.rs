@@ -27,7 +27,8 @@ pub fn router_with(store: AppState, compat: crate::compat::Config) -> Router {
 }
 
 /// `router_with`, with invite and sign-in settings given rather than read from the environment.
-pub fn router_full(store: AppState, compat: crate::compat::Config, auth: crate::auth::AuthConfig) -> Router {
+pub fn router_full(store: AppState, mut compat: crate::compat::Config, auth: crate::auth::AuthConfig) -> Router {
+    compat.mail = auth.mailer.is_configured();
     let auth_config = Arc::new(auth);
     let auth = crate::auth::router_shared(store.clone(), auth_config.clone());
     // A launch host's wizard, claim and relays (launch/).

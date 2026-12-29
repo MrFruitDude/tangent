@@ -612,7 +612,7 @@ pub(super) fn after_create(tx: &Transaction<'_>, ctx: &mut Ctx<'_>, m: &Mutation
         children.extend(obj.get("children").and_then(Json::as_array).cloned().unwrap_or_default());
         let milestone = obj.get("milestone").and_then(Json::as_str).and_then(|n| milestones.iter().find(|(x, _)| *x == n.trim().to_lowercase())).map(|(_, id)| id.clone());
         order += 1.0;
-        let mut data = issue_data(tx, m, &team, &presets);
+        let mut data = issue_data(tx, m, ctx.actor_id, &team, &presets);
         data.insert("title".into(), json!(title));
         data.insert("description".into(), json!(description));
         data.insert("project_id".into(), json!(m.id));
@@ -626,7 +626,7 @@ pub(super) fn after_create(tx: &Transaction<'_>, ctx: &mut Ctx<'_>, m: &Mutation
         let parent = create(tx, ctx, "issues", Json::Object(data))?;
         for (j, child) in children.iter().enumerate() {
             let Some(ct) = child["title"].as_str().map(str::trim).filter(|s| !s.is_empty()) else { continue };
-            let mut data = issue_data(tx, m, &team, child["fields"].as_object().unwrap_or(&Map::new()));
+            let mut data = issue_data(tx, m, ctx.actor_id, &team, child["fields"].as_object().unwrap_or(&Map::new()));
             data.insert("title".into(), json!(ct));
             data.insert("description".into(), json!(child["description"].as_str().unwrap_or_default()));
             data.insert("parent_id".into(), json!(parent));
@@ -646,7 +646,7 @@ pub(super) fn after_create(tx: &Transaction<'_>, ctx: &mut Ctx<'_>, m: &Mutation
 
 /// A new issue's fields from template presets, keeping only values still valid in `team`
 /// (a status or cycle of the team, labels usable there, an estimate on its scale).
-fn issue_data(tx: &Transaction<'_>, m: &Mutation, team: &str, presets: &Map<String, Json>) -> Map<String, Json> {
+fn issue_data(tx: &Transaction<'_>, m: &Mutation, by: &str, team: &str, presets: &Map<String, Json>) -> Map<String, Json> {
     let mut data = Map::new();
     data.insert("team_id".into(), json!(team));
     for (k, v) in presets {
@@ -662,11 +662,8 @@ fn issue_data(tx: &Transaction<'_>, m: &Mutation, team: &str, presets: &Map<Stri
                 .ok()
                 .flatten()
                 .unwrap_or(false),
-            // An issue template's agent (ISS-47), while it can still be delegated issues there.
-            "delegate_id" => crate::agent_apps::agent(tx, v.as_str().unwrap_or_default())
-                .ok()
-                .flatten()
-                .is_some_and(|a| a.assignable && crate::agent_apps::reaches(tx, &a, team).unwrap_or(false)),
+            // An issue template's agent (ISS-47), while whoever creates the project can hand it issues there.
+            "delegate_id" => matches!(crate::agent_apps::handing_problem(tx, v.as_str().unwrap_or_default(), Some(team), by), Ok(None)),
             "cycle_id" => tx
                 .query_row("SELECT team_id = ?2 AND completed_at IS NULL AND archived_at IS NULL FROM cycles WHERE id = ?1", params![v.as_str().unwrap_or_default(), team], |r| r.get::<_, bool>(0))
                 .optional()

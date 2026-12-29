@@ -41,6 +41,8 @@ public final class Workspace {
     public private(set) var projectUpdates: [String: ProjectUpdate] = [:]
     public private(set) var projectSubscriptions: [String: ProjectSubscription] = [:]
     public private(set) var reactions: [String: Reaction] = [:]
+    /// The profiles people's agents made for themselves (`AgentIdentity.swift`).
+    public private(set) var agentIdentities: [String: AgentIdentity] = [:]
     /// The workspace's own emoji (`Workspace+Comments.swift`).
     public private(set) var customEmoji: [String: CustomEmoji] = [:]
     /// Issue templates (`Workspace+Templates.swift`) and my drafts (only mine reach the device).
@@ -129,7 +131,7 @@ public final class Workspace {
         cycles = [:]; projects = [:]; views = [:]; subscriptions = [:]; notifications = [:]; attachments = [:]; githubInstallations = [:]
         projectStatuses = [:]; projectRelations = [:]
         relations = [:]; milestones = [:]; projectLinks = [:]; projectLabels = [:]; favorites = [:]; threadSubscriptions = [:]; teamMembers = [:]; cycleSnapshots = [:]
-        userPreferences = [:]; projectUpdates = [:]; projectSubscriptions = [:]; reactions = [:]; customEmoji = [:]
+        userPreferences = [:]; projectUpdates = [:]; projectSubscriptions = [:]; reactions = [:]; customEmoji = [:]; agentIdentities = [:]
         userPreferences = [:]; userSettings = [:]
         templates = [:]; drafts = [:]; reminders = [:]
         initiatives = [:]; inactiveInitiatives = [:]; initiativeProjects = [:]; initiativeUpdates = [:]
@@ -277,6 +279,7 @@ public final class Workspace {
         case ProjectUpdate.entity: projectUpdates[id] = row.flatMap(ProjectUpdate.init(row:))
         case ProjectSubscription.entity: projectSubscriptions[id] = row.flatMap(ProjectSubscription.init(row:))
         case Reaction.entity: reactions[id] = row.flatMap(Reaction.init(row:))
+        case AgentIdentity.entity: agentIdentities[id] = row.flatMap(AgentIdentity.init(row:))
         case CustomEmoji.entity: customEmoji[id] = row.flatMap(CustomEmoji.init(row:))
         case IssueTemplate.entity: templates[id] = row.flatMap(IssueTemplate.init(row:))
         case Draft.entity: drafts[id] = row.flatMap(Draft.init(row:))
@@ -300,7 +303,7 @@ public final class Workspace {
 
     private static let metaEntities: Set<String> = [User.entity, Team.entity, WorkflowState.entity, Label.entity, Cycle.entity, Project.entity,
                                                      Milestone.entity, ProjectLabel.entity, TeamMember.entity, IssueRelation.entity,
-                                                     ProjectStatusDef.entity, ProjectRelation.entity]
+                                                     ProjectStatusDef.entity, ProjectRelation.entity, AgentIdentity.entity]
 
     /// Show server-owned fields (timestamps, owner) on a just-created row before the server's
     /// op arrives. Never sent to the server.

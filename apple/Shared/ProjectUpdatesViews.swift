@@ -197,7 +197,7 @@ struct ActivityLine: View {
         HStack(alignment: .firstTextBaseline, spacing: 8) {
             Glyph(name: entry.kind == "milestone" ? "diamond" : "history", size: 12).foregroundStyle(Color.cText3)
                 .alignmentGuide(.firstTextBaseline) { $0[.bottom] - 2 }
-            (Text(entry.actorId.flatMap { ws.users[$0]?.name } ?? "Someone").foregroundStyle(Color.cText2).fontWeight(.medium)
+            (Text(ws.author(entry.actorId, agent: entry.agentId)?.signature ?? "Someone").foregroundStyle(Color.cText2).fontWeight(.medium)
                 + Text(" " + text).foregroundStyle(Color.cText3))
                 .font(.inter(12.5))
             Spacer(minLength: 8)
@@ -312,14 +312,14 @@ struct UpdateCard: View {
         .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(focused ? Color.cAccent.opacity(0.7) : Color.cBorder, lineWidth: 1))
         .contextMenu { menuItems(u) }
         .accessibilityElement(children: .contain)
-        .accessibilityLabel("Update by \(u.userId.flatMap { ws.users[$0]?.name } ?? "someone"), \(u.health.title)")
+        .accessibilityLabel("Update by \(ws.author(u.userId, agent: u.agentId)?.signature ?? "someone"), \(u.health.title)")
     }
 
     private func header(_ u: ProjectUpdate) -> some View {
         let ws = app.workspace
         return HStack(spacing: 8) {
-            Avatar(user: u.userId.flatMap { ws.users[$0] }, size: 20)
-            Text(u.userId.flatMap { ws.users[$0]?.name } ?? "Someone").font(.inter(13.5, .semibold)).foregroundStyle(Color.cText)
+            AuthorAvatar(userId: u.userId, agentId: u.agentId, size: 20)
+            AuthorName(userId: u.userId, agentId: u.agentId, size: 13.5, weight: .semibold)
             Text(DateText.relative(u.createdAt)).font(.inter(12)).foregroundStyle(Color.cText3)
             if u.editedAt != nil { Text("(edited)").font(.inter(12)).foregroundStyle(Color.cText3) }
             Spacer()
