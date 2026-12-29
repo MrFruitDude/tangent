@@ -104,3 +104,53 @@ private func fixture(identities: Bool = true) throws -> Workspace {
     #expect(ws.author("bot")?.avatar == nil && ws.author("u1")?.avatar == nil)
     #expect(AgentLook.darkInk(on: "#F1F4DC") && !AgentLook.darkInk(on: "#0A5B83"))
 }
+
+@Test func whatAnAgentRunsOnReadsLikeAModelPicker() throws {
+    func agent(_ more: Row) throws -> AgentIdentity {
+        try #require(AgentIdentity(row: ["id": "a", "owner_id": "u", "name": "Harbor"].merging(more) { $1 }))
+    }
+    let opus = try agent(["model": "Claude Opus 5.6", "effort": "high", "harness": "Claude Code"])
+    #expect(opus.runsOn?.id == "claude" && opus.modelTitle == "Opus 5.6" && opus.effortTitle == "High")
+    let sol = try agent(["model": "GPT-6.2 Sol", "effort": "xhigh", "harness": "Codex"])
+    #expect(sol.runsOn?.id == "codex" && sol.modelTitle == "6.2 Sol" && sol.effortTitle == "Extra High")
+    // The program it runs in, then a service, then the model's maker.
+    #expect(try agent(["model": "Claude Opus 5.6", "harness": "Cursor", "provider": "Anthropic"]).runsOn?.id == "cursor")
+    #expect(try agent(["model": "gpt-6-codex", "provider": "OpenRouter"]).runsOn?.id == "openrouter")
+    #expect(try agent(["model": "Claude Opus 5.6", "provider": "Anthropic"]).runsOn?.id == "claude")
+    #expect(try agent(["model": "Qwen3 Coder", "harness": "Homemade"]).runsOn?.id == "qwen-code")
+    let homemade = try agent(["model": "Metalmark 2", "harness": "Homemade"])
+    #expect(homemade.runsOn?.hasLogo == false && homemade.runsOn?.title == "Homemade" && homemade.modelTitle == "Metalmark 2")
+    let quiet = try agent([:])
+    #expect(quiet.runsOn == nil && quiet.modelTitle == nil && quiet.effortTitle == nil)
+}
+
+@Test func providersAreRecognisedByWhatAgentsCallThem() {
+    // T3 Code's names, its ids and what the programs call themselves.
+    for (said, id) in [
+        ("Claude Code", "claude"), ("claudeAgent", "claude"), ("Codex CLI 0.9", "codex"), ("T3 Code (Codex)", "codex"), ("Cursor", "cursor"),
+        ("Grok Build", "cursor"), ("Grok", "grok"), ("OpenCode", "opencode"), ("GitHub Copilot", "copilot"), ("githubCopilot", "copilot"),
+        ("Copilot CLI", "copilot"), ("Antigravity", "antigravity"), ("fx", "fx"), ("Kiro CLI", "kiro"), ("Muse Code", "muse"), ("Pi", "pi"),
+        ("Gemini CLI", "gemini"), ("fast-agent", "fast-agent"), ("Factory Droid", "factory-droid"), ("Mistral Vibe", "mistral-vibe"),
+        ("VT Code", "vtcode"), ("Kimi Code", "kimi-code"), ("Open Router", "openrouter"), ("GLM Agent", "glm-acp-agent"),
+    ] { #expect(AgentProvider.named(said)?.id == id, "\(said)") }
+    for said in ["", "Project Nova", "Pilot", "T3 Code", "Metadata", "Open Interpreter"] { #expect(AgentProvider.named(said) == nil, "\(said)") }
+    for provider in AgentProvider.all {
+        #expect(AgentProvider.named(provider.id)?.id == provider.id || provider.id == "acp", "\(provider.id)")
+    }
+    #expect(Set(AgentProvider.all.map(\.id)).count == AgentProvider.all.count)
+    #expect(AgentProvider.making("gemini-4-neon")?.id == "gemini" && AgentProvider.making("Metalmark 2") == nil)
+}
+
+@Test func modelNamesAreShortenedOnlyWhereTheLogoFillsIn() {
+    func short(_ model: String, _ id: String) -> String { AgentProvider.shortName(model, beside: AgentProvider.all.first { $0.id == id }) }
+    #expect(short("Claude Opus 5.6", "cursor") == "Opus 5.6" && short("Anthropic: Claude Opus 5.6", "openrouter") == "Opus 5.6")
+    #expect(short("Gemini 4 Pro", "antigravity") == "4 Pro" && short("Gemini 4 Pro", "cursor") == "Gemini 4 Pro")
+    #expect(short("GPT-6", "codex") == "GPT-6" && short("gpt-6-codex", "codex") == "gpt-6-codex" && short("GPT-6.2-Sol", "codex") == "6.2 Sol")
+}
+
+@Test func everyProviderHasItsLogo() throws {
+    // The asset catalog is the apps', so read it from the checkout.
+    let icons = URL(filePath: #filePath).deletingLastPathComponent().appending(path: "../../../Shared/Resources/Icons.xcassets").standardizedFileURL
+    let sets = try FileManager.default.contentsOfDirectory(atPath: icons.path).filter { $0.hasPrefix("provider.") }
+    #expect(Set(sets) == Set(AgentProvider.all.map { "provider.\($0.id).imageset" }))
+}

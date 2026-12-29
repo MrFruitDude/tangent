@@ -6,6 +6,7 @@ pub mod agent_identity;
 pub mod agent_look;
 pub mod adapters;
 pub mod agent;
+pub mod agent_activity;
 pub mod agent_apps;
 pub mod agent_review;
 pub mod apns;

@@ -321,6 +321,7 @@ impl Store {
         crate::agent::migrate(&conn)?;
         crate::agent_apps::migrate(&conn)?;
         crate::agent_identity::migrate(&conn)?;
+        crate::agent_activity::migrate(&conn)?;
         crate::agent_review::migrate(&conn)?;
         crate::mcp_auth::migrate(&conn)?;
         crate::automations::migrate(&conn)?;

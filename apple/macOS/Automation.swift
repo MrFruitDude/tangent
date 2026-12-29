@@ -728,6 +728,7 @@ final class Automation {
         case .releases: "releases"
         case .linearFeed: "linear-feed"
         case .agentWork: "agent-work"
+        case .activity: "agent-activity"
         case .reviews: "reviews"
         case .pulse: "pulse"
         case .dashboard(let id): "dashboard/\(ws.dashboards[id]?.name ?? id)"

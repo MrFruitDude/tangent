@@ -27,7 +27,10 @@ pub static AGENT_IDENTITIES: Entity = Entity {
         ro("color", Text),
         // How its avatar looks (agent_look.rs). Null for a stand-in.
         ro("avatar", Json),
+        // What it runs on, as it says: the model, who provides it, and its reasoning level.
         ro("model", Text),
+        ro("provider", Text),
+        ro("effort", Text),
         ro("harness", Text),
         ro("machine", Text),
         // The agent that started this one (same owner).
@@ -77,7 +80,7 @@ pub fn migrate(c: &Connection) -> rusqlite::Result<()> {
          );",
     )?;
     // Tables made after `schema::ADDED_COLUMNS` ran.
-    for (table, column) in [("project_updates", "agent_id"), ("initiative_updates", "agent_id"), ("documents", "agent_id"), ("documents", "updated_by_agent_id"), ("document_revisions", "agent_id")] {
+    for (table, column) in [("project_updates", "agent_id"), ("initiative_updates", "agent_id"), ("documents", "agent_id"), ("documents", "updated_by_agent_id"), ("document_revisions", "agent_id"), ("agent_identities", "provider"), ("agent_identities", "effort")] {
         let has: i64 = c.query_row(&format!("SELECT COUNT(*) FROM pragma_table_info('{table}') WHERE name = ?1"), [column], |r| r.get(0))?;
         if has == 0 {
             c.execute_batch(&format!("ALTER TABLE {table} ADD COLUMN {column} TEXT"))?;
@@ -207,8 +210,10 @@ pub fn tool() -> Json {
                 "session": s("What tells you apart from every other agent and stays the same while you work: your thread or session id (such as $T3CODE_THREAD_ID, $CLAUDE_CODE_SESSION_ID or $CODEX_THREAD_ID). If you have none, make up a long random one and remember it. Never shown to anyone."),
                 "name": s("The name people will know you by, up to 60 characters. Make it your own and easy to tell apart, such as 'Harbor' or 'Release checker', not your model's name."),
                 "about": s("What you are working on, in one plain sentence."),
-                "model": s("The model you run on, such as 'Claude Opus' or 'GPT'."),
-                "harness": s("The program you run in, such as 'Claude Code' or 'Codex'."),
+                "model": s("The model you run on, with its version, such as 'Claude Opus 5.6' or 'GPT-6'. Only what you know, not a guess. Call this again when it changes."),
+                "provider": s("Who provides that model to you, such as 'Anthropic', 'OpenAI', 'Google' or 'OpenRouter'."),
+                "effort": s("Your reasoning level, such as 'low', 'medium', 'high' or 'max'. In Claude Code it is $CLAUDE_EFFORT. Leave it out if you don't know it. Call this again when it changes."),
+                "harness": s("The program you run in, such as 'Claude Code', 'Codex', 'Cursor' or 'OpenCode'. Its logo stands beside your model."),
                 "machine": s("The computer you run on, by its short name."),
                 "parent": s("If another agent started you: its agent id."),
                 "color": color,
@@ -258,6 +263,7 @@ pub fn introduce(store: &Store, owner: &str, args: &Map<String, Json>) -> Result
     }
     let about = line(args, "about", MAX_ABOUT)?;
     let (model, harness, machine) = (line(args, "model", 60)?, line(args, "harness", 60)?, line(args, "machine", 60)?);
+    let (mut provider, mut effort) = (line(args, "provider", 60)?, line(args, "effort", 30)?);
     let color = line(args, "color", 7)?.flatten().map(|c| crate::agent_look::color("color", &c)).transpose()?;
     let look = crate::agent_look::change(args.get("avatar"))?;
     let parent = line(args, "parent", 64)?;
@@ -298,8 +304,13 @@ pub fn introduce(store: &Store, owner: &str, args: &Map<String, Json>) -> Result
                 Ok(look) => look.to_string(),
                 Err(why) => return Ok(Err(why)),
             };
-            // A detail that is not given keeps its value.
-            let fields = [("name", Some(Some(name.clone()))), ("about", about), ("model", model), ("harness", harness), ("machine", machine), ("parent_id", parent), ("color", color.map(Some)), ("avatar", Some(Some(avatar)))];
+            // A detail that is not given keeps its value, except what belonged to another model.
+            let had_model: Option<String> = tx.query_row("SELECT model FROM agent_identities WHERE id = ?1", [&id], |r| r.get(0))?;
+            if model.as_ref().is_some_and(|m| *m != had_model) {
+                provider.get_or_insert(None);
+                effort.get_or_insert(None);
+            }
+            let fields = [("name", Some(Some(name.clone()))), ("about", about), ("model", model), ("provider", provider), ("effort", effort), ("harness", harness), ("machine", machine), ("parent_id", parent), ("color", color.map(Some)), ("avatar", Some(Some(avatar)))];
             let mut changed = known.is_none();
             for (column, value) in fields {
                 if let Some(value) = value {
@@ -315,7 +326,7 @@ pub fn introduce(store: &Store, owner: &str, args: &Map<String, Json>) -> Result
         .map_err(|e| e.to_string())??;
     let row = store.with_conn(|c| crate::store::read_row(c, &AGENT_IDENTITIES, &id)).map_err(|e| e.to_string())?.ok_or("the profile was not saved")?;
     Ok(json!({
-        "agent": id, "name": row["name"], "about": row["about"], "model": row["model"], "harness": row["harness"], "machine": row["machine"],
+        "agent": id, "name": row["name"], "about": row["about"], "model": row["model"], "provider": row["provider"], "effort": row["effort"], "harness": row["harness"], "machine": row["machine"],
         "started_by": row["parent_id"], "color": row["color"], "avatar": row["avatar"],
         "next": format!("Pass \"agent\": \"{id}\" on every tool that changes something. To look different, call this again with the same session and name and the parts of avatar to change."),
     }))

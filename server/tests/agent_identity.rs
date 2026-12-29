@@ -344,3 +344,40 @@ async fn an_agent_designs_its_own_avatar() {
     assert_eq!(row()["avatar"], auto);
     assert!(auto["mouth"].is_string() && auto["tilt"].is_i64() && auto["eyes"] != "hearts");
 }
+
+#[tokio::test]
+async fn what_an_agent_runs_on_follows_its_model() {
+    let w = World::new().await;
+    let id = w.introduce(&w.ada_key, "thread-aaaa-1111", "Harbor", json!({"model": "Claude Opus 5.6", "provider": "Anthropic", "effort": "high"})).await.unwrap();
+    let runs = || {
+        let r = w.row("agent_identities", &id);
+        (r["model"].clone(), r["provider"].clone(), r["effort"].clone())
+    };
+    assert_eq!(runs(), (json!("Claude Opus 5.6"), json!("Anthropic"), json!("high")));
+    w.call(&w.ada_key, "create_issue", json!({"team": "TNG", "title": "Signed", "agent": id})).await.unwrap();
+    let creator = w.call(&w.ada_key, "get_issue", json!({"issue": "TNG-1"})).await.unwrap()["creator"].clone();
+    assert_eq!((creator["provider"].clone(), creator["effort"].clone()), (json!("Anthropic"), json!("high")));
+    // Saying the same model again, or only another level, keeps the rest.
+    w.introduce(&w.ada_key, "thread-aaaa-1111", "Harbor", json!({"model": "Claude Opus 5.6"})).await.unwrap();
+    assert_eq!(runs(), (json!("Claude Opus 5.6"), json!("Anthropic"), json!("high")));
+    w.introduce(&w.ada_key, "thread-aaaa-1111", "Harbor", json!({"effort": "max"})).await.unwrap();
+    assert_eq!(runs(), (json!("Claude Opus 5.6"), json!("Anthropic"), json!("max")));
+    // Another model has its own provider and level.
+    w.introduce(&w.ada_key, "thread-aaaa-1111", "Harbor", json!({"model": "GPT-6"})).await.unwrap();
+    assert_eq!(runs(), (json!("GPT-6"), Value::Null, Value::Null));
+}
+
+#[test]
+fn a_database_from_before_reasoning_levels_opens() {
+    let dir = std::env::temp_dir().join(format!("agent-levels-{}", uuid::Uuid::new_v4()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("t.db").to_str().unwrap().to_string();
+    let store = Store::open(&path).unwrap();
+    store.with_conn(|c| c.execute_batch("ALTER TABLE agent_identities DROP COLUMN provider; ALTER TABLE agent_identities DROP COLUMN effort;")).unwrap();
+    drop(store);
+    let store = Store::open(&path).unwrap();
+    let n: i64 = store.with_conn(|c| c.query_row("SELECT COUNT(*) FROM pragma_table_info('agent_identities') WHERE name IN ('provider', 'effort')", [], |r| r.get(0))).unwrap();
+    assert_eq!(n, 2);
+    drop(store);
+    std::fs::remove_dir_all(dir).unwrap();
+}

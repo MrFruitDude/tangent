@@ -1043,7 +1043,7 @@ impl Names {
             let Some(a) = self.agents.get(id) else { return json!({ "kind": "agent", "name": "An agent", "owner": person }) };
             let started_by = a["parent_id"].as_str().and_then(|p| self.agents.get(p)).map(|p| json!({ "id": p["id"], "name": p["name"] }));
             return json!({
-                "kind": "agent", "id": a["id"], "name": a["name"], "model": a["model"], "harness": a["harness"], "machine": a["machine"],
+                "kind": "agent", "id": a["id"], "name": a["name"], "model": a["model"], "provider": a["provider"], "effort": a["effort"], "harness": a["harness"], "machine": a["machine"],
                 "owner": person, "started_by": started_by,
             });
         }

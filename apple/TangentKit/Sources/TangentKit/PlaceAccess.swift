@@ -16,6 +16,7 @@ public enum PlaceKind: String, CaseIterable, Sendable {
     case home                // the workspace home
     case linearFeed
     case agentWork
+    case activity            // what agents did
     case reviews
     case pulse
     case customers           // the customers list and a customer's page
@@ -37,7 +38,7 @@ public enum PlaceAccess: Equatable, Sendable {
 extension MemberRules {
     /// Workspace-wide places that guests never reach (MEM-13). Their team's pages, their own
     /// pages and items they can already see stay open; the server hides the rest anyway.
-    public static let guestClosedPlaces: Set<PlaceKind> = [.views, .dashboard, .home, .reviews, .linearFeed, .agentWork, .customers, .releases, .automations]
+    public static let guestClosedPlaces: Set<PlaceKind> = [.views, .dashboard, .home, .reviews, .linearFeed, .agentWork, .activity, .customers, .releases, .automations]
 
     /// Whether `me` may open `place` (for `.settings`, the page named `settingsPage`). While `me`
     /// is unknown a place that depends on the role is opened as asked and checked again later, so

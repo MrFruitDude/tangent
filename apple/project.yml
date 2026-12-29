@@ -38,6 +38,10 @@ targets:
       - path: Shared/Resources/LICENSE-lucide.txt
       - path: Shared/Resources/LICENSE-thumbs.txt
         buildPhase: resources
+      - path: Shared/Resources/LICENSE-lobe-icons.txt
+        buildPhase: resources
+      - path: Shared/Resources/LICENSE-agent-logos.txt
+        buildPhase: resources
       - path: Shared/Resources/Mermaid
         buildPhase: resources
     dependencies:
@@ -90,6 +94,10 @@ targets:
       - path: Shared/Resources/Icons.xcassets
       - path: Shared/Resources/LICENSE-lucide.txt
       - path: Shared/Resources/LICENSE-thumbs.txt
+        buildPhase: resources
+      - path: Shared/Resources/LICENSE-lobe-icons.txt
+        buildPhase: resources
+      - path: Shared/Resources/LICENSE-agent-logos.txt
         buildPhase: resources
     dependencies:
       - package: TangentKit

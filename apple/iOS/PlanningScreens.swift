@@ -18,6 +18,7 @@ struct PlanningScreen: View {
             case .initiatives: InitiativesPage()
             case .initiative(let id): InitiativePage(initiativeId: id, compact: true)
             case .pulse: PulsePage()  // the update feed (PulseViews.swift)
+            case .activity: AgentActivityScreen()
             default: EmptyView()
             }
         }
@@ -28,7 +29,7 @@ struct PlanningScreen: View {
         .onChange(of: app.destination) { _, d in
             switch d {
             case .project, .view: path.append(.list(d))
-            case .initiative where destination == .initiatives: path.append(.page(d))
+            case .initiative where destination == .initiatives || destination == .activity: path.append(.page(d))
             default: break
             }
         }
@@ -46,6 +47,9 @@ struct PlanningLinks: View {
         }
         if teamId == nil, PulseUI.showsInSidebar(app.workspace) {
             NavigationLink(value: Route.page(.pulse)) { link("Updates", icon: "waveform.path.ecg") }
+        }
+        if teamId == nil, MemberRules.seesWorkspaceWide(app.workspace.me) {
+            NavigationLink(value: Route.page(.activity)) { link("Agent activity", icon: "clock.arrow.circlepath") }
         }
         NavigationLink(value: Route.page(.projects(teamId))) { link(teamId == nil ? "Projects" : "Team projects", icon: "cube") }
             .task { if teamId == nil { await InitiativeUI.shared.refresh(app); await PulseUI.shared.refresh(app) } }

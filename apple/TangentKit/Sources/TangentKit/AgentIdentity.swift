@@ -14,6 +14,9 @@ public struct AgentIdentity: Record {
     /// The avatar it designed. Nil for the stand-in of agents that never introduced themselves.
     public var avatar: AgentLook?
     public var model: String?
+    /// Who provides the model to it, and its reasoning level.
+    public var provider: String?
+    public var effort: String?
     public var harness: String?
     public var machine: String?
     /// The agent that started it (same owner).
@@ -31,6 +34,8 @@ public struct AgentIdentity: Record {
         self.color = row["color"]?.string ?? Author.plainColor
         self.avatar = AgentLook(row["avatar"])
         self.model = row["model"]?.string
+        self.provider = row["provider"]?.string
+        self.effort = row["effort"]?.string
         self.harness = row["harness"]?.string
         self.machine = row["machine"]?.string
         self.parentId = row["parent_id"]?.string

@@ -35,6 +35,7 @@ extension Destination {
         case .teamHome, .home: "house"
         case .linearFeed: "link"
         case .agentWork: "ribbon.agents"
+        case .activity: "history"
         case .reviews: "git-pull-request"
         case .pulse: "activity"
         case .dashboard: "chart-no-axes-column"
@@ -720,6 +721,7 @@ struct ContentPanel: View {
                 case .linearFeed:
                     if let account = app.accounts.activeId { LinearFeedPage(account: account).id(account) }
                 case .agentWork: AgentWorkPage().id(app.sync.config?.token)
+                case .activity: AgentActivityScreen()
                 case .reviews: ReviewsPage()
                 case .pulse: PulsePage()  // PulseViews.swift
                 case .dashboard(let id): DashboardPage(dashboardId: id)  // DashboardViews.swift

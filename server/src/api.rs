@@ -161,6 +161,7 @@ pub fn router_full(store: AppState, mut compat: crate::compat::Config, auth: cra
         .merge(crate::project_updates::router(store_admin.clone()))
         .merge(crate::initiatives::router(store_admin.clone()))
         .merge(crate::pulse::router(store_admin.clone()))
+        .merge(crate::agent_activity::router(store_admin.clone()))
         .merge(crate::customers::router(store_admin.clone()))
         .merge(crate::releases::router(store_admin.clone()))
         .merge(crate::project_page::router(store_admin.clone()))

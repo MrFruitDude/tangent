@@ -86,6 +86,24 @@ extension Automation {
             if !arg.isEmpty { AgentWorkUI.shared.opening = arg }
             app.go(.agentWork)
             return await settle()
+        case "agent-card":
+            // The card that hovering over an agent's name shows; with no name, closes it.
+            guard !arg.isEmpty else { AgentHoverCard.shared.close(); return "ok" }
+            guard let window = NSApp.windows.filter({ $0.isVisible && $0.level == .normal }).max(by: { $0.frame.width * $0.frame.height < $1.frame.width * $1.frame.height }) else { return "error no window" }
+            guard AgentHoverCard.shared.show(named: arg, in: window), let f = AgentHoverCard.shared.frame else { return "error no agent on screen is called \(arg)" }
+            try? await Task.sleep(for: .milliseconds(200))
+            return "ok \(Int(f.minX - window.frame.minX)),\(Int(window.frame.maxY - f.maxY)) \(Int(f.width))x\(Int(f.height)) focus=\(NSApp.keyWindow === window || NSApp.keyWindow == nil)"
+        case "agent-activity":
+            // With an agent's name: only what it did.
+            app.go(.activity)
+            let ui = AgentActivityUI.shared
+            await ui.refresh(app)
+            if !arg.isEmpty {
+                guard let one = ui.agents.first(where: { ws.author($0.actorId, agent: $0.agentId)?.name.lowercased() == arg.lowercased() }) else { return "error no activity by \(arg)" }
+                ui.choose(one.who, app)
+                await ui.refresh(app)
+            }
+            return "ok entries=\(ui.entries.count) agents=\(ui.agents.count) trouble=\(ui.trouble.map { "\($0)" } ?? "none")"
         case "agent-issue":
             guard let i = issue(arg) else { return "error unknown issue" }
             app.open(i.id)

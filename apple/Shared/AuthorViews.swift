@@ -29,7 +29,7 @@ struct AuthorAvatar: View {
         } else if let author = ws.author(userId, agent: agentId), author.isAgent {
             AgentBlob(color: author.color, look: author.avatar, size: size)
                 .accessibilityLabel(author.signature)
-                .help(author.signature)
+                .agentHoverCard(author)
         } else {
             Avatar(user: userId.flatMap { ws.users[$0] }, size: size)
         }
@@ -60,8 +60,8 @@ struct AuthorName: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .help("Show this agent's profile")
             .accessibilityLabel("\(author.signature). Show profile")
+            .agentHoverCard(author)
             .popover(isPresented: $open, arrowEdge: .bottom) { AgentProfileCard(author: author).environment(app) }
         } else {
             Text(APIAccessRules.byline(author?.name, outside)).font(.inter(size, weight)).foregroundStyle(color)
@@ -69,7 +69,8 @@ struct AuthorName: View {
     }
 }
 
-/// What an agent says about itself, the person it works for, and the agents that led to it.
+/// What an agent says about itself and runs on, the person it works for, and the agents that led
+/// to it. Shown on hover (AgentHoverCard.swift) and on a click or tap on its name.
 struct AgentProfileCard: View {
     @Environment(AppModel.self) private var app
     let author: Author
@@ -85,18 +86,26 @@ struct AgentProfileCard: View {
                     Text(author.kindTitle).font(.inter(12.5)).foregroundStyle(Color.cText2)
                 }
             }
-            if let about = profile?.about {
-                Text(about).font(.inter(13)).foregroundStyle(Color.cText).fixedSize(horizontal: false, vertical: true)
+            if let profile, let model = profile.modelTitle {
+                HStack(spacing: 6) {
+                    if let provider = profile.runsOn { AgentProviderLogo(provider: provider) }
+                    Text(model).font(.inter(13.5, .medium)).foregroundStyle(Color.cText)
+                    if let effort = profile.effortTitle { Text(effort).font(.inter(13.5, .medium)).foregroundStyle(Color.cText2) }
+                }
+                .lineLimit(1)
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel([profile.runsOn?.title, model, profile.effortTitle.map { "\($0) reasoning" }].compactMap { $0 }.joined(separator: ", "))
             }
             if let profile, profile.introduced {
                 VStack(alignment: .leading, spacing: 7) {
-                    if let v = profile.model { row("Model", v) }
-                    if let v = profile.harness { row("Runs in", v) }
-                    if let v = profile.machine { row("Machine", v) }
+                    HStack(spacing: 14) {
+                        if let machine = profile.machine { fact("monitor", "Machine", machine) }
+                        fact("clock", "Since", DateText.relative(profile.createdAt)).layoutPriority(1)
+                    }
                     let chain = ws.lineage(of: profile.id)
                     if !chain.isEmpty {
                         HStack(alignment: .firstTextBaseline, spacing: 10) {
-                            title("Started by")
+                            Text("Started by").font(.inter(12.5)).foregroundStyle(Color.cText3)
                             VStack(alignment: .leading, spacing: 5) {
                                 ForEach(chain) { a in
                                     HStack(spacing: 6) {
@@ -107,9 +116,8 @@ struct AgentProfileCard: View {
                             }
                         }
                     }
-                    row("Since", DateText.relative(profile.createdAt))
                 }
-                Text("Described by the agent itself.").font(.inter(11.5)).foregroundStyle(Color.cText3)
+                Text(profile.model == nil ? "Described by the agent itself. It hasn't said which model it runs on." : "Described by the agent itself.").fixedSize(horizontal: false, vertical: true).font(.inter(11.5)).foregroundStyle(Color.cText3)
             } else if author.agentId != nil {
                 Text(profile == nil ? "You can't see this agent's profile." : "This agent wrote without introducing itself.")
                     .font(.inter(12.5)).foregroundStyle(Color.cText3).fixedSize(horizontal: false, vertical: true)
@@ -117,17 +125,32 @@ struct AgentProfileCard: View {
         }
         .padding(16)
         .frame(width: 280, alignment: .leading)
+        .environment(\.showsAgentCards, false)
         .presentationCompactAdaptation(.popover)
     }
 
-    private func title(_ s: String) -> some View {
-        Text(s).font(.inter(12.5)).foregroundStyle(Color.cText3).frame(width: 72, alignment: .leading)
-    }
-
-    private func row(_ name: String, _ value: String) -> some View {
-        HStack(alignment: .firstTextBaseline, spacing: 10) {
-            title(name)
-            Text(value).font(.inter(12.5)).foregroundStyle(Color.cText).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
+    /// An icon in place of a label; the label is its tooltip and what VoiceOver says.
+    private func fact(_ icon: String, _ label: String, _ value: String) -> some View {
+        HStack(spacing: 6) {
+            Glyph(name: icon, size: 13).foregroundStyle(Color.cText3)
+            Text(value).font(.inter(12.5)).foregroundStyle(Color.cText).lineLimit(1).truncationMode(.middle)
         }
+        .help("\(label): \(value)")
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("\(label): \(value)")
+    }
+}
+
+/// The logo of what an agent runs on.
+struct AgentProviderLogo: View {
+    let provider: AgentProvider
+    var size: CGFloat = 15
+
+    var body: some View {
+        // The asset says whether a logo keeps its own colours or takes the text's.
+        Image(provider.hasLogo ? "provider.\(provider.id)" : "lucide.cpu").resizable().interpolation(.high).scaledToFit()
+            .frame(width: size, height: size)
+            .foregroundStyle(provider.hasLogo ? Color.cText : Color.cText2)
+            .accessibilityHidden(true)
     }
 }

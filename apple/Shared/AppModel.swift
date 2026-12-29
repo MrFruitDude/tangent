@@ -40,6 +40,7 @@ enum Destination: Hashable {
     case home                      // the workspace home: pinned pages and links in sections
     case linearFeed
     case agentWork
+    case activity                  // what agents did, newest first (AgentActivityViews.swift)
     case reviews                   // my pull requests: awaiting review and authored (macOS/ReviewViews.swift)
     case pulse                     // the update feed: project and initiative updates (PulseViews.swift)
     case dashboard(String)         // one dashboard: its insight tiles (DashboardViews.swift)
@@ -71,6 +72,7 @@ enum Destination: Hashable {
         case .home: (.home, nil)
         case .linearFeed: (.linearFeed, nil)
         case .agentWork: (.agentWork, nil)
+        case .activity: (.activity, nil)
         case .reviews: (.reviews, nil)
         case .pulse: (.pulse, nil)
         case .customers, .customer: (.customers, nil)
@@ -89,7 +91,7 @@ enum Destination: Hashable {
         case .teamHome(let id): id
         case .home: nil
         case .inbox, .myIssues, .search, .cycle, .project, .view, .label, .settings, .drafts, .initiatives, .initiative, .issueList, .user,
-             .documents, .document, .automation, .customers, .customer, .releases, .pipeline, .release, .reviews, .linearFeed, .agentWork, .pulse, .dashboard: nil
+             .documents, .document, .automation, .customers, .customer, .releases, .pipeline, .release, .reviews, .linearFeed, .agentWork, .activity, .pulse, .dashboard: nil
         }
     }
 }
@@ -849,6 +851,7 @@ final class AppModel {
         case .release(let id): workspace.releases[id]?.name ?? "Release"
         case .linearFeed: "Linear"
         case .agentWork: "Agent work"
+        case .activity: "Agent activity"
         case .reviews: "Reviews"
         case .pulse: "Updates"
         case .settings(.pulse): "Update feed"

@@ -10,7 +10,7 @@ struct SidebarEntry: Identifiable {
     var group: String { destination.teamId.map { "team/" + $0 } ?? (Self.personal.contains(key) ? "personal" : "workspace") }
     var id: String { group + "/" + key }
     var icon: String { destination == .reviews ? "ribbon.review" : destination.glyph }
-    static let personal = ["pulse", "inbox", "issues", "reviews", "documents", "agent", "linear", "drafts"]
+    static let personal = ["pulse", "inbox", "issues", "reviews", "documents", "agent", "activity", "linear", "drafts"]
 }
 
 extension AppModel {
@@ -26,6 +26,7 @@ extension AppModel {
         rows.append(.init(key: "documents", title: "Documents", destination: .documents))
         if member {
             rows.append(.init(key: "agent", title: "Agent work", destination: .agentWork))
+            rows.append(.init(key: "activity", title: "Agent activity", destination: .activity))
             rows.append(.init(key: "linear", title: "Linear", destination: .linearFeed))
         }
         rows.append(.init(key: "drafts", title: "Drafts", destination: .drafts, count: ws.myDrafts.count))
