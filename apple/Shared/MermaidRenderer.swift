@@ -48,6 +48,8 @@ final class MermaidRenderer: NSObject, WKNavigationDelegate {
     /// How many diagrams Mermaid drew in this run of the app (automation reads it).
     private(set) var renderCount = 0
     private let waiters = NSHashTable<MarkdownNSTextView>.weakObjects()
+    /// Posted when a diagram was drawn or failed, for views that aren't editors.
+    static let didDraw = Notification.Name("TangentMermaidDidDraw")
 
     static func key(_ source: String, dark: Bool) -> String { (dark ? "dark\n" : "light\n") + source }
 
@@ -83,8 +85,7 @@ final class MermaidRenderer: NSObject, WKNavigationDelegate {
             return
         }
         starting = true
-        let rules = #"[{"trigger":{"url-filter":"^(https?|wss?|ftp)://"},"action":{"type":"block"}}]"#
-        WKContentRuleListStore.default().compileContentRuleList(forIdentifier: "tangent-mermaid-offline", encodedContentRuleList: rules) { [weak self] list, _ in
+        WKContentRuleListStore.default().compileContentRuleList(forIdentifier: "tangent-mermaid-offline", encodedContentRuleList: MermaidOffline.rules) { [weak self] list, _ in
             MainActor.assumeIsolated {
                 guard let self else { return }
                 // Fail closed: without the network-blocking rule no web view is made at all.
@@ -159,6 +160,7 @@ final class MermaidRenderer: NSObject, WKNavigationDelegate {
             tv.restyle()
             tv.controller?.mediaVersion += 1
         }
+        NotificationCenter.default.post(name: Self.didDraw, object: nil)
     }
 
     private static func decode(_ answer: Any?) -> Result? {
@@ -184,11 +186,15 @@ final class MermaidRenderer: NSObject, WKNavigationDelegate {
     static let script = #"""
     let tangentCount = 0;
     async function tangentRender(src, dark) {
+      const ink = dark ? '#C9C9CF' : '#3A3A40';
       mermaid.initialize({
         startOnLoad: false, securityLevel: 'strict', theme: dark ? 'dark' : 'neutral', htmlLabels: false,
         flowchart: { htmlLabels: false }, class: { htmlLabels: false }, state: { htmlLabels: false },
         fontFamily: '-apple-system, BlinkMacSystemFont, "Helvetica Neue", sans-serif',
-        themeVariables: { fontFamily: '-apple-system, BlinkMacSystemFont, "Helvetica Neue", sans-serif', fontSize: '14px' }
+        themeVariables: { fontFamily: '-apple-system, BlinkMacSystemFont, "Helvetica Neue", sans-serif', fontSize: '14px',
+          // Bars and lines in Tangent's colours: the neutral theme's are almost the page's own.
+          xyChart: { backgroundColor: 'transparent', titleColor: ink, xAxisLabelColor: ink, xAxisTitleColor: ink, xAxisTickColor: ink, xAxisLineColor: ink,
+            yAxisLabelColor: ink, yAxisTitleColor: ink, yAxisTickColor: ink, yAxisLineColor: ink, plotColorPalette: dark ? '#E85A8F,#6FA0EE,#4CB782,#D9A441,#A78BFA' : '#D61D63,#3E7BD9,#2F9E6E,#C98A1B,#8E6CEF' } }
       });
       const id = 'tng' + (++tangentCount);
       try {

@@ -77,6 +77,8 @@ final class BackgroundMode {
                 guard self?.isActive == true, let app else { return }
                 app.workspace.releaseMemory()
                 MediaCache.shared.releaseMemory()
+                PRDetailCache.shared.releaseMemory()
+                GitHubTextCache.releaseMemory()
                 RichEmbedCache.shared.releaseMemory()
                 malloc_zone_pressure_relief(nil, 0)
             }

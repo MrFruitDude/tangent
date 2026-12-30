@@ -1344,6 +1344,10 @@ public enum MermaidOffline: Equatable, Sendable {
     case render
     case failClosed(String)
 
+    /// WebKit's content rules that block every address outside the page. One rule per scheme: WebKit
+    /// refuses a filter with `|` in it, and without a rule list no diagram is drawn at all.
+    public static let rules = "[" + ["^https?://", "^wss?://", "^ftp://"].map { #"{"trigger":{"url-filter":"\#($0)"},"action":{"type":"block"}}"# }.joined(separator: ",") + "]"
+
     public static func start(blockingRuleCompiled: Bool) -> MermaidOffline {
         blockingRuleCompiled ? .render : .failClosed("Diagrams are off: Tangent could not keep the diagram renderer offline, so the source shows instead.")
     }

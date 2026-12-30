@@ -1,4 +1,5 @@
 #if DEBUG
+import AppKit
 import Foundation
 import TangentKit
 
@@ -11,7 +12,7 @@ import TangentKit
 ///     prview comment <text>                       the comment field's send
 ///     prview reply <thread id> <text>             a thread's reply field
 ///     prview thread <path>:<line> <text>          a new thread on a line (the call the line composer makes)
-///     prview tab overview|changes                 the header's tabs (Changes loads the diff)
+///     prview tab overview|timeline|guide|changes                 the header's tabs (Changes loads the diff)
 ///     prview line <path>:<line>[:LEFT|RIGHT]     a click on that diff line (a side picks a removed line): opens the comment box
 ///     prview line-type <text> | line-submit       types into that box / its Comment button
 ///     prview react <comment id> comment|review_comment <+1|heart|…>   a reaction chip / the emoji picker (mine: removes it)
@@ -25,7 +26,7 @@ import TangentKit
 ///     prview stack <number>                       a stack member's chip
 ///     prview back | close
 ///     prview method squash|merge|rebase|ask       Settings › Preferences › Merge method
-///     prview scroll top|activity|bottom
+///     prview scroll top|activity|bottom|<points>
 extension Automation {
     func prDetailVerb(_ command: String, _ arg: String) async -> String? {
         guard command == "prview" else { return nil }
@@ -92,7 +93,7 @@ extension Automation {
             guard p.count == 2, loc.count == 2, let line = Int(loc[1]) else { return "error usage: prview thread <path>:<line> <text>" }
             return await done(await ui.newThread(app, path: loc[0], line: line, p[1]))
         case "tab":
-            ui.tab = rest == "changes" || rest == "guide" ? rest : "overview"
+            ui.tab = ["changes", "guide", "timeline"].contains(rest) ? rest : "overview"
             if ui.tab == "changes" { await ui.loadDiff(app) }
             try? await Task.sleep(for: .milliseconds(200))
             return ui.diffStatus.map { "error \($0)" } ?? "ok \(ui.tab) rows=\(ui.diffRows.count) files=\(ui.diffRows.filter { $0.kind == .file }.map(\.path).joined(separator: ","))"
@@ -151,6 +152,15 @@ extension Automation {
             try? await Task.sleep(for: .milliseconds(600))
             if ui.ref != nil { await ui.reload(app) }
             return "ok merge_method=\(app.workspace.mySettings.mergeMethod)"
+        case "scroll" where Double(rest) != nil:
+            // Points from the top of the open tab: the largest scroll view of the window.
+            func all(_ v: NSView) -> [NSScrollView] { ((v as? NSScrollView).map { [$0] } ?? []) + v.subviews.flatMap(all) }
+            guard let root = NSApp.windows.first(where: { $0.isVisible && $0.contentView != nil })?.contentView,
+                  let scroll = all(root).filter({ $0.documentView != nil && $0.visibleRect.width > 500 }).max(by: { $0.documentView!.frame.height < $1.documentView!.frame.height }), let y = Double(rest) else { return "error nothing scrolls" }
+            scroll.contentView.scroll(to: NSPoint(x: 0, y: y))
+            scroll.reflectScrolledClipView(scroll.contentView)
+            try? await Task.sleep(for: .milliseconds(300))
+            return "ok height=\(Int(scroll.documentView!.frame.height))"
         case "scroll":
             ui.scrollTarget = "pr-\(rest)"
             try? await Task.sleep(for: .milliseconds(300))

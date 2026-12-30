@@ -40,6 +40,13 @@ public struct PRPerson: Decodable, Equatable, Sendable {
     public var login: String
     public var avatarUrl: String?
     public var type: String?
+
+    public init(login: String, avatarUrl: String? = nil, type: String? = nil) {
+        self.login = login; self.avatarUrl = avatarUrl; self.type = type
+    }
+
+    /// Without GitHub's "[bot]", which the page says in its own way.
+    public var name: String { login.replacingOccurrences(of: "[bot]", with: "") }
     public var isBot: Bool { type == "Bot" || login.hasSuffix("[bot]") }
 }
 
@@ -132,6 +139,8 @@ public struct PRThread: Decodable, Equatable, Sendable, Identifiable {
     public var side: String
     public var diffHunk: String?
     public var outdated: Bool
+    /// Marked as resolved on GitHub; nil from an older server.
+    public var resolved: Bool?
     public var comments: [PRComment]
 
     /// The last lines of the hunk the thread is anchored on.
@@ -139,6 +148,16 @@ public struct PRThread: Decodable, Equatable, Sendable, Identifiable {
         guard let h = diffHunk else { return [] }
         return Array(DiffLine.parse(h).filter { $0.kind != .hunk }.suffix(n))
     }
+}
+
+/// A commit on the pull request's branch, for the timeline.
+public struct PRHistoryCommit: Decodable, Equatable, Sendable, Identifiable {
+    public var sha: String
+    public var title: String?
+    public var at: String?
+    public var url: String?
+    public var author: PRPerson
+    public var id: String { sha }
 }
 
 public struct PRCheck: Decodable, Equatable, Sendable {
@@ -252,6 +271,18 @@ public struct PullRequestDetail: Decodable, Equatable, Sendable {
     public var merge: PRMergeStatus
     public var risk: PRRisk?
     public var stack: PRStack?
+    /// Only the first part: checks, comments and whether it can merge are still being read.
+    public var partial: Bool?
+    /// The repository is private.
+    public var `private`: Bool?
+    public var history: [PRHistoryCommit]?
+    public var createdAt: String?
+    public var updatedAt: String?
+    public var mergedAt: String?
+    public var closedAt: String?
+    public var mergedBy: PRPerson?
+
+    public var isPartial: Bool { partial == true }
 
     public var ref: PRRef { PRRef(repo: repo, number: number, host: host == "github.com" ? nil : host) }
 
@@ -268,6 +299,64 @@ public struct PullRequestDetail: Decodable, Equatable, Sendable {
         let d = JSONDecoder()
         d.keyDecodingStrategy = .convertFromSnakeCase
         return try d.decode(PullRequestDetail.self, from: data)
+    }
+}
+
+// MARK: - Timeline
+
+/// One row of the Timeline tab: opened, commits, comments and reviews, merged or closed.
+public enum PRTimelineItem: Equatable, Sendable, Identifiable {
+    case opened(PRPerson, at: String?)
+    case commit(PRHistoryCommit)
+    case entry(PRActivity)
+    case thread(PRThread)
+    case merged(PRPerson?, at: String?)
+    case closed(at: String?)
+
+    public var id: String {
+        switch self {
+        case .opened: "opened"
+        case .commit(let c): "commit-\(c.sha)"
+        case .entry(let e): "\(e.kind)-\(e.id)"
+        case .thread(let t): "thread-\(t.id)"
+        case .merged: "merged"
+        case .closed: "closed"
+        }
+    }
+
+    public var at: String? {
+        switch self {
+        case .opened(_, let at), .merged(_, let at), .closed(let at): at
+        case .commit(let c): c.at
+        case .entry(let e): e.createdAt
+        case .thread(let t): t.comments.first?.createdAt
+        }
+    }
+}
+
+extension PullRequestDetail {
+    /// Comments people and tools wrote: in the conversation, on code, and reviews with text.
+    public var commentCount: Int { visibleActivity.filter { !$0.parsed.text.isEmpty }.count + threads.reduce(0) { $0 + $1.comments.count } }
+
+    /// Threads that no shown review carries.
+    public var looseThreads: [PRThread] {
+        let carried = Set(visibleActivity.flatMap(\.threads))
+        return threads.filter { !carried.contains($0.id) }
+    }
+
+    /// What happened, oldest first. Commits written before the pull request opened come after its
+    /// opening, as on GitHub.
+    public var timeline: [PRTimelineItem] {
+        let opened = PRTimelineItem.opened(author, at: createdAt)
+        let start = createdAt ?? ""
+        var rows: [(String, Int, PRTimelineItem)] = []
+        func add(_ item: PRTimelineItem) { rows.append((max(item.at ?? "", start), rows.count, item)) }
+        (history ?? []).forEach { add(.commit($0)) }
+        visibleActivity.forEach { add(.entry($0)) }
+        looseThreads.forEach { add(.thread($0)) }
+        if let mergedAt { add(.merged(mergedBy, at: mergedAt)) } else if let closedAt { add(.closed(at: closedAt)) }
+        // GitHub's times are ISO 8601 in UTC, so their text sorts by time.
+        return [opened] + rows.sorted { ($0.0, $0.1) < ($1.0, $1.1) }.map(\.2)
     }
 }
 
@@ -310,8 +399,11 @@ public enum PRActions {
 
     static func q(_ ref: PRRef) -> String { ref.host.map { "?host=\($0)" } ?? "" }
 
-    public static func fetch(_ c: ServerConfig, _ ref: PRRef, session: URLSession = .shared) async throws -> PullRequestDetail {
-        try PullRequestDetail.decode(try await send(c, ref.path + q(ref), method: "GET", body: nil, session: session))
+    /// Everything the view shows, or with `summary` only what one call to GitHub gives (the
+    /// title, description, branches and size), for a page that has nothing to show yet.
+    public static func fetch(_ c: ServerConfig, _ ref: PRRef, summary: Bool = false, session: URLSession = .shared) async throws -> PullRequestDetail {
+        let part = summary ? (ref.host == nil ? "?" : "&") + "part=summary" : ""
+        return try PullRequestDetail.decode(try await send(c, ref.path + q(ref) + part, method: "GET", body: nil, session: session))
     }
 
     /// A comment in the conversation.

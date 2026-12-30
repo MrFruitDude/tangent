@@ -332,7 +332,11 @@ public final class SyncEngine {
     /// (`/api/files/…`) or embed snapshot (`/api/embeds/images/…`), or any address on this
     /// server; nil otherwise, so the token never goes elsewhere.
     public nonisolated static func serverFilePath(_ url: String, base: String) -> String? {
-        if url.hasPrefix("/") { return url.hasPrefix("/api/files/") || url.hasPrefix("/api/embeds/images/") ? url : nil }
+        if url.hasPrefix("/") {
+            // An image in a pull request, read with my GitHub sign-in (`GitHubMedia.source`).
+            let media = url.hasPrefix("/api/github/pr/") && url.contains("/media?url=")
+            return url.hasPrefix("/api/files/") || url.hasPrefix("/api/embeds/images/") || media ? url : nil
+        }
         guard url.hasPrefix(base) else { return nil }
         let rest = String(url.dropFirst(base.count))
         return rest.hasPrefix("/") ? rest : "/" + rest

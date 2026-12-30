@@ -170,6 +170,30 @@ pub fn pinned_client(host: &str, addr: std::net::SocketAddr, timeout: Duration) 
     b.build().unwrap_or_default()
 }
 
+/// `pinned_client`, kept: calls to the same checked host and address share their open
+/// connections, so only the first pays for the TCP and TLS handshake. `guard` still runs for
+/// every call; a host that resolves elsewhere gets a client of its own.
+pub fn pooled_client(host: &str, addr: std::net::SocketAddr, timeout: Duration) -> reqwest::Client {
+    type Key = (String, std::net::SocketAddr, Duration);
+    static CLIENTS: std::sync::Mutex<Vec<(Key, reqwest::Client)>> = std::sync::Mutex::new(Vec::new());
+    const KEEP: usize = 32;
+    let key = (host.to_string(), addr, timeout);
+    let mut clients = CLIENTS.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(i) = clients.iter().position(|(k, _)| *k == key) {
+        // The last used stays longest.
+        let used = clients.remove(i);
+        let client = used.1.clone();
+        clients.push(used);
+        return client;
+    }
+    let client = pinned_client(host, addr, timeout);
+    if clients.len() >= KEEP {
+        clients.remove(0);
+    }
+    clients.push((key, client.clone()));
+    client
+}
+
 impl OutboundError {
     /// What a connection's `last_error` keeps: the status and attempts, with a hint for the
     /// common refusals, and nothing the remote server wrote back.

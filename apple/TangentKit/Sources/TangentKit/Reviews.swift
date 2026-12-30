@@ -72,6 +72,9 @@ public struct PullRequest: Record {
     public var snoozedUntil: Date?
     public var snoozeMode: SnoozeMode?
 
+    /// Where its page is.
+    public var ref: PRRef { PRRef(repo: repo, number: number, host: host == "github.com" ? nil : host) }
+
     public init?(row: Row) {
         guard let id = row["id"]?.string, let user = row["user_id"]?.string, let repo = row["repo"]?.string, let n = row["number"]?.int else { return nil }
         self.id = id

@@ -53,7 +53,7 @@ type PrPath = Path<(String, String, String)>;
 pub(crate) async fn raw(st: &CompatState, t: &Target, path: &str, accept: &str, max: usize) -> Result<(Vec<u8>, bool), GhError> {
     let url = format!("{}{path}", t.host.api_url);
     let addr = crate::outbound::guard(&st.store, &url).await.map_err(|e| GhError { status: None, message: e.0 })?;
-    let client = crate::outbound::pinned_client(&addr.0, addr.1, Duration::from_secs(30));
+    let client = crate::outbound::pooled_client(&addr.0, addr.1, Duration::from_secs(30));
     let token = t.actor.token().to_string();
     let res = crate::outbound::send(&st.store, t.connection(), &[Duration::from_millis(300)], || {
         client.get(&url).bearer_auth(&token).header("accept", accept).header("x-github-api-version", API_VERSION).header("user-agent", "tangent")
@@ -76,6 +76,47 @@ async fn read_capped(mut res: reqwest::Response, max: usize) -> Result<(Vec<u8>,
         out.extend_from_slice(&chunk);
     }
     Ok((out, false))
+}
+
+/// GitHub refuses a pull request's diff in one piece past 300 files or 20,000 lines, but lists up to
+/// 3,000 files with their own patches: the same diff, put together from those. `files`: how many
+/// the pull request changes. `true`: some files are missing from it.
+pub(crate) async fn diff_by_file(st: &CompatState, t: &Target, files: u64, max: usize) -> Result<(String, bool), GhError> {
+    let pages = files.div_ceil(100).clamp(1, 30);
+    let paths: Vec<String> = (1..=pages).map(|p| format!("{}/pulls/{}/files?per_page=100&page={p}", t.base(), t.number)).collect();
+    let answers = futures_util::future::join_all(paths.iter().map(|p| rest(st, t, reqwest::Method::GET, p, None))).await;
+    let mut out = String::new();
+    for page in answers {
+        for f in page?.as_array().into_iter().flatten() {
+            let one = file_diff(f);
+            if out.len() + one.len() > max {
+                return Ok((out, true));
+            }
+            out.push_str(&one);
+        }
+    }
+    Ok((out, files > pages * 100))
+}
+
+/// One entry of GitHub's list of changed files, as `git diff` writes it.
+fn file_diff(f: &Json) -> String {
+    let name = f["filename"].as_str().unwrap_or_default();
+    let (status, old) = (f["status"].as_str().unwrap_or("modified"), f["previous_filename"].as_str().unwrap_or(name));
+    let mut out = format!("diff --git a/{old} b/{name}\n");
+    match status {
+        "added" => out.push_str("new file mode 100644\n"),
+        "removed" => out.push_str("deleted file mode 100644\n"),
+        "renamed" => out.push_str(&format!("rename from {old}\nrename to {name}\n")),
+        "copied" => out.push_str(&format!("copy from {old}\ncopy to {name}\n")),
+        _ => {}
+    }
+    let (from, to) = (if status == "added" { "/dev/null".into() } else { format!("a/{old}") }, if status == "removed" { "/dev/null".into() } else { format!("b/{name}") });
+    if let Some(patch) = f["patch"].as_str() {
+        out.push_str(&format!("--- {from}\n+++ {to}\n{patch}\n"));
+    } else if f["changes"].as_i64() == Some(0) && status == "modified" {
+        out.push_str(&format!("Binary files {from} and {to} differ\n"));
+    }
+    out
 }
 
 fn sha_ok(s: &str) -> bool {
@@ -173,6 +214,10 @@ async fn changes(State(st): State<CompatState>, headers: HeaderMap, Path((owner,
     let (diff, truncated) = match diff {
         Ok(d) => d,
         // GitHub answers 406 (or 422) when a diff is too large to render.
+        Err(e) if range.is_none() && matches!(e.status, Some(406 | 422)) => match diff_by_file(&st, &t, pr["changed_files"].as_u64().unwrap_or(0), DIFF_MAX).await {
+            Ok((d, cut)) => (d.into_bytes(), cut),
+            Err(e) => return t.refused(&st, &e),
+        },
         Err(e) if matches!(e.status, Some(406 | 422)) => return error(StatusCode::UNPROCESSABLE_ENTITY, "GitHub: this diff is too large to show; open it on GitHub"),
         Err(e) => return t.refused(&st, &e),
     };

@@ -32,8 +32,7 @@ final class ReviewsUI {
     /// The pull request whose details show beside the list.
     var selected: String?
     func openReview(_ pr: PullRequest, _ app: AppModel) async {
-        let ref = PRRef(repo: pr.repo, number: pr.number, host: pr.host == "github.com" ? nil : pr.host)
-        await PRDetailUI.shared.open(ref, app)
+        await PRDetailUI.shared.open(pr.ref, app)
     }
 
     var settingsOpen = false
@@ -504,6 +503,12 @@ struct ReviewList: View {
                     }
                 }
             }
+            .task(id: ui.query.tab) {
+                // The first rows are the likeliest to be opened next.
+                guard (try? await Task.sleep(for: .milliseconds(600))) != nil, let c = app.sync.config else { return }
+                let first = groups.flatMap { $0.items + $0.subgroups.flatMap(\.items) }.prefix(6)
+                for pr in first { PRDetailCache.shared.readAhead(pr.ref, changed: pr.updatedAt, c) }
+            }
         }
     }
 }
@@ -513,6 +518,7 @@ struct ReviewList: View {
 struct ReviewRow: View {
     @Environment(AppModel.self) private var app
     let pr: PullRequest
+    @State private var hover = false
 
     static let good = Color(hexString: "#2F9E6E"), bad = Color(hexString: "#E5484D"), waiting = Color(hexString: "#D9822B")
 
@@ -576,6 +582,12 @@ struct ReviewRow: View {
         }
         .contextMenu { ReviewRowMenu(pr: pr) }
         .pointTarget("review|row|\(pr.number)")
+        .onHover { hover = $0 }
+        .task(id: hover) {
+            // The pointer rests here: read it now, so a click finds it ready.
+            guard hover, (try? await Task.sleep(for: .milliseconds(120))) != nil, let c = app.sync.config else { return }
+            PRDetailCache.shared.readAhead(pr.ref, changed: pr.updatedAt, c, first: true)
+        }
     }
 
     private var stateColor: Color {

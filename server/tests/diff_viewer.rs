@@ -81,6 +81,21 @@ async fn mock_github() -> (String, Calls) {
             let diff = call.accept.contains("vnd.github.diff");
             let raw = call.accept.contains("vnd.github.raw");
             match (method.as_str(), path.strip_prefix("/repos/tangent-dev/tangent").unwrap_or(&path)) {
+                // #42 changes 250 files: GitHub refuses the diff in one piece and lists the files in pages.
+                ("GET", "/pulls/42") if diff => ok(StatusCode::NOT_ACCEPTABLE, json!({"message": "Sorry, the diff exceeded the maximum number of files (300)."})),
+                ("GET", "/pulls/42") => ok(StatusCode::OK, json!({"number": 42, "head": {"sha": HEAD, "ref": "feat/big"}, "base": {"sha": BASE, "ref": "main"}, "additions": 250, "deletions": 0, "changed_files": 250})),
+                ("GET", "/pulls/42/commits") => ok(StatusCode::OK, json!([commit(HEAD, BASE, "Everything")])),
+                ("GET", "/pulls/42/files") => {
+                    let page: usize = query.rsplit("page=").next().and_then(|p| p.parse().ok()).unwrap_or(1);
+                    let mut files: Vec<Value> = ((page - 1) * 100..(page * 100).min(250)).map(|i| json!({"filename": format!("src/{i:03}.rs"), "status": "modified", "changes": 1, "patch": "@@ -1,1 +1,2 @@\n a\n+b"})).collect();
+                    if page == 1 {
+                        files[0] = json!({"filename": "src/new.rs", "status": "added", "changes": 1, "patch": "@@ -0,0 +1 @@\n+x"});
+                        files[1] = json!({"filename": "b.rs", "previous_filename": "a.rs", "status": "renamed", "changes": 0});
+                        files[2] = json!({"filename": "logo.png", "status": "modified", "changes": 0});
+                        files[3] = json!({"filename": "src/old.rs", "status": "removed", "changes": 1, "patch": "@@ -1 +0,0 @@\n-x"});
+                    }
+                    ok(StatusCode::OK, Value::Array(files))
+                }
                 ("GET", "/pulls/40") | ("GET", "/pulls/41") if diff => text(DIFF40),
                 ("GET", "/pulls/40") | ("GET", "/pulls/41") => ok(StatusCode::OK, json!({"number": 40, "head": {"sha": HEAD, "ref": "feat/x"}, "base": {"sha": BASE, "ref": "main"}, "additions": 3, "deletions": 1, "changed_files": 2})),
                 ("GET", "/pulls/40/commits") | ("GET", "/pulls/41/commits") => ok(StatusCode::OK, json!([
@@ -239,6 +254,26 @@ async fn rev09_changes_read_the_diff_commits_and_gitattributes_as_the_person() {
     let (s, _) = a.json("GET", CHANGES, None, &a.token).await;
     assert_eq!(s, StatusCode::OK);
     assert!(a.take().iter().all(|c| c.auth.starts_with("Bearer ghs_inst_")));
+}
+
+/// A pull request too large for one diff is put together from its files, in GitHub's order.
+#[tokio::test]
+async fn a_large_pull_request_shows_its_diff_file_by_file() {
+    let a = app().await;
+    let (s, v) = a.json("GET", "/api/github/pr/tangent-dev/tangent/42/changes", None, &a.maya_token).await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    let diff = v["diff"].as_str().unwrap();
+    assert_eq!((diff.matches("diff --git ").count(), v["truncated"].as_bool()), (250, Some(false)));
+    for part in [
+        "diff --git a/src/new.rs b/src/new.rs\nnew file mode 100644\n--- /dev/null\n+++ b/src/new.rs\n@@ -0,0 +1 @@\n+x\n",
+        "diff --git a/a.rs b/b.rs\nrename from a.rs\nrename to b.rs\ndiff --git a/logo.png b/logo.png\nBinary files a/logo.png and b/logo.png differ\n",
+        "deleted file mode 100644\n--- a/src/old.rs\n+++ /dev/null\n",
+    ] {
+        assert!(diff.contains(part), "{part}");
+    }
+    assert!(diff.find("src/004.rs").unwrap() < diff.find("src/249.rs").unwrap());
+    let rows = tangent_server::pr_detail::diff_rows(diff);
+    assert_eq!(rows.iter().filter(|r| r["kind"] == "added").count(), 247);
 }
 
 #[tokio::test]

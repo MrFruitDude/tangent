@@ -198,3 +198,25 @@ private let detailJSON = """
         #expect(task.body(issue: "TNG-2", ref: PRRef(repo: ref.repo, number: 69, host: "other"), branch: "x", head: head, instructions: "") == nil)
     }
 }
+
+/// The timeline runs in time order; commits from before the opening follow it, and a thread that
+/// no review carries has a row of its own. An older server that sends neither still opens.
+@Test func timelineIsInOrder() throws {
+    let person = #"{"login":"lee"}"#
+    let json = """
+    {"host":"github.com","repo":"a/b","number":1,"title":"T","state":"merged","draft":false,"author":\(person),"head":{},"base":{},"labels":[],"repo_labels":[],"requested_reviewers":[],
+     "acting_as":{"mode":"user"},"can":{"comment":true,"review":true,"merge":true,"react":true,"labels":true},"created_at":"2026-12-08T09:00:00Z","merged_at":"2026-12-09T09:00:00Z","merged_by":{"login":"kim"},
+     "activity":[{"kind":"comment","id":1,"author":\(person),"body":"Hi","created_at":"2026-12-08T11:00:00Z"},{"kind":"review","id":2,"author":{"login":"ci[bot]"},"body":"","state":"APPROVED","created_at":"2026-12-08T10:00:00Z","threads":[5]}],
+     "threads":[{"id":5,"path":"x","side":"RIGHT","outdated":false,"resolved":true,"comments":[{"kind":"review_comment","id":5,"author":\(person),"body":"a","created_at":"2026-12-08T10:00:00Z"}]},
+                {"id":6,"path":"y","side":"RIGHT","outdated":false,"comments":[{"kind":"review_comment","id":6,"author":\(person),"body":"b","created_at":"2026-12-08T12:00:00Z"}]}],
+     "history":[{"sha":"aaa","title":"early","at":"2026-12-01T09:00:00Z","author":\(person)},{"sha":"bbb","title":"late","at":"2026-12-08T10:30:00Z","author":\(person)}],
+     "checks":{"state":"none","total":0,"passed":0,"failed":0,"pending":0,"items":[]},"merge":{"state":"UNKNOWN","ready":false,"unmet":[],"can_bypass":false,"allowed":[],"preference":"squash"},"partial":false}
+    """
+    let d = try PullRequestDetail.decode(Data(json.utf8))
+    #expect(d.timeline.map(\.id) == ["opened", "commit-aaa", "review-2", "commit-bbb", "comment-1", "thread-6", "merged"])
+    #expect(d.commentCount == 3, "the empty approval isn't a comment; its code comment is")
+    #expect(d.looseThreads.map(\.id) == [6] && d.threads[0].resolved == true && d.threads[1].resolved == nil)
+    #expect(!d.isPartial && d.activity[1].author.name == "ci")
+    let old = try PullRequestDetail.decode(Data(json.replacingOccurrences(of: #""history":"#, with: #""other":"#).replacingOccurrences(of: #","partial":false"#, with: "").utf8))
+    #expect(old.history == nil && !old.isPartial && old.timeline.first?.id == "opened")
+}

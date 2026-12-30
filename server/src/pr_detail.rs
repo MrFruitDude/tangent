@@ -44,7 +44,7 @@ use axum::response::Response;
 use axum::routing::{get, post, put};
 use rusqlite::OptionalExtension;
 use serde_json::{Map, Value as Json, json};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::time::Duration;
 
 /// A person's GitHub user-to-server token: a personal `integration_connections` row.
@@ -64,6 +64,7 @@ pub const RECONNECT: &str = "GitHub no longer accepts your sign-in. Reconnect Gi
 pub fn routes() -> Router<CompatState> {
     Router::new()
         .route("/api/github/pr/{owner}/{repo}/{number}", get(detail))
+        .route("/api/github/pr/{owner}/{repo}/{number}/media", get(crate::pr_media::media))
         .route("/api/github/pr/{owner}/{repo}/{number}/comments", post(post_comment))
         .route("/api/github/pr/{owner}/{repo}/{number}/review-comments", post(post_review_comment))
         .route("/api/github/pr/{owner}/{repo}/{number}/reactions", post(post_reaction).delete(delete_reaction))
@@ -381,7 +382,7 @@ async fn call_with(store: &Store, connection: Option<&str>, token: &str, method:
 /// The answer with its headers.
 pub(crate) async fn call_full(store: &Store, connection: Option<&str>, token: &str, method: reqwest::Method, url: &str, accept: &str, body: Option<Json>) -> Result<(Json, HeaderMap), GhError> {
     let addr = crate::outbound::guard(store, url).await.map_err(|e| GhError { status: None, message: e.0 })?;
-    let client = crate::outbound::pinned_client(&addr.0, addr.1, Duration::from_secs(20));
+    let client = crate::outbound::pooled_client(&addr.0, addr.1, Duration::from_secs(20));
     // Only query operations are safe to replay. A branch mutation can land
     // even when GitHub returns a transient error to the caller.
     let read = method == reqwest::Method::GET || (method == reqwest::Method::POST
@@ -479,6 +480,27 @@ const READINESS: &str = "query($owner: String!, $name: String!, $number: Int!) {
   }
 }";
 
+/// What the timeline needs beyond the lists: the commits, and which threads are resolved.
+const TIMELINE: &str = "query($owner: String!, $name: String!, $number: Int!) {
+  repository(owner: $owner, name: $name) {
+    pullRequest(number: $number) {
+      history: commits(last: 100) { totalCount nodes { commit { oid messageHeadline committedDate url author { name user { login avatarUrl } } } } }
+      reviewThreads(first: 100) { nodes { isResolved comments(first: 1) { nodes { databaseId } } } }
+    }
+  }
+}";
+
+/// The open pull requests a stack is read from, newest activity first. Without their checks:
+/// asking for a hundred rollups takes GitHub several seconds, so `stack` asks for its members only.
+const OPEN_PULLS: &str = "query($owner: String!, $name: String!) {
+  repository(owner: $owner, name: $name) {
+    defaultBranchRef { name }
+    pullRequests(states: OPEN, first: 100, orderBy: { field: UPDATED_AT, direction: DESC }) {
+      nodes { number title isDraft isCrossRepository headRefName baseRefName url }
+    }
+  }
+}";
+
 // ---- shaping GitHub's answers ------------------------------------------------------------------
 
 fn person(u: &Json) -> Json {
@@ -511,7 +533,7 @@ fn comment_json(c: &Json, kind: &str) -> Json {
 }
 
 /// Review comments grouped into threads: each root (no `in_reply_to_id`) with its replies.
-fn threads(review_comments: &[Json]) -> Vec<Json> {
+fn threads(review_comments: &[Json], resolved: &HashSet<i64>) -> Vec<Json> {
     let mut roots: Vec<Json> = vec![];
     let mut replies: HashMap<i64, Vec<Json>> = HashMap::new();
     for c in review_comments {
@@ -529,7 +551,7 @@ fn threads(review_comments: &[Json]) -> Vec<Json> {
             json!({
                 "id": id, "review_id": r["pull_request_review_id"], "path": r["path"], "line": r["line"].as_i64().or(r["original_line"].as_i64()),
                 "start_line": r["start_line"], "side": r["side"].as_str().unwrap_or("RIGHT"), "diff_hunk": r["diff_hunk"],
-                "outdated": r["line"].is_null() && r["position"].is_null(), "commit_id": r["commit_id"], "comments": comments,
+                "outdated": r["line"].is_null() && r["position"].is_null(), "commit_id": r["commit_id"], "resolved": resolved.contains(&id), "comments": comments,
             })
         })
         .collect()
@@ -674,10 +696,6 @@ fn risk(entries: &[(&str, &Json, Json)], head_sha: &str) -> Json {
     best.map(|(_, v)| v).unwrap_or(Json::Null)
 }
 
-fn arr(v: &Result<Json, GhError>) -> Vec<Json> {
-    v.as_ref().ok().and_then(|v| v.as_array().cloned()).unwrap_or_default()
-}
-
 fn mini_pr(p: &Json) -> Json {
     let state = if !p["merged_at"].is_null() { "merged" } else if p["state"] == "closed" { "closed" } else if p["draft"] == true { "draft" } else { "open" };
     json!({ "number": p["number"], "title": p["title"], "state": state, "head": p["head"]["ref"], "base": p["base"]["ref"], "url": p["html_url"] })
@@ -706,12 +724,13 @@ fn merge_numbers(items: &[Json], position: usize) -> Vec<i64> {
 }
 
 /// Inferred chains are navigation only. Only an authoritative native stack can merge downward.
-async fn stack(st: &CompatState, t: &Target, pr: &Json) -> Json {
+/// `open`: the repository's open pull requests (`OPEN_PULLS`).
+async fn stack(st: &CompatState, t: &Target, pr: &Json, open: &Json) -> Json {
     let (mut items, position) = if pr["stack"].is_object() {
         let Some(native) = native_stack(st, t, pr).await else { return Json::Null };
         native
     } else {
-        let Some(chain) = inferred_stack(st, t, pr).await else { return Json::Null };
+        let Some(chain) = inferred_stack(pr, open) else { return Json::Null };
         chain
     };
     // Each member's review and check state, in one query.
@@ -744,25 +763,43 @@ async fn stack(st: &CompatState, t: &Target, pr: &Json) -> Json {
     json!({ "kind": "inferred", "position": position, "items": items })
 }
 
-async fn inferred_stack(st: &CompatState, t: &Target, pr: &Json) -> Option<(Vec<Json>, usize)> {
-    let owner = t.repo.split('/').next().unwrap_or_default().to_string();
-    let mut below = vec![];
-    let mut base = pr["base"]["ref"].as_str().unwrap_or_default().to_string();
-    while below.len() < STACK_MAX {
-        let found = rest(st, t, reqwest::Method::GET, &format!("{}/pulls?state=all&head={}&per_page=5", t.base(), enc(&format!("{owner}:{base}"))), None).await;
-        let Some(p) = arr(&found).into_iter().next() else { break };
-        base = p["base"]["ref"].as_str().unwrap_or_default().to_string();
-        below.push(mini_pr(&p));
+/// Branches work keeps landing on. A pull request out of one (a release from `develop` to
+/// `main`) is not a step that the pull requests into it are stacked on.
+fn long_lived(branch: &str, default: Option<&str>) -> bool {
+    default == Some(branch) || matches!(branch, "main" | "master" | "trunk" | "develop" | "development" | "dev" | "staging" | "stage" | "production" | "prod" | "release")
+}
+
+/// The chain of open pull requests this one sits in, read from their branches: below it the one
+/// whose head is its base, above it the first whose base is its head. It never passes through a
+/// long-lived branch or a fork's branch of the same name, and never comes back to a pull request
+/// it already holds.
+fn inferred_stack(pr: &Json, open: &Json) -> Option<(Vec<Json>, usize)> {
+    if pr["state"] != "open" {
+        return None;
     }
-    let mut above = vec![];
-    let mut head = pr["head"]["ref"].as_str().unwrap_or_default().to_string();
-    while above.len() < STACK_MAX {
-        let found = rest(st, t, reqwest::Method::GET, &format!("{}/pulls?state=all&base={}&per_page=5", t.base(), enc(&head)), None).await;
-        let list = arr(&found);
-        let Some(p) = list.iter().find(|p| p["state"] == "open").or(list.first()).cloned() else { break };
-        head = p["head"]["ref"].as_str().unwrap_or_default().to_string();
-        above.push(mini_pr(&p));
-    }
+    let repo = &open["repository"];
+    let default = repo["defaultBranchRef"]["name"].as_str();
+    let pulls: Vec<&Json> = repo["pullRequests"]["nodes"].as_array()?.iter().filter(|p| p["isCrossRepository"] != true).collect();
+    let mini = |p: &Json| {
+        json!({ "number": p["number"], "title": p["title"], "state": if p["isDraft"] == true { "draft" } else { "open" },
+                "head": p["headRefName"], "base": p["baseRefName"], "url": p["url"] })
+    };
+    let mut seen: HashSet<i64> = pr["number"].as_i64().into_iter().collect();
+    let mut walk = |from: &str, below: bool| {
+        let (mut branch, mut out) = (from.to_string(), vec![]);
+        while out.len() < STACK_MAX && !branch.is_empty() && !long_lived(&branch, default) {
+            let (here, next) = if below { ("headRefName", "baseRefName") } else { ("baseRefName", "headRefName") };
+            let Some(p) = pulls.iter().find(|p| p[here] == branch.as_str() && p["number"].as_i64().is_some_and(|n| !seen.contains(&n))) else { break };
+            seen.extend(p["number"].as_i64());
+            branch = p[next].as_str().unwrap_or_default().to_string();
+            out.push(mini(p));
+        }
+        out
+    };
+    let below = walk(pr["base"]["ref"].as_str().unwrap_or_default(), true);
+    // A fork's branch is not one that pull requests here can be based on.
+    let fork = pr["head"]["repo"]["full_name"].as_str().zip(pr["base"]["repo"]["full_name"].as_str()).is_some_and(|(h, b)| h != b);
+    let above = if fork { vec![] } else { walk(pr["head"]["ref"].as_str().unwrap_or_default(), false) };
     if below.is_empty() && above.is_empty() {
         return None;
     }
@@ -906,7 +943,10 @@ async fn line_problem(st: &CompatState, t: &Target, path: &str, lines: &[i64], s
 
 type PrPath = Path<(String, String, String)>;
 
-/// `GET /api/github/pr/{owner}/{repo}/{number}[?host=]`: everything the PR view shows.
+/// `GET /api/github/pr/{owner}/{repo}/{number}[?host=][&part=summary]`: everything the PR view
+/// shows. All of GitHub's lists are read at the same time, so it takes as long as the slowest one.
+/// `part=summary` answers after the first alone, for a view that has nothing to show yet: the
+/// title, description, branches, size and labels, with `partial: true`.
 async fn detail(State(st): State<CompatState>, headers: HeaderMap, Path((owner, name, number)): PrPath, Query(q): Query<HashMap<String, String>>) -> Response {
     let t = match target(&st, &headers, &owner, &name, &number, q.get("host")).await {
         Ok(t) => t,
@@ -914,22 +954,54 @@ async fn detail(State(st): State<CompatState>, headers: HeaderMap, Path((owner, 
     };
     let b = t.base();
     let n = t.number;
-    let pr = match rest(&st, &t, reqwest::Method::GET, &format!("{b}/pulls/{n}"), None).await {
-        Ok(p) => p,
-        Err(e) => return t.refused(&st, &e),
+    let partial = q.get("part").is_some_and(|p| p == "summary");
+    let pull = format!("{b}/pulls/{n}");
+    let pull = rest(&st, &t, reqwest::Method::GET, &pull, None);
+    let here = json!({ "owner": owner, "name": name, "number": n });
+    let nothing = || Err(GhError { status: None, message: "not read yet".into() });
+    let (pr, comments, reviews, review_comments, labels, ready, timeline, stack) = if partial {
+        match pull.await {
+            Ok(p) => (p, Ok(vec![]), Ok(vec![]), Ok(vec![]), Ok(vec![]), nothing(), nothing(), Json::Null),
+            Err(e) => return t.refused(&st, &e),
+        }
+    } else {
+        // Busy pull requests have more than one page of each: follow GitHub's paging (REV-08).
+        let paths = [format!("{b}/issues/{n}/comments?per_page=100"), format!("{b}/pulls/{n}/reviews?per_page=100"), format!("{b}/pulls/{n}/comments?per_page=100"), format!("{b}/labels?per_page=100")];
+        let with_stack = async {
+            let (pr, open) = tokio::join!(pull, graphql(&st, &t, OPEN_PULLS, json!({ "owner": owner, "name": name })));
+            let pr = pr?;
+            let stack = stack(&st, &t, &pr, &open.unwrap_or_default()).await;
+            Ok::<_, GhError>((pr, stack))
+        };
+        let (pr, comments, reviews, review_comments, labels, ready, timeline) = tokio::join!(
+            with_stack,
+            rest_all(&st, &t, &paths[0]),
+            rest_all(&st, &t, &paths[1]),
+            rest_all(&st, &t, &paths[2]),
+            rest_all(&st, &t, &paths[3]),
+            graphql(&st, &t, READINESS, here.clone()),
+            graphql(&st, &t, TIMELINE, here.clone()),
+        );
+        match pr {
+            Ok((p, stack)) => (p, comments, reviews, review_comments, labels, ready, timeline, stack),
+            Err(e) => return t.refused(&st, &e),
+        }
     };
-    // Busy pull requests have more than one page of each: follow GitHub's paging (REV-08).
-    let paths = [format!("{b}/issues/{n}/comments?per_page=100"), format!("{b}/pulls/{n}/reviews?per_page=100"), format!("{b}/pulls/{n}/comments?per_page=100"), format!("{b}/labels?per_page=100")];
-    let (comments, reviews, review_comments, labels, ready) = tokio::join!(
-        rest_all(&st, &t, &paths[0]),
-        rest_all(&st, &t, &paths[1]),
-        rest_all(&st, &t, &paths[2]),
-        rest_all(&st, &t, &paths[3]),
-        graphql(&st, &t, READINESS, json!({ "owner": owner, "name": name, "number": n })),
-    );
     let all = |v: Result<Vec<Json>, GhError>| v.unwrap_or_default();
     let (comments, reviews, review_comments, labels) = (all(comments), all(reviews), all(review_comments), all(labels));
-    let thread_list = threads(&review_comments);
+    let timeline = &timeline.unwrap_or_default()["repository"]["pullRequest"];
+    let resolved: HashSet<i64> = timeline["reviewThreads"]["nodes"].as_array().into_iter().flatten().filter(|th| th["isResolved"] == true).filter_map(|th| th["comments"]["nodes"][0]["databaseId"].as_i64()).collect();
+    let history: Vec<Json> = timeline["history"]["nodes"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .map(|n| {
+            let c = &n["commit"];
+            let login = c["author"]["user"]["login"].as_str().or(c["author"]["name"].as_str());
+            json!({ "sha": c["oid"], "title": c["messageHeadline"], "at": c["committedDate"], "url": c["url"], "author": { "login": login.unwrap_or("ghost"), "avatar_url": c["author"]["user"]["avatarUrl"] } })
+        })
+        .collect();
+    let thread_list = threads(&review_comments, &resolved);
     let mut activity: Vec<(String, Json)> = vec![];
     for c in &comments {
         activity.push((c["created_at"].as_str().unwrap_or_default().to_string(), comment_json(c, "comment")));
@@ -966,7 +1038,6 @@ async fn detail(State(st): State<CompatState>, headers: HeaderMap, Path((owner, 
         risk_entries.push((c["created_at"].as_str().unwrap_or_default(), &c["user"], c["body"].clone()));
     }
     let risk = risk(&risk_entries, &head_sha);
-    let stack = stack(&st, &t, &pr).await;
     let state = if pr["merged"] == true || !pr["merged_at"].is_null() { "merged" } else if pr["state"] == "closed" { "closed" } else { "open" };
     let (obo, _) = meta(pr_body.as_str().unwrap_or_default());
     let user_mode = t.actor.is_user();
@@ -984,7 +1055,9 @@ async fn detail(State(st): State<CompatState>, headers: HeaderMap, Path((owner, 
             "acting_as": match &t.actor { Actor::User { login, .. } => json!({ "mode": "user", "login": login }), Actor::App { .. } => json!({ "mode": "app", "login": null }) },
             "can": { "comment": true, "review": user_mode, "merge": user_mode, "react": user_mode, "labels": user_mode },
             "activity": activity.into_iter().map(|(_, v)| v).collect::<Vec<_>>(),
-            "threads": thread_list, "checks": checks_json, "merge": merge, "risk": risk, "stack": stack,
+            "threads": thread_list, "checks": checks_json, "merge": merge, "risk": risk, "stack": stack, "partial": partial, "private": pr["base"]["repo"]["private"],
+            "history": history, "merged_at": pr["merged_at"], "closed_at": pr["closed_at"],
+            "merged_by": if pr["merged_by"].is_object() { person(&pr["merged_by"]) } else { Json::Null },
         }),
     )
 }

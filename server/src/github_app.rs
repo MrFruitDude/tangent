@@ -1058,9 +1058,16 @@ async fn own_diff(st: &CompatState, headers: &HeaderMap, repo: &str, number: i64
     if t.connection().is_some() {
         return None;
     }
-    Some(match crate::pr_changes::raw(st, &t, &format!("{}/pulls/{number}", t.base()), "application/vnd.github.diff", CODE_MAX).await {
-        Ok((bytes, truncated)) => {
-            let diff = String::from_utf8_lossy(&bytes);
+    let path = format!("{}/pulls/{number}", t.base());
+    let whole = match crate::pr_changes::raw(st, &t, &path, "application/vnd.github.diff", CODE_MAX).await {
+        Err(e) if matches!(e.status, Some(406 | 422)) => match crate::pr_detail::rest(st, &t, reqwest::Method::GET, &path, None).await {
+            Ok(pr) => crate::pr_changes::diff_by_file(st, &t, pr["changed_files"].as_u64().unwrap_or(0), crate::pr_changes::DIFF_MAX).await,
+            Err(e) => Err(e),
+        },
+        other => other.map(|(bytes, cut)| (String::from_utf8_lossy(&bytes).into_owned(), cut)),
+    };
+    Some(match whole {
+        Ok((diff, truncated)) => {
             reply(StatusCode::OK, json!({ "repo": repo, "number": number, "truncated": truncated, "rows": crate::pr_detail::diff_rows(&diff), "diff": diff }))
         }
         Err(e) => t.refused(st, &e),

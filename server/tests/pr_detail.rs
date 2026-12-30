@@ -137,6 +137,21 @@ async fn mock_github(gh: Arc<Mutex<Gh>>) -> (String, Calls) {
                                 {"__typename": "StatusContext", "context": "deploy/preview", "state": "PENDING", "targetUrl": "https://preview.example", "isRequired": false}
                             ]}}}}]}}}}}));
                 }
+                if q.contains("reviewThreads") {
+                    return ok(StatusCode::OK, json!({"data": {"repository": {"pullRequest": {
+                        "history": {"totalCount": 1, "nodes": [{"commit": {"oid": HEAD, "messageHeadline": "Resume after sleep", "committedDate": "2026-12-08T09:10:00Z", "url": "https://github.com/k/1", "author": {"name": "Lee", "user": {"login": "lee", "avatarUrl": null}}}}]},
+                        "reviewThreads": {"nodes": [{"isResolved": true, "comments": {"nodes": [{"databaseId": 501}]}}]}}}}}));
+                }
+                if q.contains("pullRequests(states: OPEN") {
+                    let open = |number: i64, head: &str, base: &str, fork: bool| json!({"number": number, "title": format!("Sync step {number}"), "isDraft": false, "isCrossRepository": fork, "headRefName": head, "baseRefName": base, "url": format!("https://github.com/tangent-dev/tangent/pull/{number}")});
+                    // #40 and #41 are releases between the long-lived branches, both ways; #42 is a
+                    // fork's branch with the same name as the one #22 is based on.
+                    return ok(StatusCode::OK, json!({"data": {"repository": {"defaultBranchRef": {"name": "main"}, "pullRequests": {"nodes": [
+                        open(42, "feat/other", "feat/sync-2", true), open(40, "develop", "main", false), open(41, "main", "develop", false),
+                        open(22, "feat/sync-3", "feat/sync-2", false), open(21, "feat/sync-2", "feat/sync-1", false), open(20, "feat/sync-1", "main", false),
+                        open(43, "feat/loop-a", "feat/loop-b", false), open(44, "feat/loop-b", "feat/loop-a", false), open(45, "feat/solo", "develop", false)
+                    ]}}}}));
+                }
                 if q.contains("p20: pullRequest") {
                     return ok(StatusCode::OK, json!({"data": {"repository": {
                         "p20": {"reviewDecision": "APPROVED", "commits": {"nodes": [{"commit": {"statusCheckRollup": {"state": "SUCCESS"}}}]}},
@@ -181,6 +196,8 @@ async fn mock_github(gh: Arc<Mutex<Gh>>) -> (String, Calls) {
                         {"filename": "docs/new-name.md", "previous_filename": "docs/old-name.md", "status": "renamed", "changes": 0}
                     ]));
                 }
+                ("GET", "/pulls/43") => return ok(StatusCode::OK, pr_json(43, "feat/loop-a", "feat/loop-b", "open")),
+                ("GET", "/pulls/45") => return ok(StatusCode::OK, pr_json(45, "feat/solo", "develop", "open")),
                 ("POST", "/pulls/30/comments") => return ok(StatusCode::CREATED, json!({"id": 3001, "body": call.body["body"], "user": user(me), "created_at": "2026-12-09T12:00:00Z", "reactions": {}})),
                 // Reactions on a comment: kim's and maya's +1 on 301; none on 502.
                 ("GET", p) if p.ends_with("/issues/comments/301/reactions") => {
@@ -226,22 +243,6 @@ async fn mock_github(gh: Arc<Mutex<Gh>>) -> (String, Calls) {
                     {"id": 502, "pull_request_review_id": 9002, "in_reply_to_id": 501, "user": user("lee"), "body": "Moved it after connect.", "path": "server/src/sync.rs", "line": 42, "side": "RIGHT", "position": 5, "commit_id": HEAD, "created_at": "2026-12-08T11:30:00Z", "html_url": "https://github.com/c/502", "reactions": {}}
                 ])),
                 ("GET", "/labels") => ok(StatusCode::OK, json!([{"name": "bug", "color": "d73a4a", "description": "Something is broken"}, {"name": "perf", "color": "0e8a16", "description": null}, {"name": "needs review", "color": "fbca04", "description": null}])),
-                ("GET", "/pulls") => {
-                    let stacked = |mut p: Value, position: i64| {
-                        if gh.native {
-                            p["stack"] = json!({"id": 7, "number": 7, "position": position, "size": 3, "base": {"ref": "main", "sha": "b0b0"}});
-                        }
-                        p
-                    };
-                    let list = if query.contains("head=tangent-dev%3Afeat%2Fsync-1") {
-                        json!([stacked(pr_json(20, "feat/sync-1", "main", "open"), 1)])
-                    } else if query.contains("base=feat%2Fsync-2") {
-                        json!([stacked(pr_json(22, "feat/sync-3", "feat/sync-2", "open"), 3)])
-                    } else {
-                        json!([])
-                    };
-                    ok(StatusCode::OK, list)
-                }
                 ("GET", "/stacks/7") => ok(StatusCode::OK, json!({"number":7, "pull_requests":[
                     pr_json(20, "feat/sync-1", "main", "open"), pr_json(21, "feat/sync-2", "feat/sync-1", "open"), pr_json(22, "feat/sync-3", "feat/sync-2", "open")
                 ]})),
@@ -378,13 +379,15 @@ async fn rev08_detail_reads_activity_checks_stack_and_metadata() {
     for p in ["/issues/21/comments", "/pulls/21/reviews", "/pulls/21/comments", "/repos/tangent-dev/tangent/labels"] {
         assert_eq!(a.calls("GET", p).len(), 1, "{p}");
     }
-    // Outbound GraphQL: readiness, then the stack's members.
+    // Outbound GraphQL: readiness, the timeline and the open pull requests at once, then the stack's members.
     let gql = a.calls("POST", "/graphql");
-    assert_eq!(gql.len(), 2);
-    assert!(gql[0].body["query"].as_str().unwrap().contains("mergeStateStatus"));
-    assert_eq!(gql[0].body["variables"], json!({"owner": "tangent-dev", "name": "tangent", "number": 21}));
-    assert!(gql[1].body["query"].as_str().unwrap().contains("p20: pullRequest(number: 20)"));
+    assert_eq!(gql.len(), 4);
+    let ready = gql.iter().find(|c| c.body["query"].as_str().unwrap().contains("mergeStateStatus")).unwrap();
+    assert_eq!(ready.body["variables"], json!({"owner": "tangent-dev", "name": "tangent", "number": 21}));
+    assert!(gql[3].body["query"].as_str().unwrap().contains("p20: pullRequest(number: 20)"));
     assert!(gql.iter().all(|c| c.auth == "Bearer ghu_maya"));
+    assert_eq!(v["history"][0], json!({"sha": HEAD, "title": "Resume after sleep", "at": "2026-12-08T09:10:00Z", "url": "https://github.com/k/1", "author": {"login": "lee", "avatar_url": null}}));
+    assert_eq!((v["threads"][0]["resolved"].as_bool(), v["partial"].as_bool()), (Some(true), Some(false)));
     // The activity: comments and submitted reviews in time order; the draft review and the empty
     // review that only carries a reply are not separate entries.
     let kinds: Vec<(String, String)> = v["activity"].as_array().unwrap().iter().map(|e| (e["kind"].as_str().unwrap().into(), e["id"].to_string())).collect();
@@ -415,8 +418,7 @@ async fn rev08_detail_reads_activity_checks_stack_and_metadata() {
     assert_eq!(stack["items"][1]["current"], true);
     assert_eq!((stack["items"][0]["review"].as_str(), stack["items"][0]["checks"].as_str()), (Some("APPROVED"), Some("success")));
     assert_eq!(stack["items"][2]["checks"], "none");
-    assert!(a.calls("GET", "/pulls?state=all&head=tangent-dev%3Afeat%2Fsync-1").len() == 1, "parent found by its head branch");
-    assert!(a.calls("GET", "/pulls?state=all&base=feat%2Fsync-2").len() == 1, "child found by its base branch");
+    assert!(a.calls("GET", "/pulls?").is_empty(), "the chain comes from one list, not a call per member");
     // REV-33: the description's score for this head; 303's score is for another revision.
     let risk = &v["risk"];
     assert_eq!(risk["level"], 3, "raised to the highest area");
@@ -511,6 +513,40 @@ async fn rev11_review_verdicts_are_submitted_as_the_person() {
     assert_eq!(a.calls("POST", "/pulls/21/reviews").len(), 3);
     let audit: i64 = a.store.with_conn(|c| c.query_row("SELECT COUNT(*) FROM audit_events WHERE type = 'github.pr_review'", [], |r| r.get(0))).unwrap();
     assert_eq!(audit, 3);
+}
+
+/// The stack never comes back to a pull request it holds (two that point at each other), and a
+/// pull request into `develop` is not stacked on the release from `develop` to `main`.
+#[tokio::test]
+async fn an_inferred_stack_ends_at_long_lived_branches_and_never_loops() {
+    let a = app().await;
+    let (_, v) = a.maya("GET", "/api/github/pr/tangent-dev/tangent/45", json!(null)).await;
+    assert_eq!((v["number"].as_i64(), &v["stack"]), (Some(45), &Value::Null), "{v}");
+    let (_, v) = a.maya("GET", "/api/github/pr/tangent-dev/tangent/43", json!(null)).await;
+    assert_eq!(v["stack"]["items"].as_array().unwrap().iter().map(|i| i["number"].as_i64().unwrap()).collect::<Vec<_>>(), [44, 43]);
+}
+
+/// `part=summary`: one call to GitHub gives a page with nothing yet its title, description and
+/// size; what it hasn't read says so instead of reading as "no checks" or "can't merge".
+#[tokio::test]
+async fn the_summary_part_takes_one_call() {
+    let a = app().await;
+    let (s, v) = a.maya("GET", &format!("{PR}?part=summary"), json!(null)).await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    assert_eq!((v["partial"].as_bool(), v["title"].as_str(), v["additions"].as_i64()), (Some(true), Some("Sync step 21"), Some(42)));
+    assert!(v["body"].as_str().unwrap().starts_with("Resume after sleep."));
+    assert_eq!(a.calls.lock().unwrap().len(), 1);
+}
+
+/// Images of a private pull request go through Tangent: signed in only, GitHub's addresses only.
+#[tokio::test]
+async fn media_is_only_read_from_github() {
+    let a = app().await;
+    let path = format!("{PR}/media?url=https%3A%2F%2Fexample.com%2Fa.png");
+    assert_eq!(a.maya("GET", &path, json!(null)).await.0, StatusCode::BAD_REQUEST);
+    assert_eq!(a.http("GET", &path, None, Some("nobody")).await.0, StatusCode::UNAUTHORIZED);
+    assert_eq!(a.http("GET", &path, None, Some(&a.guest_token)).await.0, StatusCode::FORBIDDEN);
+    assert!(a.calls.lock().unwrap().is_empty());
 }
 
 /// REV-18: a GitHub-native stack reads as native with its size; merging a pull request in it

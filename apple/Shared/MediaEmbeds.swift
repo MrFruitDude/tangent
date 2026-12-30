@@ -77,11 +77,8 @@ final class MediaCache {
             var saved: URL?
             if let (data, response) = try? await URLSession.shared.data(for: req),
                (response as? HTTPURLResponse).map({ (200..<300).contains($0.statusCode) }) ?? true {
-                let dir = FileManager.default.temporaryDirectory.appendingPathComponent("tangent-media", isDirectory: true)
-                try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
                 let ext = (name as NSString).pathExtension
-                let file = dir.appendingPathComponent(UUID().uuidString).appendingPathExtension(ext.isEmpty ? "bin" : ext)
-                if (try? data.write(to: file)) != nil { saved = file }
+                saved = Self.save(data, ext: ext.isEmpty ? "bin" : ext)
             }
             pending.remove(url)
             if let saved { files[url] = saved } else { failed.insert(url) }
@@ -89,6 +86,17 @@ final class MediaCache {
         }
         return nil
     }
+
+    private static func save(_ data: Data, ext: String) -> URL? {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("tangent-media", isDirectory: true)
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let file = dir.appendingPathComponent(UUID().uuidString).appendingPathExtension(ext)
+        return (try? data.write(to: file)) == nil ? nil : file
+    }
+
+    /// The local copy of an address that turned out to be a video, once it has loaded.
+    func video(_ url: String) -> URL? { files[url] }
+    func hasFailed(_ url: String) -> Bool { failed.contains(url) }
 
     func image(_ url: String) -> PlatformImage? {
         if let image = images.object(forKey: url as NSString) { return image }
@@ -127,8 +135,11 @@ final class MediaCache {
         Task {
             let result = try? await URLSession.shared.data(for: req)
             pending.remove(url)
-            if let (data, response) = result, (response as? HTTPURLResponse).map({ (200..<300).contains($0.statusCode) }) ?? true,
-               let image = Self.decode(data) {
+            let sent = (result?.1 as? HTTPURLResponse).map { (200..<300).contains($0.statusCode) } ?? true
+            if let (data, response) = result, sent, response.mimeType?.hasPrefix("video/") == true, let file = Self.save(data, ext: response.mimeType == "video/quicktime" ? "mov" : "mp4") {
+                // An upload's address doesn't say that it is a video.
+                files[url] = file
+            } else if let (data, _) = result, sent, let image = Self.decode(data) {
                 images.setObject(image.image, forKey: url as NSString, cost: image.cost)
                 sizes[url] = image.image.size
             } else {

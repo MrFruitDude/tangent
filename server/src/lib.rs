@@ -55,6 +55,7 @@ pub mod origin;
 pub mod pr_changes;
 pub mod pr_detail;
 pub mod pr_extension;
+pub mod pr_media;
 pub mod preview_feedback;
 pub mod history;
 pub mod identity;
