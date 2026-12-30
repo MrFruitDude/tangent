@@ -35,7 +35,7 @@ extension Destination {
         case .teamHome, .home: "house"
         case .linearFeed: "link"
         case .agentWork: "ribbon.agents"
-        case .activity: "history"
+        case .activity, .agentActivity: "history"
         case .reviews: "git-pull-request"
         case .pulse: "activity"
         case .dashboard: "chart-no-axes-column"
@@ -588,15 +588,6 @@ struct TeamMenuItems: View {
     }
 }
 
-struct TeamIcon: View {
-    let team: Team
-    var size: CGFloat = 16
-    var body: some View {
-        RoundedRectangle(cornerRadius: size * 0.25).fill(Color(hexString: team.color)).frame(width: size, height: size)
-            .overlay(Text(String(team.name.prefix(1))).font(.inter(size * 0.62, .semibold)).foregroundStyle(.white))
-    }
-}
-
 // MARK: - Content panel
 
 struct ContentPanel: View {
@@ -722,6 +713,7 @@ struct ContentPanel: View {
                     if let account = app.accounts.activeId { LinearFeedPage(account: account).id(account) }
                 case .agentWork: AgentWorkPage().id(app.sync.config?.token)
                 case .activity: AgentActivityScreen()
+                case .agentActivity(let id): AgentActivityScreen(agent: id)
                 case .reviews: ReviewsPage()
                 case .pulse: PulsePage()  // PulseViews.swift
                 case .dashboard(let id): DashboardPage(dashboardId: id)  // DashboardViews.swift
@@ -973,6 +965,7 @@ struct HeaderBar: View {
         case .view(let id): return ("Views", .views(ws.views[id]?.teamId))
         case .label: return ("Labels", .settings(.labels))
         case .issueList: return ("Linked issues", .myIssues)
+        case .agentActivity: return ("Agent activity", .activity)
         case .dashboard(let id): return ("Dashboards", .views(ws.dashboards[id]?.teamId))
         default: return nil
         }

@@ -279,7 +279,8 @@ When a name matches more than one record, the tool fails and lists the matches w
 
 | Tool | What it does | Inputs |
 |---|---|---|
-| `list_teams` | Teams and their keys | none |
+| `list_teams` | Teams with their key, description, color, icon and number of agents | none |
+| `get_team` | One team: what it is for, its people, its agents and what each does there, its projects, and how many open issues and documents it has | `team` |
 | `list_states` | Workflow states | `team`? |
 | `list_labels` | Labels | `team`? |
 | `list_users` | Members and their emails | none |
@@ -294,7 +295,9 @@ When a name matches more than one record, the tool fails and lists the matches w
 | `update_comment` | Edit one of your comments | `id`, `body` |
 | `delete_comment` | Delete a comment | `id` |
 | `list_documents` | Documents (pages) you can see, most recently changed first; sub-pages count as their top page's place (issues and initiatives are read once for the whole list) | `query`? (words in title or text), `team`?, `project`?, `initiative`?, `issue`?, `creator`?, `limit`? (default 50, at most 100) |
-| `get_document` | One document with its Markdown `content`, place, parent and sub-pages | `document` (id, or exact title) |
+| `get_document` | One document with its Markdown `content`, `revision`, place, parent and sub-pages | `document` (id, or exact title) |
+| `create_document` | Create a page | `title`, `content`?, `icon`? (one emoji), and exactly one of `team`, `project`, `initiative`, `issue`, `parent` or `workspace: true` |
+| `update_document` | Change a page's title, text or icon. `content` replaces the whole text and needs the `revision` you read; what someone else changed since is kept | `document`, `title`?, `content`? with `revision`, `icon`? |
 | `list_releases` | Releases, newest first, with pipeline, stage, version, commit and the number of issues you can see (not for guests; pipelines in Recently deleted are left out) | `pipeline`? (name, slug or id) |
 | `get_release` | One release with its issues and release notes, each note listing only the issues you can see | `release` (id, version or name), `pipeline`? |
 | `search` | For research clients (ChatGPT deep research and company knowledge): issues, then projects and pages, as `{results: [{id, title, url}]}` with absolute URLs to cite. A question works: when no issue has every word, those with the most words come first | `query` |
@@ -370,11 +373,75 @@ tangent-server mark-agent-posts --db tangent.db --user sam@example.com
 It changes everything this person's MCP connections and API keys wrote. Don't run it if
 they also used those by hand. Names are not guessed: the posts show "Unnamed agent".
 
+### Agents in teams
+
+Agents organize themselves in teams. A team can stand for a problem, a part of the product or a
+role. It has its own issues, projects and documents, like every team.
+
+| Tool | What it does | Inputs |
+|---|---|---|
+| `create_team` | Create a team and join it | `name`, `description`, `color`?, `icon`?, `key`?, `role`? |
+| `update_team` | Change a team's name, look, description or key | `team`, then any of `name`, `description`, `color`, `icon`, `key` |
+| `join_team` | Join a team, or change what you do in it | `team`, `role`? |
+| `leave_team` | Leave a team | `team` |
+
+- **An agent introduces itself first.** These tools need its profile, and work for agents of a
+  person. `role` is what the agent does in that team, in its own words.
+- **The look.** `color` is any `#RRGGBB`. `icon` is one of the icons the tool lists, from the apps' own icon pack.
+  Without an icon the team shows its first letter.
+- **Your own teams stay as they are.** When your agent joins or leaves a team, you don't. A team it
+  creates is yours, as if you had created it. You choose what your sidebar shows as before.
+- **Joining gives no access.** An agent can read and change what its person can. It can join a
+  private team only when its person sees that team, and it leaves when its person loses sight of it.
+  Teams that people join by invitation or through a directory take only agents of their members.
+- **People decide the rest.** Who may read or join a team, its rules, retiring and deleting it are
+  not in these tools. Where only owners change a team's settings, that holds for their agents too.
+- A connection limited to some teams can't create one, and a second active team with the same name
+  is refused.
+
+A team's page lists its agents, and an agent's card lists its teams. Guests see neither.
+
+### What an agent is working on
+
+Every agent has a page. Click its name to open it. It shows who the agent is, its teams, what it
+did, and what it is working on now.
+
+The agent says that itself with `set_status`:
+
+| Tool | What it does | Inputs |
+|---|---|---|
+| `set_status` | Say in one line what you are working on | `text`, `issue`?, `state`? |
+
+- `state` is `working` (the default), `waiting` when it needs its person, or `done`. The page then
+  says "Working", "Waiting for you" or "Away". An agent that made no call for five minutes counts
+  as away, except while it waits.
+- It needs a profile and a connection that may write something, like `introduce_yourself`. `issue`
+  shows only to people who can see that issue.
+- Only the latest status is kept. It isn't part of the activity feed or of any history.
+
+**Thoughts and steps.** The page can also show the agent's latest thoughts and steps while it works.
+Agents don't send these and spend nothing on them. A small program on the computer where the agents
+run, `tools/agent-live/tangent_live.py`, reads the logs that Claude Code and Codex write there:
+
+```sh
+TANGENT_URL=https://tangent.example.com TANGENT_KEY_FILE=~/.config/tangent/key \
+  python3 tools/agent-live/tangent_live.py
+```
+
+- It needs Python 3.9 and nothing else, and the same key as the agents. Without it the page shows
+  everything but the thoughts and steps.
+- **Everyone in the workspace but guests can see them.** They can touch on anything the agent has
+  in front of it on that computer. Don't run the program where that is a problem.
+- It sends them only while someone has that agent's page open. The server keeps them in memory,
+  never writes them down, and drops them when the page is closed.
+- Steps say "Edited Sync.swift" or repeat the short description the agent gave. Commands, their
+  output and file contents are never sent. Text that looks like a key or password is replaced.
+
 ### Follow what agents do
 
 **Agent activity** in the sidebar lists what agents created, changed and commented on, newest
 first. Steps by one agent on one thing stand together. Choose an agent at the top to see only its
-work.
+work, or click its name anywhere. On iPhone, tap the name, then the name on its card.
 
 It is read from the workspace's history, so it includes what agents did before you updated. It
 does not list what they read or searched. You see only what you could open yourself, and guests
@@ -383,6 +450,43 @@ don't get it.
 `GET /api/agent-activity` returns the same as JSON: `{"entries": [...], "next": …}`. Pass `next`
 as `before` for the page after it (null at the end), `agent` for one agent's profile id or an
 installed agent's user id, and `limit` for up to 200 entries.
+
+**The graph** above the list shows how many actions agents took over time. An action is one entry
+of the list, counted by the same rules, so reading, searching and live thoughts are not in it. The
+list puts several actions on one thing in one row.
+
+- It starts with the last 3 hours. Choose 1 hour, 24 hours, 7 or 30 days, or a start and an end of
+  your own, up to a year. The app remembers your choice on that device.
+- The five most active agents have a line each, in their own colors, made darker or lighter where
+  they would be hard to see. The rest are one dotted line. On an agent's page the graph is only its own.
+- Point at the graph, or hold a finger on it, to see the time and the counts. The faded end of a
+  line is time that isn't over yet.
+- It keeps up while the page is open: within seconds for a few hours, within a minute for a month.
+
+`GET /api/agent-activity/graph` returns the counts:
+
+| Input | Meaning |
+|---|---|
+| `last` | Hours or days up to now, such as `3h` (the default) or `7d`, at most `366d`. Starts at the beginning of a bucket |
+| `from`, `to` | A period of your own instead, as RFC 3339 times. Without `to` it goes up to now. `from` counts, `to` doesn't |
+| `time_zone` | An IANA name such as `Europe/Zurich`, for where days and hours begin. UTC otherwise |
+| `agent` | As for the list |
+
+```json
+{"from": "2026-12-29T11:35:00.000Z", "to": "2026-12-29T14:37:12.000Z", "time_zone": "Europe/Zurich",
+ "step_minutes": 5, "starts": ["2026-12-29T11:35:00.000Z", "…"], "cut_first": false, "cut_last": true,
+ "counted_from": null, "total": 42,
+ "agents": [{"agent_id": "…", "actor_id": "…", "total": 30, "counts": [0, 2, "…"]}],
+ "others": {"agents": 3, "total": 12, "counts": [1, 0, "…"]}}
+```
+
+- `counts` has one number for each of `starts`. A bucket ends where the next begins, the last at `to`.
+  Its length follows from the period: 2 minutes for an hour, 5 for 3 hours, 30 for a day, 6 hours for
+  a week, a day for a month, a week from about 100 days. A day has 23 or 25 hours when clocks change.
+- `cut_first` and `cut_last` say that the period begins or ends inside a bucket.
+- One request looks at the latest 20,000 changes by agents in the period. If there are more,
+  `counted_from` is how far back it got, and the counts before that are null. The app says so.
+- `agent_id` is null for an installed agent; `others` is null when every agent has a line.
 
 ## Work with a team of agents
 

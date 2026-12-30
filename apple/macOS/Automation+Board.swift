@@ -19,6 +19,7 @@ import TangentKit
 ///     list-scroll <points>              scroll the issue list (no pointer events), to show pinned headers
 ///     selfshot <path.png>               the app renders its own window to a PNG (for sessions without
 ///                                       screen-recording permission, where `tangentctl shot` fails)
+///     popover-shot <path.png>           the popover that is open, alone
 ///     agent-profile <name>|<path.png>   the profile card behind an agent's name, drawn to a PNG
 extension Automation {
     func boardVerb(_ command: String, _ arg: String) async -> String? {
@@ -94,8 +95,9 @@ extension Automation {
             card.scale = 2
             guard let image = card.cgImage, let png = NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:]),
                   (try? png.write(to: URL(fileURLWithPath: p[1]))) != nil else { return "error could not draw the card" }
-        case "selfshot":
-            guard let window = NSApp.windows.filter({ $0.isVisible && $0.contentView != nil }).max(by: { $0.frame.width * $0.frame.height < $1.frame.width * $1.frame.height }),
+        case "selfshot", "popover-shot":
+            let popover = command == "popover-shot"
+            guard let window = NSApp.windows.filter({ $0.isVisible && $0.contentView != nil && (!popover || $0.className.contains("Popover")) }).max(by: { $0.frame.width * $0.frame.height < $1.frame.width * $1.frame.height }),
                   let view = window.contentView?.superview ?? window.contentView else { return "error no window" }
             view.layoutSubtreeIfNeeded()
             view.displayIfNeeded()

@@ -154,6 +154,7 @@ enum LocationCodec {
         case .linearFeed: ("linearFeed", nil)
         case .agentWork: ("agentWork", nil)
         case .activity: ("activity", nil)
+        case .agentActivity(let id): ("agentActivity", id)
         case .reviews: ("reviews", nil)
         case .pulse: ("pulse", nil)
         case .dashboard(let id): ("dashboard", id)
@@ -195,6 +196,7 @@ enum LocationCodec {
         case ("linearFeed", _): .linearFeed
         case ("agentWork", _): .agentWork
         case ("activity", _): .activity
+        case ("agentActivity", let id?): .agentActivity(id)
         case ("reviews", _): .reviews
         case ("pulse", _): .pulse
         case ("dashboard", let id?): .dashboard(id)

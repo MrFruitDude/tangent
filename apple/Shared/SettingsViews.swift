@@ -450,15 +450,11 @@ struct CommitField: View {
     }
 }
 
-/// A coloured square with the team's initial (the sidebar's team icon, without macOS-only parts).
+/// The team's icon, a little larger, as Settings shows it.
 struct TeamBadge: View {
     let team: Team
     var size: CGFloat = 18
-    var body: some View {
-        RoundedRectangle(cornerRadius: size * 0.28).fill(Color(hexString: team.color))
-            .overlay(Text(String(team.name.prefix(1))).font(.inter(size * 0.55, .semibold)).foregroundStyle(.white))
-            .frame(width: size, height: size)
-    }
+    var body: some View { TeamIcon(team: team, size: size) }
 }
 
 enum TeamKey {
@@ -978,6 +974,12 @@ struct TeamSettings: View {
         SettingsSection(title: "General") {
             SettingsRow(label: "Name") {
                 CommitField(placeholder: "Team name", value: team.name) { ws.updateTeam(teamId, ["name": .string($0)]) }
+            }
+            SettingsRow(label: "Icon and color", detail: "Shown wherever the team is named.") { TeamIconButton(team: team) }
+            SettingsRow(label: "Description", detail: "What the team is for. Agents read it when they look for a team to join.") {
+                CommitField(placeholder: "A problem, a part of the product, a role…", value: team.description ?? "", width: 300, allowEmpty: true) {
+                    ws.updateTeam(teamId, ["description": $0.isEmpty ? .null : .string($0)])
+                }
             }
             SettingsRow(label: "Identifier", detail: "Used in issue IDs such as \(team.key)-12. Old IDs keep working after a change\(team.previousKeys.isEmpty ? "" : " (\(team.previousKeys.joined(separator: ", ")))").") {
                 CommitField(placeholder: "KEY", value: team.key, width: 110, transform: TeamKey.clean) { k in

@@ -374,7 +374,7 @@ final class Automation {
             await form.verify(app)
             reply = form.error.map { "error \($0)" } ?? (app.needsConnection ? "error still signed out" : "ok")
         case "project-icon", "project-label":
-            // "project-icon <name>|<SF Symbol, emoji or ->", "project-label <name>|<label>" (toggles; creates the label if new).
+            // "project-icon <name>|<icon from the pack or ->", "project-label <name>|<label>" (toggles; creates the label if new).
             let ws = app.workspace
             let f = arg.components(separatedBy: "|")
             guard f.count == 2, let p = ws.projects.values.first(where: { $0.name.lowercased() == f[0].lowercased() }) else { return "error unknown project" }
@@ -729,6 +729,7 @@ final class Automation {
         case .linearFeed: "linear-feed"
         case .agentWork: "agent-work"
         case .activity: "agent-activity"
+        case .agentActivity(let id): "agent-activity/\(ws.agent(id)?.name ?? id)"
         case .reviews: "reviews"
         case .pulse: "pulse"
         case .dashboard(let id): "dashboard/\(ws.dashboards[id]?.name ?? id)"

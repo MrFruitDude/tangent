@@ -3,6 +3,8 @@
 pub mod access;
 pub mod account;
 pub mod agent_identity;
+pub mod agent_teams;
+pub mod agent_live;
 pub mod agent_look;
 pub mod adapters;
 pub mod agent;

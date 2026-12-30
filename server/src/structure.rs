@@ -378,7 +378,7 @@ pub(super) fn check_project_extras(tx: &Transaction<'_>, m: &Mutation, data: &mu
         if icon.is_empty() {
             data.insert("icon".into(), Json::Null);
         } else if icon.chars().count() > 64 || icon.contains(char::is_whitespace) {
-            return fail(m, "icon must be an SF Symbol name or an emoji");
+            return fail(m, "icon must be the name of an icon or an emoji");
         } else {
             let icon = icon.to_string();
             data.insert("icon".into(), json!(icon));

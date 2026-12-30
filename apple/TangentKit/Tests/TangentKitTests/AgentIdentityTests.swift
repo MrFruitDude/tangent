@@ -43,6 +43,9 @@ private func fixture(identities: Bool = true) throws -> Workspace {
     let bot = try #require(ws.author("bot"))
     #expect(bot.isAgent && bot.signature == "Review Bot (Sam Ito's agent)")
     #expect(ws.author(nil) == nil && ws.author("gone") == nil)
+    // What its activity is asked for by, and back.
+    #expect(harbor.who == "a1" && bot.who == "bot" && sam.who == nil)
+    #expect(ws.agent("a1") == harbor && ws.agent("bot") == bot && ws.agent("u1") == nil && ws.agent("gone") == nil)
 }
 
 @MainActor @Test func anAgentWithoutAProfileHereNeverReadsAsItsPerson() throws {

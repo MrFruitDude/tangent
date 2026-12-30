@@ -69,6 +69,11 @@ final class AgentHoverCard {
         override var canBecomeMain: Bool { false }
     }
 
+    /// The panel is never key, and a view in such a window ignores clicks unless it says otherwise.
+    private final class CardView<Content: View>: NSHostingView<Content> {
+        override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+    }
+
     private var panel: Panel?
     private weak var anchor: AgentHoverAnchor?
     private var pending: Task<Void, Never>?
@@ -98,7 +103,7 @@ final class AgentHoverCard {
     func show(_ v: AgentHoverAnchor) {
         guard let author = v.author, let app = v.app, let window = v.window, window.isVisible else { return }
         close()
-        let card = NSHostingView(rootView: AgentProfileCard(author: author)
+        let card = CardView(rootView: AgentProfileCard(author: author)
             .background(Color.cPanelRaised, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
             .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Color.cBorder, lineWidth: 1))
             .onHover { inside in inside ? AgentHoverCard.shared.pending?.cancel() : AgentHoverCard.shared.left() }
@@ -151,5 +156,7 @@ final class AgentHoverCard {
     }
 
     var frame: NSRect? { panel?.frame }
+    /// For the automation, to press the name on it.
+    var window: NSWindow? { panel }
 }
 #endif

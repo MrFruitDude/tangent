@@ -522,7 +522,7 @@ fn default_state(env: &Env, team_id: &str, types: &str) -> Result<Option<Json>> 
 fn team(env: &Env, args: &Map<String, Json>, r: &Json, field: &str) -> Result<Option<Out>> {
     let id = str_of(r, "id").unwrap_or_default();
     Ok(Some(match field {
-        "id" | "name" | "key" | "color" | "icon" => Out::Val(get(r, field)),
+        "id" | "name" | "key" | "color" | "icon" | "description" => Out::Val(get(r, field)),
         "displayName" => Out::Val(get(r, "name")),
         "createdAt" => Out::Val(get(r, "created_at")),
         "updatedAt" => Out::Val(json!(env.times(Kind::Team, id)?.1.or_else(|| str_of(r, "created_at").map(str::to_string)))),

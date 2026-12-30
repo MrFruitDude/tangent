@@ -202,6 +202,7 @@ pub fn progress_label(name: &str, args: &Map<String, Json>) -> String {
     let quoted = |k: &str| a(k).map(|v| format!(" “{}”", clip(&v, 48))).unwrap_or_default();
     match name {
         "list_teams" => "Looking up teams".into(),
+        "get_team" => format!("Reading team{}", quoted("team")),
         "list_states" => "Looking up statuses".into(),
         "list_labels" => "Looking up labels".into(),
         "list_users" => "Looking up people".into(),

@@ -146,7 +146,11 @@ pub fn resolve(store: &Store, owner: &str, id: &str) -> Result<Writer, String> {
 pub fn from_headers(store: &Store, owner: &str, headers: &axum::http::HeaderMap) -> Result<Option<Writer>, String> {
     match headers.get(HEADER) {
         None => Ok(None),
-        Some(v) => resolve(store, owner, v.to_str().unwrap_or_default()).map(Some),
+        Some(v) => {
+            let agent = resolve(store, owner, v.to_str().unwrap_or_default())?;
+            crate::agent_live::seen(store, &agent);
+            Ok(Some(agent))
+        }
     }
 }
 
@@ -232,7 +236,7 @@ pub fn argument() -> Json {
 }
 
 /// One line of text of at most `max` characters: `None` when absent, `Some(None)` to clear it.
-fn line(args: &Map<String, Json>, key: &str, max: usize) -> Result<Option<Option<String>>, String> {
+pub(crate) fn line(args: &Map<String, Json>, key: &str, max: usize) -> Result<Option<Option<String>>, String> {
     let text = match args.get(key) {
         None => return Ok(None),
         Some(Json::Null) => return Ok(Some(None)),
@@ -246,7 +250,7 @@ fn line(args: &Map<String, Json>, key: &str, max: usize) -> Result<Option<Option
         return Err(format!("{key} has characters that cannot be shown"));
     }
     if crate::agent_apps::board::has_key(&text) {
-        return Err(format!("{key} contains a key or password, so nothing was saved. Everyone in the workspace can read a profile"));
+        return Err(format!("{key} contains a key or password, so nothing was saved. Everyone in the workspace can read this"));
     }
     Ok(Some((!text.is_empty()).then_some(text)))
 }
@@ -325,9 +329,10 @@ pub fn introduce(store: &Store, owner: &str, args: &Map<String, Json>) -> Result
         })
         .map_err(|e| e.to_string())??;
     let row = store.with_conn(|c| crate::store::read_row(c, &AGENT_IDENTITIES, &id)).map_err(|e| e.to_string())?.ok_or("the profile was not saved")?;
+    let teams = store.with_conn(|c| crate::agent_teams::teams_of(c, &id)).map_err(|e| e.to_string())?;
     Ok(json!({
         "agent": id, "name": row["name"], "about": row["about"], "model": row["model"], "provider": row["provider"], "effort": row["effort"], "harness": row["harness"], "machine": row["machine"],
-        "started_by": row["parent_id"], "color": row["color"], "avatar": row["avatar"],
+        "started_by": row["parent_id"], "color": row["color"], "avatar": row["avatar"], "teams": teams,
         "next": format!("Pass \"agent\": \"{id}\" on every tool that changes something. To look different, call this again with the same session and name and the parts of avatar to change."),
     }))
 }

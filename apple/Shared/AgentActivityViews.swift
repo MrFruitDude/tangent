@@ -1,8 +1,9 @@
 import SwiftUI
 import TangentKit
 
-// What agents did in the workspace, newest first. Wording and grouping: TangentKit/AgentActivity.swift,
-// the list itself: server/src/agent_activity.rs.
+// What agents did in the workspace, newest first. One agent's page adds who it is and what it is
+// doing now (AgentPageViews.swift). The graph above the list: AgentActivityGraphViews.swift.
+// Wording and grouping: TangentKit/AgentActivity.swift, the list itself: server/src/agent_activity.rs.
 
 @MainActor @Observable
 final class AgentActivityUI {
@@ -11,7 +12,7 @@ final class AgentActivityUI {
     static let shared = AgentActivityUI()
 
     private(set) var entries: [AgentActivityEntry] = []
-    /// Latest first, from everyone's activity: choosing one agent leaves the others to choose from.
+    /// Latest first, from everyone's activity: one agent's page leaves the others to choose from.
     private(set) var agents: [AgentActivityEntry] = []
     private(set) var next: Int?
     private(set) var loaded = false
@@ -22,17 +23,16 @@ final class AgentActivityUI {
     /// The account and server the list came from.
     @ObservationIgnored private var source: String?
 
-    func choose(_ who: String?, _ app: AppModel) {
+    func choose(_ who: String?) {
         guard who != agent else { return }
         agent = who
-        (entries, next, loaded) = ([], nil, false)
-        Task { await refresh(app) }
+        (entries, next, loaded, trouble) = ([], nil, false, nil)
     }
 
     /// Reads the newest page and puts it over what is there.
     func refresh(_ app: AppModel) async {
         let from = Self.source(app)
-        if from != source { (source, entries, agents, next, loaded, agent, trouble) = (from, [], [], nil, false, nil, nil) }
+        if from != source { (source, entries, agents, next, loaded, trouble) = (from, [], [], nil, false, nil) }
         let asked = agent
         do {
             let page = try await app.sync.agentActivity(agent: asked)
@@ -40,6 +40,8 @@ final class AgentActivityUI {
             if let merged = AgentActivityFeed.refreshed(entries, with: page) { entries = merged } else { (entries, next) = (page.entries, page.next) }
             if asked == nil { agents = AgentActivityFeed.agents(entries) }
             (loaded, trouble) = (true, nil)
+            // Opened straight at one agent: the others are still to be known.
+            if asked != nil, agents.isEmpty, let all = try? await app.sync.agentActivity(), from == source { agents = AgentActivityFeed.agents(all.entries) }
         } catch is CancellationError {
         } catch let e as URLError where e.code == .cancelled {
         } catch {
@@ -62,14 +64,27 @@ final class AgentActivityUI {
     private static func source(_ app: AppModel) -> String { "\(app.accounts.activeId ?? "")|\(app.workspace.meId ?? "")" }
 }
 
+/// Everyone's activity, or one agent's (`AgentActivityEntry.who`).
 struct AgentActivityScreen: View {
     @Environment(AppModel.self) private var app
+    var agent: String? = nil
+
+    private struct Reading: Hashable { var agent: String?; var revision: Int }
 
     var body: some View {
         let ui = AgentActivityUI.shared
         VStack(spacing: 0) {
-            if !ui.agents.isEmpty { AgentActivityBar() }
-            if ui.trouble == .oldServer {
+            #if os(macOS)
+            if !ui.agents.isEmpty { AgentActivityBar(agent: agent) }
+            #else
+            // On iPhone one agent's page is a step further in, and Back leads to the rest.
+            if agent == nil, !ui.agents.isEmpty { AgentActivityBar(agent: nil) }
+            #endif
+            if let agent {
+                AgentPage(agent: agent) { its(ui) }.id(agent)
+            } else if ui.agent != nil {
+                ProgressView().controlSize(.small).frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else if ui.trouble == .oldServer {
                 PageEmpty(glyph: "history", title: "This server can't show agent activity yet", detail: "It needs an update first. The feed then includes what agents did before the update.")
             } else if ui.trouble == .failed, ui.entries.isEmpty {
                 PageEmpty(glyph: "history", title: "Couldn't load agent activity", detail: "Check your connection, then try again.", actionTitle: "Try again") { Task { await ui.refresh(app) } }
@@ -78,30 +93,65 @@ struct AgentActivityScreen: View {
             } else if ui.entries.isEmpty, ui.next == nil {
                 PageEmpty(glyph: "history", title: "No agent activity yet", detail: "When an agent creates, changes or comments on something in Tangent, it shows up here.")
             } else {
-                AgentActivityList(groups: AgentActivityFeed.groups(ui.entries))
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 0) {
+                        AgentActivityGraphSection(agent: nil, latest: ui.entries.first?.date).padding(.top, 20)
+                        AgentActivityDays(groups: AgentActivityFeed.groups(ui.entries), showsAgent: true).padding(.top, 8)
+                    }
+                    .frame(maxWidth: 720, alignment: .leading)
+                    .padding(.horizontal, 24).padding(.bottom, 28)
+                    .frame(maxWidth: .infinity)
+                }
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         // What an agent writes arrives here through sync like anyone's changes. A burst is one read.
-        .task(id: app.workspace.revision) {
+        .task(id: Reading(agent: agent, revision: app.workspace.revision)) {
+            ui.choose(agent)
             if ui.loaded { try? await Task.sleep(for: .milliseconds(800)) }
             guard !Task.isCancelled else { return }
             await ui.refresh(app)
         }
     }
+
+    /// One agent's activity, below the rest of its page.
+    @ViewBuilder private func its(_ ui: AgentActivityUI) -> some View {
+        if ui.agent != agent || !ui.loaded {
+            ProgressView().controlSize(.small).frame(maxWidth: .infinity).padding(.top, 28)
+        } else if ui.trouble == .oldServer {
+            note("This server can't show agent activity yet. It needs an update first.")
+        } else if ui.trouble == .failed, ui.entries.isEmpty {
+            VStack(alignment: .leading, spacing: 0) {
+                note("Couldn't load what it did. Check your connection, then try again.")
+                BarButton(title: "Try again") { Task { await ui.refresh(app) } }.padding(.top, 10)
+            }
+        } else if ui.entries.isEmpty, ui.next == nil {
+            note("When it creates, changes or comments on something in Tangent, it shows up here.")
+        } else {
+            VStack(alignment: .leading, spacing: 0) {
+                AgentActivityGraphSection(agent: agent, latest: ui.entries.first?.date).padding(.top, 20)
+                AgentActivityDays(groups: AgentActivityFeed.groups(ui.entries), showsAgent: false).padding(.top, 8)
+            }
+        }
+    }
+
+    private func note(_ text: String) -> some View {
+        Text(text).font(.inter(13)).foregroundStyle(Color.cText2).fixedSize(horizontal: false, vertical: true).padding(.top, 20)
+    }
 }
 
-/// Which agents were active lately, and when. Choosing one shows only what it did.
+/// Which agents were active lately, and when. Choosing one opens its page.
 private struct AgentActivityBar: View {
     @Environment(AppModel.self) private var app
+    let agent: String?
 
     var body: some View {
         let ui = AgentActivityUI.shared
         TimelineView(.everyMinute) { _ in
             ScrollView(.horizontal) {
                 HStack(spacing: 6) {
-                    InitiativePill(label: "All agents", on: ui.agent == nil) { ui.choose(nil, app) }
-                    ForEach(ui.agents, id: \.who) { e in chip(e, on: ui.agent == e.who) }
+                    InitiativePill(label: "All agents", on: agent == nil) { app.go(.activity) }
+                    ForEach(AgentActivityFeed.agents(ui.agents, showing: agent, its: ui.entries.first), id: \.who) { e in chip(e, on: agent == e.who) }
                 }
                 .padding(.horizontal, Tokens.panelInset)
             }
@@ -113,7 +163,7 @@ private struct AgentActivityBar: View {
 
     private func chip(_ e: AgentActivityEntry, on: Bool) -> some View {
         let author = app.workspace.author(e.actorId, agent: e.agentId)
-        return Button { AgentActivityUI.shared.choose(on ? nil : e.who, app) } label: {
+        return Button { app.go(on ? .activity : .agentActivity(e.who)) } label: {
             HStack(spacing: 6) {
                 AuthorAvatar(userId: e.actorId, agentId: e.agentId, size: 16)
                 Text(author?.name ?? "An agent").font(.inter(13)).foregroundStyle(on ? Color.cText : Color.cText2)
@@ -131,30 +181,27 @@ private struct AgentActivityBar: View {
     }
 }
 
-private struct AgentActivityList: View {
+/// The feed by day. On an agent's own page its name and picture are not repeated.
+private struct AgentActivityDays: View {
     @Environment(AppModel.self) private var app
     let groups: [AgentActivityGroup]
+    let showsAgent: Bool
 
     var body: some View {
         let ui = AgentActivityUI.shared
         let days = Dictionary(grouping: groups) { Calendar.current.startOfDay(for: $0.newest.date) }.sorted { $0.key > $1.key }
-        ScrollView {
-            LazyVStack(alignment: .leading, spacing: 0) {
-                ForEach(days, id: \.key) { day, groups in
-                    Text(title(day)).font(.inter(12.5, .medium)).foregroundStyle(Color.cText2)
-                        .padding(.top, 20).padding(.bottom, 4)
-                        .accessibilityAddTraits(.isHeader)
-                    ForEach(groups) { AgentActivityGroupRow(group: $0) }
-                }
-                if ui.next != nil {
-                    BarButton(title: ui.loadingMore ? "Loading…" : "Show earlier") { Task { await ui.more(app) } }
-                        .disabled(ui.loadingMore)
-                        .padding(.top, 12)
-                }
+        LazyVStack(alignment: .leading, spacing: 0) {
+            ForEach(days, id: \.key) { day, groups in
+                Text(title(day)).font(.inter(12.5, .medium)).foregroundStyle(Color.cText2)
+                    .padding(.top, 20).padding(.bottom, 4)
+                    .accessibilityAddTraits(.isHeader)
+                ForEach(groups) { AgentActivityGroupRow(group: $0, showsAgent: showsAgent) }
             }
-            .frame(maxWidth: 720, alignment: .leading)
-            .padding(.horizontal, 24).padding(.bottom, 28)
-            .frame(maxWidth: .infinity)
+            if ui.next != nil {
+                BarButton(title: ui.loadingMore ? "Loading…" : "Show earlier") { Task { await ui.more(app) } }
+                    .disabled(ui.loadingMore)
+                    .padding(.top, 12)
+            }
         }
     }
 
@@ -169,19 +216,20 @@ private struct AgentActivityList: View {
 private struct AgentActivityGroupRow: View {
     @Environment(AppModel.self) private var app
     let group: AgentActivityGroup
+    let showsAgent: Bool
 
     var body: some View {
         let e = group.newest
         HStack(alignment: .top, spacing: 12) {
-            AuthorAvatar(userId: e.actorId, agentId: e.agentId, size: 28)
+            if showsAgent { AuthorAvatar(userId: e.actorId, agentId: e.agentId, size: 28) }
             VStack(alignment: .leading, spacing: 5) {
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
-                    AuthorName(userId: e.actorId, agentId: e.agentId)
+                    if showsAgent { AuthorName(userId: e.actorId, agentId: e.agentId) } else { AgentActivityTarget(target: e.target) }
                     Spacer(minLength: 8)
                     Text(e.date, format: .dateTime.hour().minute()).font(.inter(12)).foregroundStyle(Color.cText3).monospacedDigit()
                         .help(e.date.formatted(date: .complete, time: .standard))
                 }
-                AgentActivityTarget(target: e.target)
+                if showsAgent { AgentActivityTarget(target: e.target) }
                 ForEach(app.workspace.steps(group), id: \.id) { step in
                     VStack(alignment: .leading, spacing: 3) {
                         Text(step.text).font(.inter(13)).foregroundStyle(Color.cText2)
@@ -196,12 +244,12 @@ private struct AgentActivityGroupRow: View {
                 }
             }
         }
-        .padding(.vertical, 13)
+        .padding(.vertical, showsAgent ? 13 : 11)
         .overlay(alignment: .bottom) { Rectangle().fill(Color.cSeparator).frame(height: Tokens.hairline) }
     }
 }
 
-/// The issue, page, project or initiative, opening it.
+/// The issue, page, project, initiative or team, opening it.
 private struct AgentActivityTarget: View {
     @Environment(AppModel.self) private var app
     let target: AgentActivityEntry.Target
@@ -233,6 +281,7 @@ private struct AgentActivityTarget: View {
         case "documents": "file-text"
         case "projects": "box"
         case "initiatives": "target"
+        case "teams": "users"
         default: "circle-dot"
         }
     }
@@ -245,6 +294,7 @@ private struct AgentActivityTarget: View {
         case "initiatives": return { app.go(.initiative(id)) }
         #if os(macOS)
         case "documents": return { app.go(.document(id)) }
+        case "teams": return app.workspace.teams[id] == nil ? nil : { app.go(.teamHome(id)) }
         #endif
         default: return nil
         }

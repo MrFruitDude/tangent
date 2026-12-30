@@ -36,7 +36,8 @@ struct AuthorAvatar: View {
     }
 }
 
-/// An author's name. An agent's is followed by whose agent it is, and opens its profile.
+/// An author's name. An agent's is followed by whose agent it is, and opens what it did. On iPhone,
+/// where nothing hovers, it opens the card first.
 struct AuthorName: View {
     @Environment(AppModel.self) private var app
     var userId: String?
@@ -50,7 +51,7 @@ struct AuthorName: View {
     var body: some View {
         let author = app.workspace.author(userId, agent: agentId)
         if let author, author.isAgent, outside == nil {
-            Button { open = true } label: {
+            Button { if let page { app.go(page) } else { open = true } } label: {
                 HStack(spacing: 6) {
                     Text(author.name).font(.inter(size, weight)).foregroundStyle(color).lineLimit(1)
                     Text(author.kindTitle).font(.inter(11, .medium)).foregroundStyle(Color.cText2).lineLimit(1)
@@ -60,12 +61,28 @@ struct AuthorName: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .accessibilityLabel("\(author.signature). Show profile")
+            .accessibilityLabel("\(author.signature). \(page == nil ? "Show profile" : "Show its activity")")
             .agentHoverCard(author)
             .popover(isPresented: $open, arrowEdge: .bottom) { AgentProfileCard(author: author).environment(app) }
         } else {
             Text(APIAccessRules.byline(author?.name, outside)).font(.inter(size, weight)).foregroundStyle(color)
         }
+    }
+
+    private var page: Destination? {
+        #if os(macOS)
+        app.activityPage(of: app.workspace.author(userId, agent: agentId))
+        #else
+        nil
+        #endif
+    }
+}
+
+extension AppModel {
+    /// What an agent did, for those who may see it: guests don't get agent activity.
+    func activityPage(of author: Author?) -> Destination? {
+        guard let who = author?.who, MemberRules.seesWorkspaceWide(workspace.me) else { return nil }
+        return .agentActivity(who)
     }
 }
 
@@ -74,6 +91,8 @@ struct AuthorName: View {
 struct AgentProfileCard: View {
     @Environment(AppModel.self) private var app
     let author: Author
+    @Environment(\.dismiss) private var dismiss
+    @State private var overName = false
 
     var body: some View {
         let ws = app.workspace
@@ -82,7 +101,21 @@ struct AgentProfileCard: View {
             HStack(spacing: 10) {
                 AgentBlob(color: author.color, look: author.avatar, size: 52)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(author.name).font(.inter(15, .semibold)).foregroundStyle(Color.cText).fixedSize(horizontal: false, vertical: true)
+                    if let page = app.activityPage(of: author) {
+                        Button { show(page) } label: {
+                            HStack(spacing: 4) {
+                                name.underline(overName)
+                                Glyph(name: "chevron-right", size: 13).foregroundStyle(overName ? Color.cText : Color.cText3)
+                            }
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .onHover { overName = $0 }
+                        .help("Show what \(author.name) did")
+                        .accessibilityLabel("\(author.name). Show its activity")
+                    } else {
+                        name
+                    }
                     Text(author.kindTitle).font(.inter(12.5)).foregroundStyle(Color.cText2)
                 }
             }
@@ -101,6 +134,23 @@ struct AgentProfileCard: View {
                     HStack(spacing: 14) {
                         if let machine = profile.machine { fact("monitor", "Machine", machine) }
                         fact("clock", "Since", DateText.relative(profile.createdAt)).layoutPriority(1)
+                    }
+                    let teams = ws.teams(ofAgent: profile.id)
+                    if !teams.isEmpty {
+                        VStack(alignment: .leading, spacing: 7) {
+                            ForEach(teams.prefix(4)) { t in
+                                HStack(alignment: .top, spacing: 7) {
+                                    TeamIcon(team: t.team, size: 16)
+                                    VStack(alignment: .leading, spacing: 1) {
+                                        Text(t.team.name).font(.inter(12.5, .medium)).foregroundStyle(Color.cText).lineLimit(1)
+                                        if let role = t.role { Text(role).font(.inter(12)).foregroundStyle(Color.cText2).lineLimit(2).fixedSize(horizontal: false, vertical: true) }
+                                    }
+                                }
+                                .accessibilityElement(children: .combine)
+                            }
+                            if teams.count > 4 { Text("and \(teams.count - 4) more teams").font(.inter(12)).foregroundStyle(Color.cText3) }
+                        }
+                        .padding(.vertical, 3)
                     }
                     let chain = ws.lineage(of: profile.id)
                     if !chain.isEmpty {
@@ -127,6 +177,16 @@ struct AgentProfileCard: View {
         .frame(width: 280, alignment: .leading)
         .environment(\.showsAgentCards, false)
         .presentationCompactAdaptation(.popover)
+    }
+
+    private var name: Text { Text(author.name).font(.inter(15, .semibold)).foregroundStyle(Color.cText) }
+
+    private func show(_ page: Destination) {
+        #if os(macOS)
+        AgentHoverCard.shared.close()
+        #endif
+        dismiss()
+        app.go(page)
     }
 
     /// An icon in place of a label; the label is its tooltip and what VoiceOver says.

@@ -23,6 +23,10 @@ import TangentKit
 ///   agent-guidance-pick workspace|KEY          the guidance scope menu
 ///   agent-guidance-set <text>                  type into the guidance editor (\n for new lines) and Save
 ///   agent-guidance-history                     toggle the history list; replies with its entries
+///   agent-activity [agent name]                the Agent activity page, or one agent's
+///   agent-graph [1h|3h|24h|7d|30d|<from>/<to>] the graph on the open activity page: its period (<to> may be empty)
+///   agent-graph point <0-100>|off              the readout, at so many percent of the period
+///   agent-graph custom|close                   the popover for a period of one's own
 ///   (filter by delegate with the filter verbs: filter-add <path> delegate <agent name|No delegate>)
 extension Automation {
     func agentAppsVerb(_ command: String, _ arg: String) async -> String? {
@@ -93,17 +97,50 @@ extension Automation {
             guard AgentHoverCard.shared.show(named: arg, in: window), let f = AgentHoverCard.shared.frame else { return "error no agent on screen is called \(arg)" }
             try? await Task.sleep(for: .milliseconds(200))
             return "ok \(Int(f.minX - window.frame.minX)),\(Int(window.frame.maxY - f.maxY)) \(Int(f.width))x\(Int(f.height)) focus=\(NSApp.keyWindow === window || NSApp.keyWindow == nil)"
+        case "agent-card-press":
+            // Presses the name on the open card, as a click there does.
+            guard let card = AgentHoverCard.shared.window else { return "error no card is open" }
+            let spot = NSPoint(x: 90, y: card.frame.height - 32)
+            for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] { Self.post(type, spot, card); try? await Task.sleep(for: .milliseconds(60)) }
+            try? await Task.sleep(for: .milliseconds(500))
+            return "ok \(app.title) card=\(AgentHoverCard.shared.frame == nil ? "closed" : "open")"
         case "agent-activity":
             // With an agent's name: only what it did.
             app.go(.activity)
             let ui = AgentActivityUI.shared
+            ui.choose(nil)
             await ui.refresh(app)
             if !arg.isEmpty {
                 guard let one = ui.agents.first(where: { ws.author($0.actorId, agent: $0.agentId)?.name.lowercased() == arg.lowercased() }) else { return "error no activity by \(arg)" }
-                ui.choose(one.who, app)
+                app.go(.agentActivity(one.who))
+                ui.choose(one.who)
                 await ui.refresh(app)
             }
             return "ok entries=\(ui.entries.count) agents=\(ui.agents.count) trouble=\(ui.trouble.map { "\($0)" } ?? "none")"
+        case "agent-graph":
+            let ui = AgentActivityGraphUI.shared
+            let agent: String?
+            switch app.destination {
+            case .activity: agent = nil
+            case .agentActivity(let who): agent = who
+            default: return "error open agent-activity first"
+            }
+            let words = arg.split(separator: " ").map(String.init)
+            switch words.first ?? "" {
+            case "": break
+            case "custom": ui.choosing = AgentActivityGraphUI.place(agent)
+            case "close": ui.choosing = nil
+            case "point":
+                guard let graph = ui.graph else { return "error no graph" }
+                ui.picked = words.last.flatMap(Double.init).map { graph.bucket(at: graph.from.addingTimeInterval(graph.to.timeIntervalSince(graph.from) * $0 / 100)) }
+            default:
+                guard let period = AgentActivityPeriod(stored: words[0]) else { return "error usage: agent-graph 1h|3h|24h|7d|30d|<from>/<to>" }
+                ui.choose(period)
+                await ui.load(app, agent: agent)
+            }
+            try? await Task.sleep(for: .milliseconds(300))
+            guard let graph = ui.graph else { return "error no graph, trouble=\(ui.trouble.map { "\($0)" } ?? "none")" }
+            return "ok period=\(ui.period.stored) actions=\(graph.total) lines=\(graph.agents.count) others=\(graph.others?.agents ?? 0) buckets=\(graph.starts.count)x\(graph.stepMinutes)min point=\(ui.picked.map(String.init) ?? "off") trouble=\(ui.trouble.map { "\($0)" } ?? "none")"
         case "agent-issue":
             guard let i = issue(arg) else { return "error unknown issue" }
             app.open(i.id)

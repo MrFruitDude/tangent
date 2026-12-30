@@ -12,7 +12,11 @@ diamond octagon-x flag git-compare-arrows git-pull-request paperclip corner-down
 zap play flask-conical
 activity building-2 download file-text house maximize-2 minimize-2 pin shield smile square target volume-2
 chevron-up sparkles sparkle circle-alert arrow-up-down corner-left-up arrow-right-left folder-plus keyboard circle-help moon
-wand-sparkles messages-square message-square-text arrow-up-right undo-2 arrow-down-right cpu monitor clock"
+wand-sparkles messages-square message-square-text arrow-up-right undo-2 arrow-down-right cpu monitor clock
+package refresh-cw monitor-smartphone puzzle rocket bot server database cloud terminal
+hammer wrench bug badge-check gauge lock key-round life-buoy map trending-up
+megaphone send shopping-cart credit-card scale globe book-open graduation-cap paintbrush camera
+music gamepad-2 flame leaf"
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 OUT="$ROOT/apple/Shared/Resources/Icons.xcassets"
 mkdir -p "$OUT"

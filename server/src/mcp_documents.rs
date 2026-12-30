@@ -1,11 +1,13 @@
-//! Document tools for `/mcp` (`list_documents`, `get_document`): pages (`documents.rs`) the
-//! caller may see, read-only. A child module of `mcp.rs`, so it uses the same visibility checks
-//! (`Cx::rows`, which filters through `access.rs`: private pages, team-scoped connections).
+//! Document tools for `/mcp`: read, create and edit pages (`documents.rs`). A child module of
+//! `mcp.rs`, so it uses the same visibility checks (`Cx::rows`, which filters through
+//! `access.rs`: private pages, team-scoped connections) and writes like the other tools.
+//! A new text names the revision it was made from, so what someone else wrote meanwhile stays.
 
 use super::{Cx, Names, ToolResult, schema_of, str_of};
 use crate::documents::DOCUMENTS;
 use crate::lookup;
 use crate::schema;
+use crate::store::Mutation;
 use rusqlite::Connection;
 use serde_json::{Map, Value as Json, json};
 use std::collections::HashMap;
@@ -30,9 +32,35 @@ pub fn tools() -> Vec<Json> {
         }),
         json!({
             "name": "get_document",
-            "description": "Get one document with its full Markdown content, where it lives and its sub-pages.",
+            "description": "Get one document with its full Markdown content, its revision (update_document needs it), where it lives and its sub-pages.",
             "inputSchema": schema_of(json!({ "document": s("Document id (from list_documents), or its exact title.") }), &["document"]),
             "annotations": { "readOnlyHint": true },
+        }),
+        json!({
+            "name": "create_document",
+            "description": "Create a document (page) for something others will look up again, such as a plan, a decision, a guide or a finding. Say where it lives with exactly one of team, project, initiative, issue, parent or workspace. Look with list_documents first: update a page that already covers it.",
+            "inputSchema": schema_of(json!({
+                "title": s("Short title."),
+                "content": s("The page's text in Markdown, without the title."),
+                "icon": s("One emoji shown beside the title."),
+                "team": s("The team it belongs to: key, name or id."),
+                "project": s("The project it belongs to: name or id."),
+                "initiative": s("The initiative it belongs to: name, identifier (e.g. I-3) or id."),
+                "issue": s("The issue it belongs to: identifier such as TNG-12, or id."),
+                "parent": s("The page it is a sub-page of: its id."),
+                "workspace": { "type": "boolean", "description": "true for a page of the whole workspace." },
+            }), &["title"]),
+        }),
+        json!({
+            "name": "update_document",
+            "description": "Change a document's title, text or icon. Only the fields you pass change. New content replaces the whole text, so read it with get_document first, keep what others wrote, and pass the revision you read: what someone else changed meanwhile is then kept too.",
+            "inputSchema": schema_of(json!({
+                "document": s("Document id, or its exact title."),
+                "title": s("New title."),
+                "content": s("The whole new text in Markdown."),
+                "revision": { "type": "integer", "description": "The revision get_document returned with the text you changed. Needed with content." },
+                "icon": { "type": ["string", "null"], "description": "One emoji, or null for none." },
+            }), &["document"]),
         }),
     ]
 }
@@ -42,6 +70,8 @@ impl Cx<'_> {
         Some(match name {
             "list_documents" => self.list_documents(args),
             "get_document" => self.get_document(args),
+            "create_document" => self.create_document(args),
+            "update_document" => self.update_document(args),
             _ => return None,
         })
     }
@@ -107,24 +137,12 @@ impl Cx<'_> {
         self.read(|c| {
             let docs = self.visible_documents(c)?;
             let by_id: HashMap<String, Json> = docs.iter().map(|d| (str_of(d, "id"), d.clone())).collect();
-            let doc = match by_id.get(r) {
-                Some(d) => d.clone(),
-                None => {
-                    let named: Vec<&Json> = docs.iter().filter(|d| d["title"].as_str().is_some_and(|t| t.eq_ignore_ascii_case(r))).collect();
-                    match named.as_slice() {
-                        [one] => (*one).clone(),
-                        [] => return Err(format!("no document matches '{r}'")),
-                        many => {
-                            let ids: Vec<String> = many.iter().map(|d| format!("{} ({})", str_of(d, "title"), str_of(d, "id"))).collect();
-                            return Err(format!("several documents are called '{r}': {}; pass an id", ids.join(", ")));
-                        }
-                    }
-                }
-            };
+            let doc = one_document(&docs, r)?;
             let names = self.names(c)?;
             let places = self.places(c, &[&doc], &by_id).map_err(|e| e.to_string())?;
             let mut out = self.document_summary(&doc, &by_id, &names, &places);
             out["content"] = doc["body"].clone();
+            out["revision"] = doc["revision"].clone();
             out["created_at"] = doc["created_at"].clone();
             out["updated_by"] = names.author(doc["updated_by"].as_str(), doc["updated_by_agent_id"].as_str());
             out["sub_pages"] = json!(docs
@@ -134,6 +152,75 @@ impl Cx<'_> {
                 .collect::<Vec<_>>());
             Ok(out)
         })
+    }
+
+    fn create_document(&self, args: &Map<String, Json>) -> ToolResult {
+        self.may_write(None)?;
+        let arg = |k: &str| args.get(k).and_then(Json::as_str).map(str::trim).filter(|v| !v.is_empty());
+        let title = arg("title").ok_or("title is required")?;
+        let workspace = args.get("workspace").and_then(Json::as_bool) == Some(true);
+        let given: Vec<(&str, &str)> = ["team", "project", "initiative", "issue", "parent"].into_iter().filter_map(|k| Some((k, arg(k)?))).collect();
+        if given.len() + usize::from(workspace) != 1 {
+            return Err("say where the page lives with exactly one of team, project, initiative, issue, parent, or workspace: true".into());
+        }
+        let mut data = Map::new();
+        data.insert("title".into(), json!(title));
+        data.insert("body".into(), json!(args.get("content").and_then(Json::as_str).unwrap_or_default()));
+        if let Some(icon) = arg("icon") {
+            data.insert("icon".into(), json!(icon));
+        }
+        if workspace {
+            data.insert("workspace".into(), json!(true));
+        }
+        if let Some((place, r)) = given.first() {
+            let (column, id) = self.read(|c| {
+                Ok(match *place {
+                    "team" => ("team_id", str_of(&self.seen(c, "teams", lookup::team_seen(c, &self.access, r)?, "team")?, "id")),
+                    "project" => ("project_id", str_of(&self.seen(c, "projects", lookup::project(c, r)?, "project")?, "id")),
+                    "initiative" => ("initiative_id", self.initiative_id(c, r)?),
+                    "issue" => ("issue_id", str_of(&self.live_issue(c, r)?, "id")),
+                    _ => ("parent_id", str_of(&one_document(&self.visible_documents(c)?, r)?, "id")),
+                })
+            })?;
+            data.insert(column.into(), json!(id));
+        }
+        let id = uuid::Uuid::new_v4().to_string();
+        self.write(vec![Mutation { mutation_id: None, entity: "documents".into(), id: id.clone(), kind: "create".into(), data }])?;
+        self.saved_document(&id)
+    }
+
+    fn update_document(&self, args: &Map<String, Json>) -> ToolResult {
+        self.may_write(None)?;
+        let r = args.get("document").and_then(Json::as_str).map(str::trim).filter(|v| !v.is_empty()).ok_or("document is required (its id, or its exact title)")?;
+        let id = self.read(|c| Ok(str_of(&one_document(&self.visible_documents(c)?, r)?, "id")))?;
+        let mut data = Map::new();
+        if let Some(title) = args.get("title") {
+            data.insert("title".into(), json!(title.as_str().map(str::trim).filter(|t| !t.is_empty()).ok_or("title can't be empty")?));
+        }
+        if let Some(icon) = args.get("icon") {
+            data.insert("icon".into(), json!(icon.as_str().map(str::trim).filter(|i| !i.is_empty())));
+        }
+        if let Some(content) = args.get("content") {
+            let revision = args.get("revision").and_then(Json::as_i64).ok_or("revision is needed with content: read the page with get_document and pass the revision it returns")?;
+            data.insert("body".into(), json!(content.as_str().ok_or("content must be text")?));
+            data.insert("base_revision".into(), json!(revision));
+        }
+        if data.is_empty() {
+            return Err("nothing to change: pass title, content or icon".into());
+        }
+        self.write(vec![Mutation { mutation_id: None, entity: "documents".into(), id: id.clone(), kind: "update".into(), data }])?;
+        self.saved_document(&id)
+    }
+
+    /// A page after a write, without repeating its text.
+    fn saved_document(&self, id: &str) -> ToolResult {
+        let mut page = Map::new();
+        page.insert("document".into(), json!(id));
+        let mut out = self.get_document(&page)?;
+        if let Some(o) = out.as_object_mut() {
+            o.remove("content");
+        }
+        Ok(out)
     }
 
     /// The issues (identifiers, only those the caller sees) and initiatives (names) that the
@@ -181,6 +268,22 @@ impl Cx<'_> {
             [one] => Ok(str_of(one, "id")),
             [] => Err(format!("no initiative matches '{r}'")),
             _ => Err(format!("several initiatives match '{r}'; pass an id")),
+        }
+    }
+}
+
+/// The page among `docs` that `r` names: its id, or its exact title.
+fn one_document(docs: &[Json], r: &str) -> Result<Json, String> {
+    if let Some(d) = docs.iter().find(|d| d["id"].as_str() == Some(r)) {
+        return Ok(d.clone());
+    }
+    let named: Vec<&Json> = docs.iter().filter(|d| d["title"].as_str().is_some_and(|t| t.eq_ignore_ascii_case(r))).collect();
+    match named.as_slice() {
+        [one] => Ok((*one).clone()),
+        [] => Err(format!("no document matches '{r}'")),
+        many => {
+            let ids: Vec<String> = many.iter().map(|d| format!("{} ({})", str_of(d, "title"), str_of(d, "id"))).collect();
+            Err(format!("several documents are called '{r}': {}; pass an id", ids.join(", ")))
         }
     }
 }

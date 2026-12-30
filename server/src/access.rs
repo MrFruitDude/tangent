@@ -749,6 +749,8 @@ impl<'c> Resolver<'c> {
             }
             // Agents say what they work on in their profile (agent_identity.rs): members only.
             "agent_identities" => Scope::NonGuest,
+            // Which agents are in a team (agent_teams.rs): who sees the team, never guests.
+            "agent_teams" => members_only(team("team_id").unwrap_or(Scope::NonGuest)),
             "users" | "favorites" | "custom_emoji" | "workspace" => Scope::All,
             // Personal settings: the audience (`user_id`) alone decides, guests' own included.
             "user_preferences" | "user_settings" => Scope::All,
@@ -1029,6 +1031,10 @@ pub(crate) fn after_write(tx: &Transaction<'_>, ctx: &mut Ctx<'_>, m: &Mutation,
                     })
                     .collect::<rusqlite::Result<Vec<_>>>()?;
                 resync_users(tx, ctx, changes)?;
+                // After the people who lost the team dropped its rows.
+                if now {
+                    crate::agent_teams::drop_outsiders(tx, ctx, &m.id, m.mutation_id.as_deref())?;
+                }
             }
             // Deleting or restoring a team hides or shows its issues to everyone (teams.rs).
             let was_deleted = before.is_some_and(|b| b["deleted_at"].is_string());
@@ -1078,7 +1084,11 @@ pub(crate) fn after_write(tx: &Transaction<'_>, ctx: &mut Ctx<'_>, m: &Mutation,
                 }
             }
             refresh_hidden(tx, &mut then)?;
+            let lost = !now.sees_team(&team);
             resync_users(tx, ctx, vec![(user, then, now)])?;
+            if lost {
+                crate::agent_teams::drop_outsiders(tx, ctx, &team, m.mutation_id.as_deref())?;
+            }
         }
         "issues" => {
             let (Some(b), Some(a)) = (before, after.as_ref()) else { return Ok(()) };

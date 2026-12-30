@@ -144,7 +144,11 @@ extension ProjectHealthState {
 struct TeamIconView: View {
     let team: Team
     var body: some View {
-        RoundedRectangle(cornerRadius: 3).fill(Color(hexString: team.color)).frame(width: 12, height: 12)
+        if team.icon == nil {
+            RoundedRectangle(cornerRadius: 3).fill(Color(hexString: team.color)).frame(width: 12, height: 12)
+        } else {
+            TeamIcon(team: team, size: 13)
+        }
     }
 }
 

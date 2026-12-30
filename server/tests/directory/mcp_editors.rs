@@ -120,7 +120,7 @@ async fn dir_042_cursor_works_an_issue_from_the_editor() {
     let review = c.call("update_issue", json!({"issue": "TNG-1", "state": "In Review"})).await;
     assert_eq!(review["state"], "In Review");
     let comments = c.call("list_comments", json!({"issue": "TNG-1"})).await;
-    assert_eq!(comments["comments"][0]["author"]["email"], "ada@example.com");
+    assert_eq!(comments["comments"][0]["author"]["owner"]["email"], "ada@example.com");
     // Every write is Ada's, recorded under the `mcp` client, so the apps receive it.
     assert!(mcp_ops(&s, "issues").contains(&"i-1".to_string()));
     assert_eq!(mcp_ops(&s, "comments").len(), 1);
@@ -151,7 +151,7 @@ async fn dir_046_windsurf_files_into_a_project() {
     assert_eq!(made["labels"], json!(["Bug"]));
     let back = c.call("get_issue", json!({"issue": "TNG-4"})).await;
     assert_eq!(back["priority_label"], "Medium");
-    assert_eq!(back["creator"]["email"], "ada@example.com");
+    assert_eq!(back["creator"]["owner"]["email"], "ada@example.com");
     assert_eq!(s.issue("TNG-4")["project_id"], "p-sync");
 }
 
@@ -223,7 +223,7 @@ async fn dir_083_zed_reads_and_replies() {
     c.call("add_comment", json!({"issue": "TNG-3", "body": "Which build exactly? 1.4.0 or 1.4.2?", "parent": parent})).await;
     let thread = c.call("list_comments", json!({"issue": "TNG-3"})).await;
     assert_eq!(thread["comments"][1]["parent"], parent.as_str());
-    assert_eq!(thread["comments"][1]["author"]["name"], "Ada Admin");
+    assert_eq!(thread["comments"][1]["author"]["owner"]["name"], "Ada Admin");
 }
 
 /// Protocol behaviour every client above relies on (no feature ID of its own): version

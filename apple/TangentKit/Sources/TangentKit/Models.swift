@@ -142,7 +142,10 @@ public struct Team: Record {
     public var name: String
     public var color: String
     public var issueSeq: Int
+    /// A symbol name or one emoji; nil shows the first letter.
     public var icon: String?
+    /// What the team is for.
+    public var description: String? = nil
     /// IANA time zone name, e.g. "Europe/Zurich". Cycles start and end at midnight in it.
     public var timezone: String
     public var cyclesEnabled: Bool
@@ -252,7 +255,8 @@ public struct Team: Record {
         self.color = row["color"]?.string ?? "#6E79D6"
         self.projectStatusesCustom = row["project_statuses_custom"]?.bool ?? false
         self.issueSeq = row["issue_seq"]?.int ?? 0
-        self.icon = row["icon"]?.string
+        self.icon = row["icon"]?.string.flatMap { $0.isEmpty ? nil : $0 }
+        self.description = row["description"]?.string.flatMap { $0.isEmpty ? nil : $0 }
         self.timezone = row["timezone"]?.string ?? "UTC"
         self.cyclesEnabled = row["cycles_enabled"]?.bool ?? false
         self.cycleDurationWeeks = row["cycle_duration_weeks"]?.int ?? 2

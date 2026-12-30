@@ -75,6 +75,8 @@ pub struct Store {
     pub events: broadcast::Sender<Arc<Vec<Op>>>,
     // Private invalidation signal. Never send board contents through replica sync.
     pub(crate) work_changed: tokio::sync::watch::Sender<()>,
+    /// What agents are doing right now, for their pages. In memory only.
+    pub(crate) live: crate::agent_live::Live,
     /// Fixed "now" in epoch ms for tests; 0 means the system clock.
     clock: AtomicI64,
     files_dir: Mutex<Option<PathBuf>>,
@@ -321,6 +323,8 @@ impl Store {
         crate::agent::migrate(&conn)?;
         crate::agent_apps::migrate(&conn)?;
         crate::agent_identity::migrate(&conn)?;
+        crate::agent_teams::migrate(&conn)?;
+        crate::agent_live::migrate(&conn)?;
         crate::agent_activity::migrate(&conn)?;
         crate::agent_review::migrate(&conn)?;
         crate::mcp_auth::migrate(&conn)?;
@@ -376,7 +380,7 @@ impl Store {
             let stem = p.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_else(|| "tangent".into());
             p.with_file_name(format!("{stem}-files"))
         });
-        Ok(Self { conn: Mutex::new(conn), events, work_changed: tokio::sync::watch::channel(()).0, clock: AtomicI64::new(0), files_dir: Mutex::new(files_dir), max_upload: AtomicUsize::new(DEFAULT_MAX_UPLOAD), allow_private_outbound: AtomicBool::new(crate::outbound::private_allowed_by_env()),
+        Ok(Self { conn: Mutex::new(conn), events, work_changed: tokio::sync::watch::channel(()).0, live: Default::default(), clock: AtomicI64::new(0), files_dir: Mutex::new(files_dir), max_upload: AtomicUsize::new(DEFAULT_MAX_UPLOAD), allow_private_outbound: AtomicBool::new(crate::outbound::private_allowed_by_env()),
             trusted_proxies: Default::default(),
             file_key: Mutex::new(key.map(crate::security::encryption::file_key)),
         })
@@ -1087,6 +1091,9 @@ fn apply_one(tx: &Transaction<'_>, ctx: &mut Ctx<'_>, m: &Mutation) -> Result<()
     }
     if entity.name == "agent_identities" {
         return fail(m, "agents describe themselves with the MCP tool introduce_yourself");
+    }
+    if entity.name == "agent_teams" {
+        return fail(m, "agents join and leave teams themselves, with the MCP tools join_team and leave_team");
     }
     if entity.name == "github_installations" {
         return fail(m, "GitHub installations are managed by the GitHub connector");

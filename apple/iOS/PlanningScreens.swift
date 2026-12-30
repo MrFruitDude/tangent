@@ -19,6 +19,7 @@ struct PlanningScreen: View {
             case .initiative(let id): InitiativePage(initiativeId: id, compact: true)
             case .pulse: PulsePage()  // the update feed (PulseViews.swift)
             case .activity: AgentActivityScreen()
+            case .agentActivity(let id): AgentActivityScreen(agent: id)
             default: EmptyView()
             }
         }
@@ -29,7 +30,7 @@ struct PlanningScreen: View {
         .onChange(of: app.destination) { _, d in
             switch d {
             case .project, .view: path.append(.list(d))
-            case .initiative where destination == .initiatives || destination == .activity: path.append(.page(d))
+            case .initiative where destination == .initiatives || destination.place.place == .activity: path.append(.page(d))
             default: break
             }
         }

@@ -60,6 +60,9 @@ public struct Author: Hashable, Sendable {
     /// The person an agent works for.
     public var owner: String?
 
+    /// What an agent's activity is asked for by (`AgentActivityEntry.who`). Nil for people.
+    public var who: String? { isAgent ? agentId ?? userId : nil }
+
     static let plainColor = "#6B6F76"
 
     /// "Robin's agent", or "Agent" when its person isn't known here.
@@ -83,6 +86,12 @@ extension Workspace {
         guard let person else { return nil }
         return Author(name: person.name, initials: person.initials, color: person.color, isAgent: person.isAgent, userId: user,
                       owner: person.agentOwnerId.flatMap { users[$0]?.name })
+    }
+
+    /// The agent that `AgentActivityEntry.who` names: a profile's id, or an installed agent's user id.
+    public func agent(_ who: String) -> Author? {
+        if let identity = agentIdentities[who] { return author(identity.ownerId, agent: who) }
+        return author(who).flatMap { $0.isAgent ? $0 : nil }
     }
 
     /// The agents that led to this one, nearest first: who started it, who started that one.

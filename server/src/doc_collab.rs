@@ -7,8 +7,8 @@
 //!   `documents.revision` and broadcasts the full row like any op, so every open editor sees it.
 //!   A client that sends several writes before the first is acknowledged builds each on its own
 //!   last one, not on a server revision: the base of a write is therefore this client's own
-//!   latest submission after `base_revision` when there is one (`client_id` lineage), else the
-//!   body at `base_revision`. A write without `base_revision` replaces the body (API callers).
+//!   latest submission after `base_revision` when there is one (`client_id` lineage; each of a
+//!   person's agents has its own), else the body at `base_revision`. A write without `base_revision` replaces the body (API callers).
 //! - **Conflicts**: changes to different parts of the text both apply. Where both sides changed
 //!   the same characters, the current body's version stays and the incoming side's inserted text
 //!   follows it, so nobody's typing is lost or doubled; identical changes apply once.
@@ -386,8 +386,8 @@ pub(crate) fn before_update(tx: &Transaction<'_>, ctx: &mut Ctx<'_>, m: &Mutatio
                 let own: Option<String> = match ctx.client_id {
                     Some(c) => tx
                         .query_row(
-                            "SELECT submitted FROM document_revisions WHERE document_id = ?1 AND client_id = ?2 AND actor_id IS ?4 AND revision > ?3 AND submitted IS NOT NULL ORDER BY revision DESC LIMIT 1",
-                            params![m.id, c, b, (!ctx.actor_id.is_empty()).then_some(ctx.actor_id)],
+                            "SELECT submitted FROM document_revisions WHERE document_id = ?1 AND client_id = ?2 AND actor_id IS ?4 AND agent_id IS ?5 AND revision > ?3 AND submitted IS NOT NULL ORDER BY revision DESC LIMIT 1",
+                            params![m.id, c, b, (!ctx.actor_id.is_empty()).then_some(ctx.actor_id), ctx.agent_id()],
                             |r| r.get(0),
                         )
                         .optional()

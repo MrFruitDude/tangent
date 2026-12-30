@@ -103,9 +103,9 @@ pub fn demo(store: &Store, admin: &str) -> anyhow::Result<()> {
 
     // (name, colour, status, teams, icon, project labels)
     let projects = [
-        ("Sync engine v1", "#6E79D6", "started", vec![&eng], "arrow.triangle.2.circlepath", vec![&platform]),
-        ("Native apps beta", "#30A46C", "started", vec![&app], "macbook.and.iphone", vec![&client]),
-        ("Integrations", "#F2994A", "planned", vec![&eng, &app], "puzzlepiece.extension", vec![&platform, &client]),
+        ("Sync engine v1", "#6E79D6", "started", vec![&eng], "refresh-cw", vec![&platform]),
+        ("Native apps beta", "#30A46C", "started", vec![&app], "monitor-smartphone", vec![&client]),
+        ("Integrations", "#F2994A", "planned", vec![&eng, &app], "puzzle", vec![&platform, &client]),
     ];
     let mut project_ids = vec![];
     let mut muts = vec![];

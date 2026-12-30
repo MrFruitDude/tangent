@@ -127,7 +127,7 @@ impl Shares {
 /// Team fields the people one of its issues is shared with may read: what names the team and
 /// what they need to work on the issue (its estimate scale). The rest is the team's own.
 const SHARED_TEAM_FIELDS: &[&str] = &[
-    "id", "key", "name", "color", "icon", "previous_keys", "private", "retired_at", "deleted_at", "issue_seq",
+    "id", "key", "name", "color", "icon", "description", "previous_keys", "private", "retired_at", "deleted_at", "issue_seq",
     "estimates_enabled", "estimate_scale", "estimate_extended", "estimate_allow_zero", "estimate_blank_as_one", "triage_enabled",
 ];
 

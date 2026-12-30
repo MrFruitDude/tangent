@@ -2,8 +2,8 @@
 //! (`GET /api/agent-activity?before=<cursor>&agent=<id>&limit=<n>`).
 //!
 //! - Read from the op log, so it goes back as far as the log does. It lists what an agent wrote
-//!   or changed: issues, comments, documents, projects, initiatives and their updates. Reading
-//!   and searching leave no trace.
+//!   or changed: issues, comments, documents, projects, initiatives and their updates, teams, and
+//!   the teams it joined. Reading and searching leave no trace.
 //! - An agent is a person's own (`ops.agent_id`, agent_identity.rs) or an installed one
 //!   (`users.agent`, agent_apps/). What people do by hand never appears.
 //! - An op whose record looks the same as before in every field listed here is not activity:
@@ -14,6 +14,8 @@
 //! - `next` is the cursor for the page after this one, null at the end. A page can hold fewer
 //!   entries than asked for, even none, and still have a next one: one request looks at a
 //!   limited number of ops.
+//!
+//! How much agents did over time, for the graph above the list: agent_activity/graph.rs.
 
 use crate::access::Access;
 use crate::targets::{COMMENT_TARGETS, Target, target_of};
@@ -26,6 +28,8 @@ use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::{Value as Json, json};
 use std::collections::HashMap;
 use std::sync::Arc;
+
+pub mod graph;
 
 const PAGE: usize = 60;
 const MOST: usize = 200;
@@ -43,17 +47,20 @@ const LISTED: &[(&str, &[&str])] = &[
     ("project_updates", &["body", "health"]),
     ("initiatives", &["name", "description", "status", "owner_id", "target_date", "priority", "archived_at"]),
     ("initiative_updates", &["body", "health"]),
+    ("teams", &["name", "key", "description", "color", "icon"]),
+    ("agent_teams", &["role"]),
 ];
 /// Long text: that it changed is listed, not what it was.
 const TEXT: &[&str] = &["description", "body"];
 
 pub fn migrate(c: &Connection) -> rusqlite::Result<()> {
     // Finds agents' ops, all of them or one agent's, without reading everyone else's.
-    c.execute_batch("CREATE INDEX IF NOT EXISTS ops_by_agents ON ops(seq, agent_id) WHERE agent_id IS NOT NULL;")
+    c.execute_batch("CREATE INDEX IF NOT EXISTS ops_by_agents ON ops(seq, agent_id) WHERE agent_id IS NOT NULL;")?;
+    graph::migrate(c)
 }
 
 pub fn router(store: Arc<crate::Store>) -> Router {
-    Router::new().route("/api/agent-activity", get(get_activity)).with_state(store)
+    Router::new().route("/api/agent-activity", get(get_activity)).route("/api/agent-activity/graph", get(graph::get_graph)).with_state(store)
 }
 
 #[derive(serde::Deserialize, Default)]
@@ -226,9 +233,14 @@ impl Reader<'_> {
             _ => None,
         };
         // An update opens with the project or initiative it is about.
+        let team = if entity == "agent_teams" { row["team_id"].as_str().map(str::to_string) } else { None };
         let above = |entity: &str, id: &str, column: &str| -> rusqlite::Result<Option<String>> { Ok(self.row(entity, id)?.and_then(|r| r[column].as_str().map(str::to_string))) };
         let (of, of_id, update) = match on {
             None if entity == "comments" => return Ok(None),
+            None if entity == "agent_teams" => match team {
+                Some(t) => ("teams", t, None),
+                None => return Ok(None),
+            },
             None => (entity, id.to_string(), None),
             Some(Target::Issue(i)) => ("issues", i, None),
             Some(Target::Document(d)) => ("documents", d, None),

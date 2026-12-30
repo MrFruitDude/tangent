@@ -84,6 +84,8 @@ private struct IssueNavigationBridge: ViewModifier {
             // A person picked in the command menu's people scope: their profile (VIEW-19).
             .onChange(of: app.destination) { _, d in
                 if case .user = d, path.last != .list(d) { path.append(.list(d)) }
+                // An agent's name on its card: what it did (AuthorViews.swift).
+                if case .agentActivity = d, path.last != .page(d) { path.append(.page(d)) }
             }
             .sheet(isPresented: Binding(get: { app.palette != nil }, set: { if !$0 { app.palette = nil } })) {
                 if let mode = app.palette {

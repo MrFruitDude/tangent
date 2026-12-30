@@ -677,8 +677,9 @@ private struct DirectoryRow: View {
                     Text(team.name).font(.inter(13.5, .medium)).foregroundStyle(Color.cText)
                     Text(team.key).font(.inter(12.5)).foregroundStyle(Color.cText3)
                     if team.isPrivate { PrivateTeamMark() }
-                    Spacer()
-                    Text(members == 1 ? "1 member" : "\(members) members").font(.inter(12.5)).foregroundStyle(Color.cText3)
+                    if let what = team.description { Text(what).font(.inter(12.5)).foregroundStyle(Color.cText2).lineLimit(1).help(what).layoutPriority(-1) }
+                    Spacer(minLength: 12)
+                    Text(TeamCount.text(members: members, agents: ws.agents(inTeam: team.id).count)).font(.inter(12.5)).foregroundStyle(Color.cText3).lineLimit(1).fixedSize()
                 }
                 .contentShape(Rectangle())
             }

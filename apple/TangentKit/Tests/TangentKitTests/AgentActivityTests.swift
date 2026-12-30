@@ -51,3 +51,13 @@ private func entry(_ seq: Int, _ agent: String, _ target: String, at: String = "
     let far = AgentActivityPage(entries: try entries("[\(entry(40, "a1", "i1"))]"), next: 40)
     #expect(AgentActivityFeed.refreshed(old, with: far) == nil)
 }
+
+@Test func anAgentsPageStaysAmongTheOthers() throws {
+    let recent = AgentActivityFeed.agents(try entries("[" + [entry(9, "a1", "i1"), entry(8, "a2", "i1")].joined(separator: ",") + "]"))
+    let older = try entries("[" + entry(3, "a3", "i1") + "]")[0]
+    #expect(AgentActivityFeed.agents(recent, showing: "a3", its: older).map(\.who) == ["a3", "a1", "a2"])
+    // Already there, nobody chosen, or its activity not read yet: as they were.
+    #expect(AgentActivityFeed.agents(recent, showing: "a2", its: recent[1]).map(\.who) == ["a1", "a2"])
+    #expect(AgentActivityFeed.agents(recent, showing: nil, its: older).map(\.who) == ["a1", "a2"])
+    #expect(AgentActivityFeed.agents(recent, showing: "a3", its: recent[0]).map(\.who) == ["a1", "a2"])
+}

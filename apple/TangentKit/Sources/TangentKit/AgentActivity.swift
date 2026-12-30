@@ -119,6 +119,12 @@ public enum AgentActivityFeed {
         var seen: Set<String> = []
         return entries.filter { seen.insert($0.who).inserted }
     }
+
+    /// `agents` with the one whose page this is, also when it did nothing lately: `its` latest entry then stands for it.
+    public static func agents(_ agents: [AgentActivityEntry], showing who: String?, its entry: AgentActivityEntry?) -> [AgentActivityEntry] {
+        guard let who, let entry, entry.who == who, !agents.contains(where: { $0.who == who }) else { return agents }
+        return [entry] + agents
+    }
 }
 
 extension Workspace {
@@ -145,6 +151,8 @@ extension Workspace {
             case "documents": return ["Created the page"]
             case "projects": return ["Created the project"]
             case "initiatives": return ["Created the initiative"]
+            case "teams": return ["Created the team"]
+            case "agent_teams": return ["Joined the team"]
             default: return ["Posted an update\(health)"]
             }
         }
@@ -162,6 +170,11 @@ extension Workspace {
         case ("documents", _): return "edited the page"
         case ("project_updates", _), ("initiative_updates", _): return "edited an update"
         case (_, "description"): return "updated the description"
+        case ("teams", "name"): return c.to?.string.map { "renamed the team to “\($0)”" }
+        case ("teams", "key"): return c.to?.string.map { "set the identifier to \($0)" }
+        case ("teams", "icon"): return "changed the icon"
+        case ("teams", "color"): return "changed the color"
+        case ("agent_teams", _): return c.to?.string.map { "now does this here: \($0)" }
         case ("issues", "due_date"): return c.to?.string.map { "set the due date to \($0)" } ?? "removed the due date"
         case ("issues", _):
             return describe(HistoryEntry(kind: "changed", at: e.at, actorId: e.actorId, agentId: e.who, field: c.field, from: c.from, to: c.to), team: e.target.teamId)

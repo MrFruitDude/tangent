@@ -99,8 +99,7 @@ struct HomeView: View {
                 ForEach(TeamRules.sidebarTeams(ws)) { team in
                     NavigationLink(value: Route.list(.team(team.id))) {
                         HStack(spacing: 12) {
-                            RoundedRectangle(cornerRadius: 5).fill(Color(hexString: team.color)).frame(width: 22, height: 22)
-                                .overlay(Text(String(team.name.prefix(1))).font(.inter(12, .bold)).foregroundStyle(.white))
+                            TeamIcon(team: team, size: 22)
                             Text(team.name).font(.inter(15, .medium))
                             Spacer()
                             Text("\(ws.issues.values.filter { $0.teamId == team.id && ws.states[$0.stateId]?.type.isClosed == false }.count)")

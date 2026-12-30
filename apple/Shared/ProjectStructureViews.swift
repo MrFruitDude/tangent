@@ -3,90 +3,59 @@ import TangentKit
 
 // MARK: Project icon
 
-/// A project's mark: its icon (an SF Symbol name or one emoji) on its colour, or the default box.
+/// A project's mark: its icon, a name in the app's own pack, on its colour, or the default box.
+/// An emoji chosen while the picker offered them is still shown, without the colour.
 struct ProjectIcon: View {
     let project: Project
     var size: CGFloat = 14
 
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: size * 0.28)
-        if let icon = project.icon, ProjectIconPicker.isEmoji(icon) {
+        if let icon = project.icon, Self.isEmoji(icon) {
             Text(icon).font(.system(size: size * 0.82)).frame(width: size, height: size)
         } else {
             shape.fill(Color(hexString: project.color)).frame(width: size, height: size)
-                .overlay {
-                    if let icon = project.icon {
-                        Image(systemName: icon).font(.system(size: size * 0.56, weight: .semibold)).foregroundStyle(.white)
-                    } else {
-                        Glyph(name: "box", size: size * 0.7).foregroundStyle(.white)
-                    }
-                }
+                .overlay { Glyph(name: Self.inPack(project.icon) ?? "box", size: size * 0.7).foregroundStyle(.white) }
         }
     }
+
+    static func isEmoji(_ s: String) -> Bool {
+        s.count == 1 && (s.unicodeScalars.first?.properties.isEmojiPresentation == true || s.unicodeScalars.count > 1)
+    }
+
+    /// The pack's name for a stored icon, or nil for one it has no drawing of. Imported projects
+    /// carry another app's names.
+    static func inPack(_ icon: String?) -> String? {
+        guard let icon else { return nil }
+        return TeamIcon.icons.contains(icon) ? icon : symbols[icon] ?? CommandPalette.lucide[icon]
+    }
+
+    /// Projects kept Apple's symbol names before they used the pack: what each is drawn as now.
+    private static let symbols = [
+        "shippingbox": "package", "arrow.triangle.2.circlepath": "refresh-cw", "macbook.and.iphone": "monitor-smartphone",
+        "puzzlepiece.extension": "puzzle", "bolt": "zap", "paperplane": "send", "tray.full": "inbox", "doc.text": "file-text",
+        "book": "book-open", "wrench.and.screwdriver": "wrench", "gearshape": "settings", "server.rack": "server",
+        "key": "key-round", "chart.bar": "chart-no-axes-column", "chart.line.uptrend.xyaxis": "trending-up",
+        "bubble.left.and.bubble.right": "messages-square", "person.2": "users", "creditcard": "credit-card",
+        "cart": "shopping-cart", "music.note": "music", "airplane": "plane", "graduationcap": "graduation-cap",
+        "ladybug": "bug", "checkmark.seal": "badge-check", "magnifyingglass": "search", "speedometer": "gauge",
+        "gamecontroller": "gamepad-2", "cube": "box", "timer": "timer", "fork.knife": "utensils", "sportscourt": "trophy",
+    ]
 }
 
 /// Picks a project's icon and colour.
 struct ProjectIconPicker: View {
     @Environment(AppModel.self) private var app
     let project: Project
-    @State private var emoji = ""
 
-    static let symbols = [
-        "shippingbox", "arrow.triangle.2.circlepath", "macbook.and.iphone", "puzzlepiece.extension", "bolt", "flag",
-        "star", "sparkles", "flame", "leaf", "globe", "map", "paperplane", "tray.full", "doc.text", "book",
-        "hammer", "wrench.and.screwdriver", "gearshape", "cpu", "server.rack", "lock", "key", "chart.bar",
-        "chart.line.uptrend.xyaxis", "target", "bell", "bubble.left.and.bubble.right", "person.2", "creditcard",
-        "cart", "paintbrush", "camera", "music.note", "airplane", "graduationcap",
-    ]
-    static let colors = ["#6E79D6", "#4EA7FC", "#30A46C", "#26B5CE", "#F2994A", "#EB5757", "#BB87FC", "#F2C94C", "#8A8F98"]
-
-    static func isEmoji(_ s: String) -> Bool {
-        s.count == 1 && (s.unicodeScalars.first?.properties.isEmojiPresentation == true || s.unicodeScalars.count > 1)
-    }
+    static let colors = IconPicker.colors
 
     var body: some View {
-        let ws = app.workspace
-        VStack(alignment: .leading, spacing: 12) {
-            LazyVGrid(columns: Array(repeating: GridItem(.fixed(28), spacing: 4), count: 9), spacing: 4) {
-                ForEach(Self.symbols, id: \.self) { name in
-                    Button { ws.updateProject(project.id, ["icon": .string(name)]) } label: {
-                        Image(systemName: name).font(.system(size: 13, weight: .medium))
-                            .foregroundStyle(project.icon == name ? Color.cText : Color.cText2)
-                            .frame(width: 28, height: 28)
-                            .background(project.icon == name ? Color.cSelected : Color.clear, in: RoundedRectangle(cornerRadius: 6))
-                            .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain).help(name).accessibilityLabel(name)
-                }
-            }
-            HStack(spacing: 6) {
-                ForEach(Self.colors, id: \.self) { c in
-                    Button { ws.updateProject(project.id, ["color": .string(c)]) } label: {
-                        Circle().fill(Color(hexString: c)).frame(width: 16, height: 16)
-                            .overlay(Circle().strokeBorder(Color.cText, lineWidth: project.color.caseInsensitiveCompare(c) == .orderedSame ? 1.5 : 0).padding(-3))
-                    }
-                    .buttonStyle(.plain).accessibilityLabel("Colour \(c)")
-                }
-            }
-            .padding(.horizontal, 4)
-            HStack(spacing: 8) {
-                TextField("Emoji", text: $emoji).textFieldStyle(.roundedBorder).frame(width: 70)
-                    .onSubmit(useEmoji)
-                Button("Use", action: useEmoji).disabled(!Self.isEmoji(emoji.trimmingCharacters(in: .whitespaces)))
-                Spacer()
-                if project.icon != nil { Button("Reset") { ws.updateProject(project.id, ["icon": .string("")]) } }
-            }
-            .font(.inter(12.5))
+        IconPicker(icon: ProjectIcon.inPack(project.icon) ?? project.icon, color: project.color) { icon in
+            app.workspace.updateProject(project.id, ["icon": .string(icon ?? "")])
+        } setColor: { color in
+            app.workspace.updateProject(project.id, ["color": .string(color)])
         }
-        .padding(12)
-        .frame(width: 300)
-    }
-
-    private func useEmoji() {
-        let e = emoji.trimmingCharacters(in: .whitespaces)
-        guard Self.isEmoji(e) else { return }
-        app.workspace.updateProject(project.id, ["icon": .string(e)])
-        emoji = ""
     }
 }
 

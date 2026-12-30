@@ -89,7 +89,10 @@ pub static TEAMS: Entity = Entity {
         req("key", Text),
         req("name", Text),
         w("color", Text),
+        // A symbol name or one emoji, as for projects.
         w("icon", Text),
+        // What the team is for: a problem, a part of the product, a role.
+        w("description", Text),
         ro("issue_seq", Int),
         ro("created_at", Text),
         w("timezone", Text),
@@ -723,6 +726,8 @@ pub static ENTITIES: &[&Entity] = &[
     &crate::workspace::WORKSPACE,
     &TEAMS,
     &TEAM_MEMBERS,
+    // The teams their agents are in (agent_teams.rs).
+    &crate::agent_teams::AGENT_TEAMS,
     &WORKFLOW_STATES,
     &LABELS,
     &PROJECT_LABELS,
@@ -862,7 +867,8 @@ pub enum OnDelete {
 type Dependents = [(&'static Entity, &'static str, OnDelete)];
 // Issues go first: they point at the team's statuses and cycles. Only a team in Recently
 // deleted, or one without issues, is ever removed (teams.rs).
-static TEAM_DEPS: [(&Entity, &str, OnDelete); 23] = [
+static TEAM_DEPS: [(&Entity, &str, OnDelete); 24] = [
+    (&crate::agent_teams::AGENT_TEAMS, "team_id", OnDelete::Cascade),
     // A team's dashboards (and their tiles) go with it (dashboards.rs).
     (&crate::dashboards::DASHBOARDS, "team_id", OnDelete::Cascade),
     (&crate::team_home::HOME_RESOURCES, "team_id", OnDelete::Cascade),
@@ -1031,6 +1037,7 @@ pub const ADDED_COLUMNS: &[(&str, &str, &str)] = &[
     ("teams", "retired_at", "TEXT"),
     ("teams", "idp_group", "TEXT"),
     ("teams", "deleted_at", "TEXT"),
+    ("teams", "description", "TEXT"),
     ("issues", "pending_assignee_email", "TEXT"),
     ("projects", "pending_lead_email", "TEXT"),
     ("issues", "archived_at", "TEXT"),

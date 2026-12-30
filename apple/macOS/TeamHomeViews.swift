@@ -121,6 +121,7 @@ struct TeamOverview: View {
     var body: some View {
         let ws = app.workspace
         let members = ws.homeMembers(team: team.id)
+        let agents = ws.agents(inTeam: team.id)
         ScrollView {
             VStack(alignment: .leading, spacing: 28) {
                 HStack(spacing: 12) {
@@ -130,13 +131,30 @@ struct TeamOverview: View {
                             Text(team.name).font(.inter(20, .semibold)).foregroundStyle(Color.cText)
                             if team.isPrivate { PrivateTeamMark() }
                         }
-                        Text("\(team.key) · \(members.count) member\(members.count == 1 ? "" : "s")").font(.inter(12.5)).foregroundStyle(Color.cText3)
+                        Text("\(team.key) · \(TeamCount.text(members: members.count, agents: agents.count))").font(.inter(12.5)).foregroundStyle(Color.cText3)
                     }
                     Spacer()
                     Button { TeamHomeUI.shared.tabs[team.id] = .members } label: { AvatarStack(users: Array(members.prefix(6))) }
                         .buttonStyle(.plain).help("Members")
                 }
+                if let what = team.description {
+                    Text(what).font(.inter(14)).foregroundStyle(Color.cText2).lineSpacing(3).textSelection(.enabled)
+                        .frame(maxWidth: 620, alignment: .leading).fixedSize(horizontal: false, vertical: true)
+                        .padding(.top, -12)
+                }
                 TeamShortcuts(team: team)
+                if !agents.isEmpty {
+                    VStack(alignment: .leading, spacing: 10) {
+                        HStack {
+                            Text("Agents").font(.inter(13, .medium)).foregroundStyle(Color.cText2)
+                            Spacer()
+                            if agents.count > 6 {
+                                Button("View all \(agents.count)") { TeamHomeUI.shared.tabs[team.id] = .members }.buttonStyle(.plain).font(.inter(12.5)).foregroundStyle(Color.cText3)
+                            }
+                        }
+                        ForEach(agents.prefix(6)) { TeamAgentRow(member: $0) }
+                    }
+                }
                 HomeBoard(home: .team(team.id))
                 let docs = ws.teamDocuments(team.id).sorted { $0.updatedAt > $1.updatedAt }
                 VStack(alignment: .leading, spacing: 4) {
@@ -301,6 +319,20 @@ struct TeamMembersTab: View {
                         Text(u.email ?? "").font(.inter(12.5)).foregroundStyle(Color.cText3).lineLimit(1).frame(width: 220, alignment: .leading)
                         Text(m?.role == "owner" ? "Owner" : "Member").font(.inter(12.5)).foregroundStyle(Color.cText2).frame(width: 90, alignment: .leading)
                         Text(m.map { DateText.relative($0.createdAt) } ?? "").font(.inter(12.5)).foregroundStyle(Color.cText3).frame(width: 90, alignment: .leading)
+                    }
+                }
+                let agents = ws.agents(inTeam: team.id)
+                if !agents.isEmpty {
+                    Text("Agents").font(.inter(12, .medium)).foregroundStyle(Color.cText3)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.horizontal, PageRow<EmptyView>.contentLeading).padding(.top, 16).frame(height: 48)
+                        .overlay(alignment: .bottom) { Rectangle().fill(Color.cSeparator).frame(height: Tokens.hairline) }
+                    ForEach(agents) { a in
+                        HStack(spacing: 12) {
+                            TeamAgentRow(member: a).frame(maxWidth: .infinity, alignment: .leading)
+                            Text(DateText.relative(a.joinedAt)).font(.inter(12.5)).foregroundStyle(Color.cText3).frame(width: 90, alignment: .leading)
+                        }
+                        .padding(.horizontal, PageRow<EmptyView>.contentLeading).frame(height: Tokens.rowHeight)
                     }
                 }
             }

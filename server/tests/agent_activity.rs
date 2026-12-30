@@ -169,3 +169,177 @@ async fn it_shows_only_what_the_reader_may_see_now() {
     assert_eq!(w.feed(&w.sam, "").await.0, 403);
     assert_eq!(w.send("GET", "/api/agent-activity", "nonsense", json!({})).await.0, 401);
 }
+
+// MARK: The graph above the feed (`agent_activity/graph.rs`)
+
+fn ms(at: &str) -> i64 {
+    tangent_server::time::parse_ts(at).unwrap()
+}
+
+/// Every count of a line added up; what was not counted is null.
+fn sum(counts: &Value) -> i64 {
+    counts.as_array().unwrap().iter().filter_map(Value::as_i64).sum()
+}
+
+impl World {
+    /// `agent` creates an issue at a time of its own.
+    fn did(&self, agent: &str, at: &str, id: &str, team: &str) {
+        self.store.set_now(Some(ms(at)));
+        self.by_hand("issues", id, "create", json!({"team_id": team, "title": id}));
+        self.store.with_conn(|c| c.execute("UPDATE ops SET agent_id = ?1 WHERE seq = (SELECT MIN(seq) FROM ops WHERE entity = 'issues' AND entity_id = ?2)", [agent, id])).unwrap();
+    }
+
+    async fn graph(&self, user: &str, query: &str) -> Value {
+        let token = self.store.create_token(user, "native").unwrap();
+        let (status, v) = self.send("GET", &format!("/api/agent-activity/graph{query}"), &token, json!({})).await;
+        assert_eq!(status, 200, "{query}: {v}");
+        // However it is asked for, the lines add up to the total and fit the buckets.
+        let lines: Vec<&Value> = v["agents"].as_array().unwrap().iter().chain(v["others"].is_object().then_some(&v["others"])).collect();
+        assert_eq!(lines.iter().map(|l| sum(&l["counts"])).sum::<i64>(), v["total"].as_i64().unwrap(), "{v}");
+        assert!(lines.iter().all(|l| l["counts"].as_array().unwrap().len() == v["starts"].as_array().unwrap().len()), "{v}");
+        v
+    }
+
+    /// What the feed lists from `from` to before `to`, read page by page.
+    async fn listed(&self, user: &str, agent: Option<&str>, from: &str, to: &str) -> i64 {
+        let agent = agent.map(|a| format!("&agent={a}")).unwrap_or_default();
+        let (mut n, mut query) = (0, format!("?limit=3{agent}"));
+        loop {
+            let (_, v) = self.feed(user, &query).await;
+            n += v["entries"].as_array().unwrap().iter().filter(|e| (from..to).contains(&e["at"].as_str().unwrap())).count() as i64;
+            let Some(next) = v["next"].as_i64() else { return n };
+            query = format!("?limit=3&before={next}{agent}");
+        }
+    }
+}
+
+#[tokio::test]
+async fn the_graph_counts_what_the_feed_lists() {
+    let w = World::new();
+    let harbor = w.agent("thread-aaaa-1111", "Harbor").await;
+    let ridge = w.agent("thread-bbbb-2222", "Ridge").await;
+    let (secret, _) = seed::create_team(&w.store, &w.ada, "SEC", "Secret", "#000000").unwrap();
+    w.by_hand("teams", &secret, "update", json!({"private": true}));
+    let bot = w.store.create_user("Reviewer", None, "#778899").unwrap();
+    w.store.with_conn(|c| c.execute("UPDATE users SET kind = 'system', agent = '{\"teams\":null}' WHERE id = ?1", [&bot])).unwrap();
+
+    w.did(&harbor, "2031-05-06T08:59:59.999Z", "before", &w.team);
+    w.did(&harbor, "2031-05-06T09:00:00.000Z", "first", &w.team);
+    w.did(&harbor, "2031-05-06T09:04:00.000Z", "thrown-away", &w.team);
+    w.did(&harbor, "2031-05-06T10:00:00.000Z", "hidden", &secret);
+    w.did(&ridge, "2031-05-06T10:07:00.000Z", "second", &w.team);
+    w.store.mutate(&bot, Some("app"), &[m("comments", "c-bot", "create", json!({"issue_id": "second", "body": "Looks right."}))]).unwrap();
+    // Nobody's activity: a person's own work, and an agent's op that changes nothing listed.
+    w.by_hand("issues", "mine", "create", json!({"team_id": w.team, "title": "By hand"}));
+    w.store.with_conn(|c| c.execute("INSERT INTO ops (entity, entity_id, kind, data, actor_id, created_at, agent_id, scope) SELECT entity, entity_id, kind, data, actor_id, created_at, agent_id, scope FROM ops WHERE entity_id = 'second' AND agent_id IS NOT NULL", [])).unwrap();
+    w.did(&ridge, "2031-05-06T12:00:00.000Z", "after", &w.team);
+    w.by_hand("issues", "thrown-away", "delete", json!({}));
+    w.store.set_now(Some(ms("2031-05-08T12:00:00Z")));
+
+    let (from, to) = ("2031-05-06T09:00:00.000Z", "2031-05-06T12:00:00.000Z");
+    let period = format!("?from={from}&to={to}");
+    for user in [&w.ada, &w.sam] {
+        for agent in [None, Some(harbor.as_str()), Some(ridge.as_str()), Some(bot.as_str()), Some("nobody")] {
+            let of = agent.map(|a| format!("&agent={a}")).unwrap_or_default();
+            assert_eq!(w.graph(user, &format!("{period}{of}")).await["total"].as_i64().unwrap(), w.listed(user, agent, from, to).await, "{agent:?}");
+        }
+    }
+
+    // The beginning belongs to the period, the end doesn't.
+    let v = w.graph(&w.ada, &period).await;
+    assert_eq!((v["total"].clone(), v["step_minutes"].clone(), v["cut_first"].clone(), v["cut_last"].clone(), v["counted_from"].clone()), (json!(4), json!(5), json!(false), json!(false), Value::Null));
+    assert_eq!((v["starts"][0].clone(), v["starts"].as_array().unwrap().len(), v["to"].clone()), (json!(from), 36, json!(to)));
+    let of = |who: &str| v["agents"].as_array().unwrap().iter().find(|l| l["agent_id"].as_str().or(l["actor_id"].as_str()) == Some(who)).unwrap().clone();
+    assert_eq!((of(&harbor)["counts"][0].clone(), of(&harbor)["counts"][12].clone(), of(&harbor)["total"].clone()), (json!(1), json!(1), json!(2)));
+    assert_eq!((of(&ridge)["counts"][13].clone(), of(&ridge)["total"].clone()), (json!(1), json!(1)));
+    assert_eq!((of(&bot)["counts"][13].clone(), of(&bot)["agent_id"].clone(), of(&bot)["actor_id"].clone()), (json!(1), Value::Null, json!(bot)));
+    // Sam isn't in the private team.
+    assert_eq!(w.graph(&w.sam, &period).await["total"], 3);
+    w.by_hand("teams", &secret, "update", json!({"private": false}));
+    assert_eq!(w.graph(&w.sam, &period).await["total"], 4);
+}
+
+#[tokio::test]
+async fn the_graph_reaches_up_to_now_in_buckets_of_the_time_zone() {
+    let w = World::new();
+    let harbor = w.agent("thread-aaaa-1111", "Harbor").await;
+    // Written first although it is the latest: the clock was set back since.
+    w.did(&harbor, "2031-03-31T21:30:00Z", "now", &w.team);
+    w.did(&harbor, "2031-03-29T22:59:00Z", "saturday", &w.team);
+    w.did(&harbor, "2031-03-29T23:01:00Z", "sunday", &w.team);
+    w.did(&harbor, "2031-03-30T21:59:00Z", "late-sunday", &w.team);
+    w.did(&harbor, "2031-03-30T22:01:00Z", "monday", &w.team);
+    w.store.set_now(Some(ms("2031-03-31T21:30:00Z")));
+    // On 30 March 2031 clocks in Zurich go forward: that day is 23 hours long.
+    let v = w.graph(&w.ada, "?last=30d&time_zone=Europe/Zurich").await;
+    let n = v["starts"].as_array().unwrap().len();
+    assert_eq!((v["step_minutes"].clone(), n, v["time_zone"].clone(), v["cut_last"].clone()), (json!(1440), 31, json!("Europe/Zurich"), json!(true)));
+    assert_eq!((v["starts"][n - 2].clone(), v["starts"][n - 1].clone()), (json!("2031-03-29T23:00:00.000Z"), json!("2031-03-30T22:00:00.000Z")));
+    let counts = |v: &Value| v["agents"][0]["counts"].as_array().unwrap().iter().rev().take(3).map(|n| n.as_i64().unwrap()).collect::<Vec<_>>();
+    assert_eq!(counts(&v), [2, 2, 1]);
+    // The same in UTC, which an unknown zone counts as.
+    for zone in ["", "&time_zone=Mars/Olympus"] {
+        let v = w.graph(&w.ada, &format!("?last=30d{zone}")).await;
+        assert_eq!((counts(&v), v["time_zone"].clone()), (vec![1, 2, 2], json!("UTC")));
+    }
+    // The last 3 hours unless asked otherwise, with what happened this moment, and nothing else.
+    let v = w.graph(&w.ada, "").await;
+    assert_eq!((v["total"].clone(), v["step_minutes"].clone(), v["from"].clone(), v["to"].clone()), (json!(1), json!(5), json!("2031-03-31T18:30:00.000Z"), json!("2031-03-31T21:30:00.000Z")));
+    let v = w.graph(&w.ada, "?last=1h&agent=nobody").await;
+    assert_eq!((v["total"].clone(), v["agents"].clone(), v["others"].clone()), (json!(0), json!([]), Value::Null));
+
+    let token = w.store.create_token(&w.ada, "native").unwrap();
+    for bad in ["last=soon", "last=0h", "last=-3h", "last=367d", "last=9999999999999999d", "to=2031-03-01", "from=yesterday", "from=2031-03-02&to=2031-03-01", "from=2031-04-02", "from=2029-01-01", "last=3h&from=2031-03-02"] {
+        assert_eq!(w.send("GET", &format!("/api/agent-activity/graph?{bad}"), &token, json!({})).await.0, 400, "{bad}");
+    }
+    auth::set_role(&w.store, &w.sam, "guest").unwrap();
+    let sam = w.store.create_token(&w.sam, "native").unwrap();
+    for query in ["", "?last=soon"] {
+        assert_eq!(w.send("GET", &format!("/api/agent-activity/graph{query}"), &sam, json!({})).await.0, 403);
+        assert_eq!(w.send("GET", &format!("/api/agent-activity/graph{query}"), "nonsense", json!({})).await.0, 401);
+    }
+}
+
+#[tokio::test]
+async fn the_graph_names_the_most_active_agents_and_says_when_it_stopped_counting() {
+    let w = World::new();
+    let mut agents = vec![];
+    for n in 0..7 {
+        agents.push(w.agent(&format!("thread-{n}-aaaa-bbbb"), &format!("Agent {n}")).await);
+    }
+    for (n, id) in agents.iter().enumerate() {
+        for i in 0..=n {
+            w.did(id, &format!("2031-05-06T1{n}:{:02}:00Z", i * 5), &format!("i{n}-{i}"), &w.team);
+        }
+    }
+    w.store.set_now(Some(ms("2031-05-06T18:00:00Z")));
+    let v = w.graph(&w.ada, "?last=24h").await;
+    assert_eq!(v["agents"].as_array().unwrap().iter().map(|l| (l["agent_id"].as_str().unwrap(), l["total"].as_i64().unwrap())).collect::<Vec<_>>(), (2..7).rev().map(|n| (agents[n].as_str(), n as i64 + 1)).collect::<Vec<_>>());
+    assert_eq!((v["others"]["agents"].clone(), v["others"]["total"].clone(), v["total"].clone()), (json!(2), json!(3), json!(28)));
+
+    // Looking at 8 ops gets through the last agent's seven and one of the agent before.
+    let ask = |agent: Option<&str>| tangent_server::agent_activity::graph::Ask { last: Some("24h".into()), agent: agent.map(str::to_string), ..Default::default() };
+    let graph = |agent: Option<&str>, most: usize| tangent_server::agent_activity::graph::graph(&w.store, &w.ada, &ask(agent), most).unwrap().unwrap();
+    let v = graph(None, 8);
+    assert_eq!((v["total"].clone(), v["counted_from"].clone()), (json!(8), json!("2031-05-06T15:25:00.000Z")));
+    let (starts, counts) = (v["starts"].as_array().unwrap(), v["agents"][0]["counts"].as_array().unwrap());
+    for (start, n) in starts.iter().zip(counts) {
+        assert_eq!(n.is_null(), start.as_str().unwrap() < "2031-05-06T15:00:00.000Z", "{start}: what wasn't counted is not 0");
+    }
+    // Exactly as many as there are is all of them.
+    assert_eq!(graph(None, 28)["counted_from"], Value::Null);
+    assert_eq!(graph(Some(&agents[6]), 7)["counted_from"], Value::Null);
+    assert_eq!(graph(Some(&agents[6]), 6)["total"], 6);
+}
+
+#[tokio::test]
+async fn the_graph_counts_across_batches() {
+    let w = World::new();
+    let harbor = w.agent("thread-aaaa-1111", "Harbor").await;
+    let new: Vec<Mutation> = (0..230).map(|n| m("issues", &format!("i{n}"), "create", json!({"team_id": w.team, "title": "One of many"}))).collect();
+    // All at the same moment: the place in the log tells them apart.
+    w.store.set_now(Some(ms("2031-05-06T10:00:00Z")));
+    w.store.mutate(&w.ada, Some("mcp"), &new).unwrap();
+    w.store.with_conn(|c| c.execute("UPDATE ops SET agent_id = ?1 WHERE entity = 'issues'", [&harbor])).unwrap();
+    assert_eq!(w.graph(&w.ada, "?last=1h").await["total"], 230);
+}
