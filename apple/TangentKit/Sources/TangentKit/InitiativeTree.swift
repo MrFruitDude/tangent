@@ -118,14 +118,14 @@ extension Workspace {
 
     /// Every parent link, oldest first.
     public var initiativeParentLinks: [InitiativeParent] {
-        indexed("initiativeParentLinks") {
+        indexed("initiativeParentLinks", on: [InitiativeParent.entity]) {
             rawRows(InitiativeParent.entity).values.compactMap(InitiativeParent.init(row:))
                 .sorted { ($0.createdAt, $0.id) < ($1.createdAt, $1.id) }
         }
     }
 
     public var initiativeLabels: [String: InitiativeLabel] {
-        indexed("initiativeLabels") {
+        indexed("initiativeLabels", on: [InitiativeLabel.entity]) {
             Dictionary(rawRows(InitiativeLabel.entity).values.compactMap(InitiativeLabel.init(row:)).map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
         }
     }
@@ -574,40 +574,6 @@ extension Workspace {
             for p in rolledUpProjects(id) { out += updates(for: p.id).map(InitiativeFeedUpdate.project) }
         }
         return out.sorted { $0.createdAt > $1.createdAt }
-    }
-}
-
-// MARK: The initiative graph
-
-/// One project's line in the initiative graph: the share of its work completed at each week.
-public struct InitiativeCurve: Hashable, Sendable, Identifiable {
-    public var projectId: String
-    public var points: [Point]
-    public var id: String { projectId }
-
-    public struct Point: Hashable, Sendable {
-        public var week: Date
-        /// 0...1.
-        public var completed: Double
-    }
-}
-
-public enum InitiativeGraph {
-    /// Each project's weekly completed share, on one shared axis of weeks (from the earliest
-    /// event of any project to the week holding `now`). Weeks before a project's first issue
-    /// read 0.
-    public static func curves(_ events: [String: [ProgressEvent]], now: Date, calendar: Calendar) -> [InitiativeCurve] {
-        let start = events.values.compactMap { $0.map(\.at).min() }.min()
-        return events.keys.sorted().map { pid in
-            let weeks = ProjectGraph.weekly(events[pid] ?? [], start: start, now: now, calendar: calendar)
-            return InitiativeCurve(projectId: pid, points: weeks.map { .init(week: $0.start, completed: $0.scope > 0 ? $0.completed / $0.scope : 0) })
-        }
-    }
-
-    /// Every project's value in the week holding `date` (the hover readout), biggest first.
-    public static func values(_ curves: [InitiativeCurve], at date: Date) -> [(projectId: String, completed: Double)] {
-        curves.compactMap { c in c.points.last(where: { $0.week <= date }).map { (c.projectId, $0.completed) } }
-            .sorted { $0.completed > $1.completed }
     }
 }
 

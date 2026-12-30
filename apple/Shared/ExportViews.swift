@@ -112,7 +112,16 @@ final class ExportUI {
 
     /// Builds the CSV and opens the save panel (or says why not).
     @discardableResult
-    func export(_ app: AppModel) -> Result<CSVExport, ExportRefusal> { save(csv(app)) }
+    func export(_ app: AppModel) -> Result<CSVExport, ExportRefusal> {
+        // Issues are exported with their descriptions, which may still be on the server.
+        guard case .issues = source(app) else { return save(csv(app)) }
+        var seen = Set<String>()
+        let refs = app.sections.flatMap { $0.lanes.isEmpty ? $0.issues : $0.lanes.flatMap(\.issues) }.filter { seen.insert($0.id).inserted }.map { DetailRef.issue($0.id) }
+        var result: Result<CSVExport, ExportRefusal>?
+        app.sync.whenReady(refs) { result = self.save(self.csv(app)) }
+        if result == nil { show(ExportRefusal.reading.message) }
+        return result ?? .failure(.reading)
+    }
 
     /// An initiative's projects from its page ("Export initiative's projects as CSV…").
     @discardableResult
@@ -153,6 +162,17 @@ final class ExportUI {
     /// The selected or open issues, or the open page, as Markdown, copied.
     @discardableResult
     func copyMarkdown(_ app: AppModel) -> String? {
+        let page: DetailRef? = if case .document(let id) = app.destination, app.openIssueId == nil { .document(id) } else { nil }
+        let refs = page.map { [$0] } ?? app.pageIssueIds.map { .issue($0) }
+        guard !refs.isEmpty else { return nil }
+        var copied: String?
+        var ran = false
+        app.sync.whenReady(refs) { copied = self.copyLoadedMarkdown(app); ran = true }
+        if !ran { show(ExportRefusal.reading.message) }
+        return ran ? copied : ""
+    }
+
+    private func copyLoadedMarkdown(_ app: AppModel) -> String? {
         let ws = app.workspace
         let md: String?
         let what: String

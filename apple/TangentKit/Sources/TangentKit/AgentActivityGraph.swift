@@ -338,14 +338,13 @@ public enum AgentLineColor {
 }
 
 extension SyncEngine {
-    /// How much agents did, all of them or one. Throws `AgentActivityUnsupported` when the server
-    /// predates the graph.
-    public func agentActivityGraph(_ period: AgentActivityPeriod, agent: String? = nil, timeZone: TimeZone = .current) async throws -> AgentActivityGraph {
-        var parts = URLComponents()
-        parts.queryItems = period.query + [URLQueryItem(name: "time_zone", value: timeZone.identifier)] + (agent.map { [URLQueryItem(name: "agent", value: $0)] } ?? [])
-        // URLComponents leaves "+" as it is, which a server reads as a space.
-        let query = (parts.percentEncodedQuery ?? "").replacingOccurrences(of: "+", with: "%2B")
-        guard let req = request("/api/agent-activity/graph?\(query)") else { throw SyncError.badResponse(0) }
+    /// How much agents did, all of them or one. The filter's own period doesn't count here. Throws
+    /// `AgentActivityUnsupported` when the server predates the graph.
+    public func agentActivityGraph(_ period: AgentActivityPeriod, agent: String? = nil, filter: AgentFilter = AgentFilter(), timeZone: TimeZone = .current) async throws -> AgentActivityGraph {
+        var filter = filter
+        filter[.period] = []
+        let query = (period.query + [URLQueryItem(name: "time_zone", value: timeZone.identifier)] + (agent.map { [URLQueryItem(name: "agent", value: $0)] } ?? []) + workspace.query(filter)).asQuery
+        guard let req = request("/api/agent-activity/graph\(query)") else { throw SyncError.badResponse(0) }
         do {
             return try JSONDecoder().decode(AgentActivityGraph.self, from: try await send(req))
         } catch SyncError.badResponse(404) {

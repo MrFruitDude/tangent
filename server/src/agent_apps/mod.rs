@@ -147,6 +147,7 @@ CREATE TABLE IF NOT EXISTS agent_sessions (
 );
 CREATE INDEX IF NOT EXISTS agent_sessions_issue ON agent_sessions(issue_id);
 CREATE INDEX IF NOT EXISTS agent_sessions_comment ON agent_sessions(comment_id);
+CREATE INDEX IF NOT EXISTS agent_sessions_updated ON agent_sessions(updated_at);
 CREATE TABLE IF NOT EXISTS agent_activities (
   id TEXT PRIMARY KEY,
   session_id TEXT NOT NULL REFERENCES agent_sessions(id) ON DELETE CASCADE,

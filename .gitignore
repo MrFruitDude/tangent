@@ -14,3 +14,6 @@ xcuserdata/
 .env.*
 !.env.example
 instance.env
+
+# PR Lens writes its previews here. They are rebuilt on demand.
+.pr-lens/

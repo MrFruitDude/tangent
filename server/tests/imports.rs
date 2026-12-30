@@ -1502,6 +1502,11 @@ async fn linear_existing_teams_keep_their_workflow_and_completed_issues_stay_clo
     assert_eq!(app.state(&app.issue(&done.title)), "Done");
 }
 
+/// Imports have to say what they leave out when an admin turned initiatives off.
+fn initiatives_off(app: &App) {
+    app.store.with_conn(|c| tangent_server::initiatives::set_settings(c, tangent_server::initiatives::Settings { enabled: false, updates_by_anyone: false })).unwrap();
+}
+
 async fn private_linear(app: &App) -> imports::model::Bundle {
     let src = recorded_with("linear", |file, data| {
         match file {
@@ -1611,8 +1616,14 @@ async fn private_linear_import_into_an_existing_private_team_does_not_expand_its
     imports::run(&app.store, &id, &app.admin, &opts).unwrap();
     assert_eq!(app.one(&format!("SELECT count(*) FROM team_members WHERE team_id='{team}'")), 1);
     assert!(app.issue("Rate limit the API")["assignee_id"].is_null());
-    assert_eq!(app.one("SELECT count(*) FROM documents WHERE title='Platform strategy'"), 0);
-    assert!(!app.store.bootstrap_for(&eve).unwrap()["entities"]["issues"].to_string().contains("Rate limit the API"));
+    // The initiative belongs to a private team. It and its document exist, but not for Eve.
+    assert_eq!(app.one("SELECT count(*) FROM documents WHERE title='Platform strategy'"), 1);
+    assert_eq!(app.one("SELECT count(*) FROM initiatives"), 1);
+    let sees = |user: &str| app.store.bootstrap_for(user).unwrap()["entities"].clone();
+    assert_eq!(sees(&app.admin)["initiatives"].as_array().unwrap().len(), 1);
+    assert_eq!(sees(&eve)["initiatives"], json!([]));
+    assert!(!sees(&eve).to_string().contains("Platform strategy"));
+    assert!(!sees(&eve)["issues"].to_string().contains("Rate limit the API"));
 }
 
 #[tokio::test]
@@ -1805,6 +1816,7 @@ async fn linear_existing_parent_does_not_adopt_new_children() {
 #[tokio::test]
 async fn linear_project_views_remap_filters_without_pinning_or_including_unrelated_projects() {
     let app = app();
+    initiatives_off(&app);
     let src = recorded_with("linear", |file, data| {
         if file == "workspace-views-next.json" {
             *data = serde_json::from_str(include_str!("fixtures/import/linear/project-views.json")).unwrap();
@@ -2158,6 +2170,7 @@ async fn linear_personal_team_project_views_use_owning_roster_and_recheck_all_te
 async fn private_team_project_views_do_not_use_another_teams_membership() {
     for private_web in [true, false] {
         let app = app();
+        initiatives_off(&app);
         let src = recorded_with("linear", if private_web {
             |file, data| {
                 // Web's source roster only contains Gus.
@@ -2191,6 +2204,7 @@ async fn private_team_project_views_do_not_use_another_teams_membership() {
 async fn linear_workspace_initiative_views_follow_mapped_properties_and_undo() {
     use tangent_server::project_views::{Kind, RowFilter};
     let app = app();
+    initiatives_off(&app);
     let src = recorded_with("linear", |file, data| {
         if file == "workspace-views-next.json" {
             *data = serde_json::from_str(include_str!("fixtures/import/linear/initiative-views.json")).unwrap();
@@ -2700,6 +2714,7 @@ async fn linear_tabs_follow_project_and_initiative_ids_across_renames_repeat_and
 #[tokio::test]
 async fn linear_tabs_never_fall_back_to_standalone_views_on_a_missing_mapping() {
     let app = app();
+    initiatives_off(&app);
     let mut b = tab_bundle(&app,"all",true).await;
     let t = b.tabs.iter_mut().find(|t| t.id=="t-project").unwrap();
     t.filters = json!({"match":"all","conditions":[{"field":"assignee","op":"in","values":["unmapped"]}]});

@@ -1,4 +1,5 @@
-//! The workspace's default home and welcome message (NAV-14).
+//! The workspace's default home and welcome message (NAV-14). What a home shows: home/page.rs;
+//! which widgets, and where: home/layout.rs.
 //!
 //! Admins pick where new members land the first time they open Tangent (`default_home`) and an
 //! optional welcome note (`welcome_message`, Markdown). Both live in `workspace_settings`.
@@ -25,14 +26,24 @@ use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::{Map, Value as Json, json};
 use std::sync::Arc;
 
+pub mod layout;
+pub mod page;
+
 pub const WELCOME_MAX: usize = 2000;
 const PAGES: &[&str] = &["inbox", "mine", "projects", "views"];
 
 pub fn router(store: Arc<Store>) -> Router {
     Router::new()
+        .route("/api/home", get(page::get_page))
         .route("/api/workspace/home", get(get_home).put(put_home))
         .route("/api/workspace/home/seen", post(seen))
         .with_state(store)
+}
+
+/// Runs once every table it reads is there.
+pub(crate) fn migrate(conn: &Connection) -> rusqlite::Result<()> {
+    layout::migrate(conn)?;
+    page::migrate(conn)
 }
 
 fn ensure(conn: &Connection) -> rusqlite::Result<()> {

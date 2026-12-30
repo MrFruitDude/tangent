@@ -123,8 +123,11 @@ impl W {
 // MARK: INIT-01 workspace switch, INIT-02 identifiers
 
 #[tokio::test]
-async fn initiatives_stay_off_until_an_admin_turns_them_on() {
+async fn initiatives_are_on_until_an_admin_turns_them_off() {
     let w = world();
+    let (s, j) = w.http(&w.mia, "GET", "/api/workspace/initiatives", None).await;
+    assert_eq!((s, j), (StatusCode::OK, json!({"enabled": true, "updates_by_anyone": false})));
+    w.http(&w.adam, "PUT", "/api/workspace/initiatives", Some(json!({"enabled": false}))).await;
     let (s, j) = w.http(&w.mia, "GET", "/api/workspace/initiatives", None).await;
     assert_eq!((s, j), (StatusCode::OK, json!({"enabled": false, "updates_by_anyone": false})));
     let off = w.one(&w.mia, "initiatives", "i", "create", json!({"name": "Grow"})).unwrap_err();
@@ -145,7 +148,7 @@ async fn initiatives_stay_off_until_an_admin_turns_them_on() {
     assert_eq!(w.row("initiatives", "i")["name"], "Grow");
     // The switch is in the audit log.
     let n: i64 = w.store.with_conn(|c| c.query_row("SELECT COUNT(*) FROM audit_events WHERE type = 'workspace.initiatives_changed'", [], |r| r.get(0))).unwrap();
-    assert_eq!(n, 2);
+    assert_eq!(n, 3);
 }
 
 #[tokio::test]

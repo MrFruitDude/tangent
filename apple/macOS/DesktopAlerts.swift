@@ -76,7 +76,7 @@ final class DesktopAlerts: NSObject, UNUserNotificationCenterDelegate {
         let notificationId = info["notificationId"] as? String
         await MainActor.run {
             guard let app = self.app else { return }
-            NSApp.activate()
+            BackgroundMode.shared.open()
             if let notificationId { app.workspace.markRead([notificationId]) }
             if let issueId, !issueId.isEmpty, app.workspace.issues[issueId] != nil { app.open(issueId) } else { app.go(.inbox) }
         }

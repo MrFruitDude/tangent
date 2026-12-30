@@ -144,8 +144,8 @@ extension SyncEngine {
 extension Workspace {
     // MARK: Reading
 
-    public var dashboards: [String: Dashboard] { indexed("dashboards") { rawRows(Dashboard.entity).compactMapValues(Dashboard.init(row:)) } }
-    public var dashboardTiles: [String: DashboardTile] { indexed("dashboardTiles") { rawRows(DashboardTile.entity).compactMapValues(DashboardTile.init(row:)) } }
+    public var dashboards: [String: Dashboard] { indexed("dashboards", on: [Dashboard.entity]) { rawRows(Dashboard.entity).compactMapValues(Dashboard.init(row:)) } }
+    public var dashboardTiles: [String: DashboardTile] { indexed("dashboardTiles", on: [DashboardTile.entity]) { rawRows(DashboardTile.entity).compactMapValues(DashboardTile.init(row:)) } }
 
     /// A dashboard's tiles in order.
     public func tiles(of dashboardId: String) -> [DashboardTile] {

@@ -26,9 +26,9 @@ private let guest = person("gus", role: "guest")
             #expect(MemberRules.access(f.place, settingsPage: f.settingsPage, me: guest) == .open, "\(action) → \(f)")
         }
     }
-    // G then V: the workspace Views page (New view, Dashboards) is refused; so is G then S.
+    // G then V: the workspace Views page (New view, Dashboards) is refused. G then S opens Preferences, which everyone has.
     #expect(MemberRules.access(ChordAction.goViews.landing!.place, me: guest) == .redirect)
-    #expect(MemberRules.access(.settings, settingsPage: ChordAction.goSettings.landing!.settingsPage, me: guest) == .redirect)
+    #expect(MemberRules.access(.settings, settingsPage: ChordAction.goSettings.landing!.settingsPage, me: guest) == .open)
     #expect(MemberRules.fallback(for: .views).place == .inbox && MemberRules.fallback(for: .views).settingsPage == nil)
     #expect(MemberRules.fallback(for: .settings).place == .settings && MemberRules.fallback(for: .settings).settingsPage == "preferences")
     // Their own and their team's places stay open.

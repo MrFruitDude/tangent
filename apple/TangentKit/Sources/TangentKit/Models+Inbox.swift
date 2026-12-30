@@ -9,7 +9,7 @@ public struct IssueSubscription: Record {
     public var createdAt: Date
 
     public init?(row: Row) {
-        guard let id = row["id"]?.string, let issueId = row["issue_id"]?.string, let userId = row["user_id"]?.string else { return nil }
+        guard let id = row["id"]?.string, let issueId = row["issue_id"]?.string, let userId = Shared.id(row["user_id"]) else { return nil }
         self.id = id
         self.issueId = issueId
         self.userId = userId

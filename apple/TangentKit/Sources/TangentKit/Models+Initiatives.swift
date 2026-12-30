@@ -74,6 +74,15 @@ public struct Initiative: Record {
     public var health: ProjectHealth?
     public var lastUpdateAt: Date?
     public var updatedAt: Date?
+    /// People on it besides the owner.
+    public var memberIds: [String]
+    /// One line under the name. This and the next two are nil on a server from before them
+    /// (`ProjectPlace.swift`).
+    public var summary: String?
+    /// AGENTS.md: what every agent that works here is told.
+    public var agentInstructions: String?
+    /// Agents that joined: profiles (`AgentIdentity`) and installed agents' users.
+    public var agentIds: [String]?
 
     public init?(row: Row) {
         guard let id = row["id"]?.string, let name = row["name"]?.string else { return nil }
@@ -103,6 +112,10 @@ public struct Initiative: Record {
         self.health = row["health"]?.string.flatMap(ProjectHealth.init(rawValue:))
         self.lastUpdateAt = Dates.parse(row["last_update_at"]?.string)
         self.updatedAt = Dates.parse(row["updated_at"]?.string)
+        self.memberIds = row["member_ids"]?.array?.compactMap(\.string) ?? []
+        self.summary = row["summary"].map { $0.string ?? "" }
+        self.agentInstructions = row["agent_instructions"].map { $0.string ?? "" }
+        self.agentIds = row["agent_ids"].map { $0.array?.compactMap(\.string) ?? [] }
     }
 }
 
@@ -157,7 +170,7 @@ public struct InitiativeSettings: Codable, Hashable, Sendable {
     public var enabled: Bool
     public var updatesByAnyone: Bool
 
-    public init(enabled: Bool = false, updatesByAnyone: Bool = false) {
+    public init(enabled: Bool = true, updatesByAnyone: Bool = false) {
         (self.enabled, self.updatesByAnyone) = (enabled, updatesByAnyone)
     }
 

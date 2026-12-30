@@ -487,7 +487,7 @@ struct NotificationBellMenu: View {
                         }
                     }
                 } else if MemberRules.seesWorkspaceWide(app.workspace.me) {
-                    Button("Connect Slack in Settings…") { app.go(.settings(.integrations)) }
+                    Button("Connect Slack in Settings…") { app.go(.settings(.services)); app.settingsScrollTarget = "integrations-slack" }
                 }
             }
             if kind == .project { teamsSection }

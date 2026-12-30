@@ -416,6 +416,9 @@ struct IssueDetailView: View {
     @State private var comment = ""
     @FocusState private var editing: Field?
     @State private var editingDescription = false
+    /// The issue's text as last put into the editor; nil while it isn't here. Only a difference
+    /// from it is an edit, so an issue closed before its text arrived is never saved empty.
+    @State private var shownText: String?
     @State private var followersOpen = false
     var compact = false
 
@@ -465,12 +468,16 @@ struct IssueDetailView: View {
                             TriageSuggestionsPane(issueId: issue.id)
                         }
                         let anchors = ws.inlineAnchors(issueId: issue.id).filter { !$0.comment.isResolved && $0.range != nil }
-                        MarkdownEditor(text: $description, placeholder: "Add description…", size: 14.5,
-                                       onBeginEditing: { editingDescription = true },
-                                       onEndEditing: { editingDescription = false; saveDescription(issue) }, name: "description",
-                                       highlights: description == issue.description ? anchors.compactMap(\.range) : [],
-                                       onHighlightClick: { i in if anchors.indices.contains(i) { app.focusedCommentId = anchors[i].comment.id } })
-                            .padding(.top, 14)
+                        if issue.isTextMissing, !editingDescription {
+                            DetailPlaceholder(ref: .issue(issue.id)).padding(.top, 18).padding(.bottom, 8)
+                        } else {
+                            MarkdownEditor(text: $description, placeholder: "Add description…", size: 14.5,
+                                           onBeginEditing: { editingDescription = true },
+                                           onEndEditing: { editingDescription = false; saveDescription(issue) }, name: "description",
+                                           highlights: description == issue.description ? anchors.compactMap(\.range) : [],
+                                           onHighlightClick: { i in if anchors.indices.contains(i) { app.focusedCommentId = anchors[i].comment.id } })
+                                .padding(.top, 14)
+                        }
                         // Reactions on the issue itself, and "Comment" on selected description text.
                         HStack(spacing: 6) {
                             ReactionsRow(target: .issue(issue.id))
@@ -495,7 +502,7 @@ struct IssueDetailView: View {
                 .frame(maxWidth: .infinity)
             }
             // A notification about a comment: bring its thread into view.
-            .task(id: "\(issueId)|\(app.focusedCommentId ?? "")|\(InboxDetailUI.shared.jumped)") {
+            .task(id: "\(issueId)|\(app.focusedCommentId ?? "")|\(InboxDetailUI.shared.jumped)|\(ws.hasDetail(.issue(issueId)))") {
                 guard let c = app.focusedCommentId.flatMap({ ws.comments[$0] }), c.issueId == issueId else { return }
                 // The inbox opens the issue at its top under a header naming it; its "Go to
                 // comment" scrolls (InboxDetailHeader, PlanningViews.swift).
@@ -538,16 +545,18 @@ struct IssueDetailView: View {
                 }
             }
             .overlay { IssueShareDialog(issueId: issue.id) }  // IssueSharingViews.swift
-            .onAppear { title = issue.title; description = issue.description; editing = nil; resignTextFocus() }
-            .onChange(of: issueId) { title = ws.issues[issueId]?.title ?? ""; description = ws.issues[issueId]?.description ?? ""; editing = nil; resignTextFocus() }
+            .holdsDetail(.issue(issueId))
+            .onAppear { title = issue.title; showText(issue); editing = nil; resignTextFocus() }
+            .onChange(of: issueId) { title = ws.issues[issueId]?.title ?? ""; showText(ws.issues[issueId]); editing = nil; resignTextFocus() }
             .onChange(of: issue.archivedAt) { _, _ in
                 editing = nil
                 editingDescription = false
                 title = issue.title
-                description = issue.description
+                showText(issue)
             }
             .onChange(of: issue.title) { if editing != .title { title = issue.title } }
-            .onChange(of: issue.description) { if !editingDescription { description = issue.description } }
+            .onChange(of: issue.description) { if !editingDescription { showText(issue) } }
+            .onChange(of: issue.isTextMissing) { if !editingDescription { showText(issue) } }
             .onChange(of: editing) { old, _ in
                 if old == .title { saveTitle(issue) }
             }
@@ -559,8 +568,14 @@ struct IssueDetailView: View {
         }
     }
 
+    private func showText(_ issue: Issue?) {
+        description = issue?.description ?? ""
+        shownText = issue?.isTextMissing == false ? description : nil
+    }
+
     private func saveDescription(_ issue: Issue) {
-        guard issue.archivedAt == nil, let live = app.workspace.issues[issue.id], live.archivedAt == nil, description != live.description else { return }
+        guard let shownText, issue.archivedAt == nil, let live = app.workspace.issues[issue.id], live.archivedAt == nil,
+              description != (live.isTextMissing ? shownText : live.description) else { return }
         app.workspace.updateIssues([issue.id], ["description": .string(description)])
     }
 
@@ -658,7 +673,7 @@ struct IssueDetailView: View {
                     Text(n > 0 ? "\(n) following" : "Add followers").font(.inter(12)).foregroundStyle(Color.cText3).contentShape(Rectangle())
                 }
                 .buttonStyle(.plain).help("Edit who follows this issue")
-                .popover(isPresented: $followersOpen, arrowEdge: .leading) { FollowersEditor(issueIds: [issue.id]) }
+                .panelPopover(isPresented: $followersOpen, edge: .leading) { FollowersEditor(issueIds: [issue.id]) }
             }
             Divider().overlay(Color.cBorder)
             VStack(alignment: .leading, spacing: 6) {
@@ -771,7 +786,7 @@ private struct IssueActivityFeed: View {
                     }
                 }
                 if issue.source == "import" { importControls }
-            } else if comments.isEmpty {
+            } else if comments.isEmpty, ws.hasDetail(.issue(issue.id)) {
                 Text("No comments yet.").font(.inter(12.5)).foregroundStyle(Color.cText3)
             }
             ForEach(timeline(comments)) { item in
@@ -781,6 +796,7 @@ private struct IssueActivityFeed: View {
                 case .imported(_, let entry, let date): importedRow(entry, date)
                 }
             }
+            if !ws.hasDetail(.issue(issue.id)) { DetailPlaceholder(ref: .issue(issue.id), lines: 2) }
         }
         .task(id: attempt) {
             guard issue.source == "import", let config = app.sync.config else { return }

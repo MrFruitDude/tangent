@@ -65,7 +65,15 @@ pub fn migrate(conn: &rusqlite::Connection) -> rusqlite::Result<()> {
            d_completed REAL NOT NULL DEFAULT 0,
            PRIMARY KEY (cycle_id, issue_id)
          );",
-    )
+    )?;
+    // Teams from before `cycles_off`: off now but on once means that someone switched them off.
+    conn.execute(
+        "UPDATE teams SET cycles_off = cycles_enabled = 0 AND (EXISTS(SELECT 1 FROM cycles c WHERE c.team_id = teams.id)
+           OR EXISTS(SELECT 1 FROM ops o WHERE o.entity = 'teams' AND o.entity_id = teams.id AND json_extract(o.data, '$.cycles_enabled') = 1))
+         WHERE cycles_off IS NULL",
+        [],
+    )?;
+    Ok(())
 }
 
 /// An issue's row in `cycle_close_issues`.

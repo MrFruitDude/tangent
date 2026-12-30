@@ -131,6 +131,8 @@ final class Automation {
                 switch parts.count > 1 ? parts[1].lowercased() : "teams" {
                 case "teams": app.go(.settings(.teams))
                 case "integrations": app.go(.settings(.integrations))
+                case "services": app.go(.settings(.services))
+                case "advanced": app.go(.settings(.advanced))
                 case "members": app.go(.settings(.members))
                 case "preferences": app.go(.settings(.preferences))
                 case "account": app.go(.settings(.account))
@@ -684,12 +686,15 @@ final class Automation {
         case .cycle(let id): "cycle/\(ws.cycles[id]?.displayName ?? id)"
         case .project(let id): "project/\(ws.projects[id]?.name ?? id)"
         case .view(let id): "view/\(ws.views[id]?.name ?? id)"
+        case .newView(let id): "\(key(id))/new-view"
         case .label(let id): "label/\(ws.labels[id].map(ws.labelPath) ?? id)"
         case .settings(.labels): "settings/labels"
         case .settings(.teams): "settings/teams"
         case .settings(.team(let id)): "settings/team/\(key(id))"
         case .settings(.members): "settings/members"
         case .settings(.integrations): "settings/integrations"
+        case .settings(.services): "settings/services"
+        case .settings(.advanced): "settings/advanced"
         case .settings(.preferences): "settings/preferences"
         case .settings(.account): "settings/account"
         case .settings(.security): "settings/security"
@@ -726,7 +731,6 @@ final class Automation {
         case .settings(.releases): "settings/releases"
         case .settings(.asks): "settings/asks"
         case .releases: "releases"
-        case .linearFeed: "linear-feed"
         case .agentWork: "agent-work"
         case .activity: "agent-activity"
         case .agentActivity(let id): "agent-activity/\(ws.agent(id)?.name ?? id)"

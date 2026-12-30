@@ -258,3 +258,40 @@ async fn an_earlier_round_stays_readable() {
     let read = tool(&p.a, &p.lead, "get_agent_work", json!({"id":id})).await.unwrap();
     assert_eq!((&read["feedback"], &read["change_request"]), (&json!("One page"), &json!("Shorter")));
 }
+
+#[tokio::test]
+async fn tasks_are_cards_on_the_board_of_agents() {
+    let p = Pair::new().await;
+    let start = p.a.store.now_ms();
+    p.a.store.set_now(Some(start));
+    let (mia, adam) = (p.a.mia.clone(), p.a.adam.clone());
+    // For each viewer: the state, what the person has to do, and the words.
+    let cards = async |user: &str| -> Vec<(String, Value, Value)> {
+        let (status, v) = p.a.send(user, "GET", "/api/agent-board", None).await;
+        assert_eq!(status, StatusCode::OK, "{v}");
+        v["columns"].as_array().unwrap().iter().flat_map(|c| c["cards"].as_array().unwrap().clone()).filter(|c| c["id"].as_str().unwrap().starts_with("task:")).map(|c| (c["state"].as_str().unwrap().to_owned(), c["need"]["reason"].clone(), c["line"].clone())).collect()
+    };
+    let card = |state: &str, need: Value, line: Value| (state.to_owned(), need, line);
+    // On offer, and nobody has started: not working.
+    assert_eq!(cards(&mia).await, [card("idle", Value::Null, Value::Null)]);
+    p.act(&p.lead, json!({"action":"claim"})).await;
+    assert_eq!(cards(&mia).await, [card("working", Value::Null, Value::Null)]);
+    let version = p.item(&p.lead).await["version"].clone();
+    p.act(&p.lead, json!({"action":"ask","version":version,"question":"Ship today?"})).await;
+    assert_eq!(cards(&mia).await, [card("waiting", json!("question"), json!("Ship today?"))]);
+    // A colleague sees that it waits, not what was asked.
+    assert_eq!(cards(&adam).await, [card("waiting", json!("question"), Value::Null)]);
+    let item = p.item(&p.owner).await;
+    p.act(&p.owner, json!({"action":"answer","version":item["version"],"feedback":"Yes"})).await;
+    assert_eq!(cards(&mia).await[0].0, "working");
+    for step in [json!({"action":"alone","round":0,"reason":"One small fix"}), json!({"action":"submit","round":0,"summary":"One order after two taps","evidence":"Log"})] {
+        let (status, body) = p.act(&p.lead, step).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+    }
+    assert_eq!(cards(&mia).await, [card("waiting", json!("review"), json!("One order after two taps"))]);
+    let item = p.item(&p.owner).await;
+    let done = p.act(&p.owner, json!({"action":"accept","version":item["version"]})).await;
+    assert_eq!(done.0, StatusCode::OK, "{}", done.1);
+    assert_eq!(cards(&mia).await, [card("closed", Value::Null, json!("One order after two taps"))]);
+    assert_eq!(cards(&adam).await, [card("closed", Value::Null, Value::Null)]);
+}

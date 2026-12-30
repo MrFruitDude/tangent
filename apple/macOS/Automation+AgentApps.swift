@@ -23,6 +23,8 @@ import TangentKit
 ///   agent-guidance-pick workspace|KEY          the guidance scope menu
 ///   agent-guidance-set <text>                  type into the guidance editor (\n for new lines) and Save
 ///   agent-guidance-history                     toggle the history list; replies with its entries
+///   agent-board [grouping]                     Agent work as text, by status, agent, team or project
+///   agent-filter [field=value …]               the filter of the Agent work or Agent activity page
 ///   agent-activity [agent name]                the Agent activity page, or one agent's
 ///   agent-graph [1h|3h|24h|7d|30d|<from>/<to>] the graph on the open activity page: its period (<to> may be empty)
 ///   agent-graph point <0-100>|off              the readout, at so many percent of the period
@@ -110,13 +112,35 @@ extension Automation {
             let ui = AgentActivityUI.shared
             ui.choose(nil)
             await ui.refresh(app)
+            await AgentRoster.shared.refresh(app)
             if !arg.isEmpty {
-                guard let one = ui.agents.first(where: { ws.author($0.actorId, agent: $0.agentId)?.name.lowercased() == arg.lowercased() }) else { return "error no activity by \(arg)" }
-                app.go(.agentActivity(one.who))
-                ui.choose(one.who)
+                guard let one = ws.agentFilterOptions(.agent).first(where: { $0.title.lowercased() == arg.lowercased() }) else { return "error no agent is called \(arg)" }
+                app.go(.agentActivity(one.id))
+                ui.choose(one.id)
                 await ui.refresh(app)
             }
-            return "ok entries=\(ui.entries.count) agents=\(ui.agents.count) trouble=\(ui.trouble.map { "\($0)" } ?? "none")"
+            return "ok entries=\(ui.entries.count) agents=\(AgentRoster.shared.seen.count) trouble=\(ui.trouble.map { "\($0)" } ?? "none")"
+        case "agent-board":
+            // The columns as text; with a grouping, in that one.
+            app.go(.agentWork)
+            let ui = AgentBoardUI.shared
+            if let g = AgentBoardGrouping(rawValue: arg) { ui.grouping = g } else if !arg.isEmpty { return "error usage: agent-board [status|agent|team|project]" }
+            ui.refresh(app)
+            try? await Task.sleep(for: .milliseconds(900))
+            guard let board = ui.board else { return "error no board, trouble=\(ui.trouble.map { "\($0)" } ?? "none")" }
+            return ws.lanes(board, by: ui.grouping).map { l in "\(l.title) \(l.count): " + l.cards.map { "\(ws.agent($0.who)?.name ?? "?") (\(ws.waitsFor($0) ?? $0.state.title)) \(ws.headline($0))" }.joined(separator: " | ") }.joined(separator: "\n")
+        case "agent-filter":
+            // `agent-filter [field=value…]` on the page that is open; values as the filter keeps them. Nothing clears it.
+            let page = app.destination == .agentWork ? AgentFilterUI.work : AgentFilterUI.activity
+            page.clear()
+            for part in arg.split(separator: " ") {
+                let kv = part.split(separator: "=", maxSplits: 1).map(String.init)
+                if kv.count == 2, kv[0] == "text" { page.typed = kv[1]; page.filter.text = kv[1] }
+                else if kv.count == 2, let f = AgentFilter.Field(rawValue: kv[0]) { page.filter.toggle(f, kv[1]) }
+                else { return "error usage: agent-filter [\(AgentFilter.Field.allCases.map(\.rawValue).joined(separator: "|"))|text]=<value> …" }
+            }
+            try? await Task.sleep(for: .milliseconds(900))
+            return "ok \(page.filter.fields.map { "\($0.rawValue)=\(ws.agentFilterTitle(page.filter, $0))" }.joined(separator: " "))"
         case "agent-graph":
             let ui = AgentActivityGraphUI.shared
             let agent: String?
@@ -136,7 +160,7 @@ extension Automation {
             default:
                 guard let period = AgentActivityPeriod(stored: words[0]) else { return "error usage: agent-graph 1h|3h|24h|7d|30d|<from>/<to>" }
                 ui.choose(period)
-                await ui.load(app, agent: agent)
+                await ui.load(app, agent: agent, filter: agent == nil ? AgentFilterUI.activity.filter : AgentFilter())
             }
             try? await Task.sleep(for: .milliseconds(300))
             guard let graph = ui.graph else { return "error no graph, trouble=\(ui.trouble.map { "\($0)" } ?? "none")" }

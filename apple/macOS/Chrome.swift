@@ -17,13 +17,13 @@ extension Destination {
         case .triage: "circle-dot-dashed"
         case .cycles: "ribbon.cycles"
         case .projects: "ribbon.projects"
-        case .views, .view: "layers"
+        case .views, .view, .newView: "layers"
         case .search: "ribbon.search"
         case .cycle: "rotate-ccw"
         case .project: "box"
         case .label: "tag"
         case .settings: "ribbon.settings"
-        case .drafts: "square-pen"
+        case .drafts: "file-pen"
         case .initiatives, .initiative: "target"
         case .archive: "archive"
         case .issueList: "list"
@@ -33,7 +33,6 @@ extension Destination {
         case .customers, .customer: "building-2"
         case .releases, .pipeline, .release: "git-branch"
         case .teamHome, .home: "house"
-        case .linearFeed: "link"
         case .agentWork: "ribbon.agents"
         case .activity, .agentActivity: "history"
         case .reviews: "git-pull-request"
@@ -57,9 +56,9 @@ struct TopStrip: View {
                     withAnimation(.easeOut(duration: 0.15)) { app.sidebarVisible.toggle() }
                 }
                 Spacer(minLength: 0)
-                HistoryMenu()
-                StripButton(glyph: "chevron-left", help: "Back (⌘[)", enabled: !app.back.isEmpty) { app.goBack() }
-                StripButton(glyph: "chevron-right", help: "Forward (⌘])", enabled: !app.forward.isEmpty) { app.goForward() }
+                RecentlyViewedButton()  // RecentlyViewed.swift
+                StripButton(glyph: "arrow-left", help: app.back.last.map { "Back to \(app.tabTitle($0)) (⌘[)" } ?? "Back (⌘[)", enabled: !app.back.isEmpty) { app.goBack() }
+                StripButton(glyph: "arrow-right", help: app.forward.last.map { "Forward to \(app.tabTitle($0)) (⌘])" } ?? "Forward (⌘])", enabled: !app.forward.isEmpty) { app.goForward() }
             }
             .padding(.trailing, 12)
             .frame(width: app.sidebarVisible ? app.panes.navigation : DesktopPanes.navigationRange.lowerBound, alignment: .leading)
@@ -87,28 +86,6 @@ struct StripButton: View {
         }
         .buttonStyle(.plain).disabled(!enabled).help(help)
         .onHover { hover = $0 }
-    }
-}
-
-/// The clock button: recent places in this tab, newest first.
-struct HistoryMenu: View {
-    @Environment(AppModel.self) private var app
-
-    var body: some View {
-        Menu {
-            if app.back.isEmpty {
-                Text("No history yet")
-            } else {
-                ForEach(Array(app.back.reversed().prefix(15).enumerated()), id: \.offset) { i, l in
-                    Button(app.tabTitle(l)) { for _ in 0...i { app.goBack() } }
-                }
-            }
-        } label: {
-            Glyph(name: "history", size: 15).foregroundStyle(Color.cText2)
-                .frame(width: 28, height: 28).contentShape(Rectangle())
-        }
-        .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
-        .help("History")
     }
 }
 
@@ -308,7 +285,8 @@ struct Sidebar: View {
                 ForEach(SubTeams.sidebarRows(ws), id: \.team.id) { row in
                     teamItems(row.team, depth: row.depth)
                 }
-                if MemberRules.seesWorkspaceWide(ws.me) {
+                // With one team there is nothing to explore.
+                if MemberRules.seesWorkspaceWide(ws.me), ws.allTeamsSorted.filter({ $0.deletedAt == nil }).count > 1 {
                     let explore = SidebarEntry(key: "teams", title: "Explore teams", destination: .settings(.teams))
                     SidebarItem(title: explore.title, glyph: explore.icon, selected: false) { app.go(explore.destination) }
                         .contextMenu { SidebarLinks(row: explore) }
@@ -350,49 +328,20 @@ struct Sidebar: View {
 
     private var workspaceRow: some View {
         HStack(spacing: 4) {
-            Menu {
-                Button("Customize sidebar…") { options.customize() }
-                Button("Settings") { app.go(.settings(SettingsPage.home(app.workspace.me))) }  // guests: Preferences (MEM-13)
-                if app.workspace.me?.isAdmin == true { Button("Workspace settings") { app.go(.settings(.workspace)) } }
-                if MemberRules.seesWorkspaceWide(app.workspace.me) { Button("Integrations") { app.go(.settings(.integrations)) } }
-                if MemberRules.may("create_teams", me: app.workspace.me, permissions: app.memberAdmin.permissions) {
-                    Button("New team…") { app.settingsCommand = .newTeam; app.go(.settings(.teams)) }
-                }
-                Divider()
-                // TEAM-07, SEC-06: every signed-in workspace, switched without signing in (WorkspaceSwitcher.swift).
-                Menu("Switch workspace") {
-                    if let notice = app.accountNotice { Text(notice) }
-                    ForEach(app.accounts.switcherRows) { row in
-                        Toggle(isOn: Binding(get: { row.active }, set: { _ in app.switchAccount(row.id) })) {
-                            Text(row.title + "  ·  " + row.subtitle)
-                        }
-                    }
-                    Divider()
-                    Button("Add a workspace…") { app.startAddingAccount() }
-                    Text("O then W").font(.inter(11))
-                }
-                Divider()
-                Button("Log out") { app.signOut() }
-            } label: {
-                HStack(spacing: 7) {
-                    WorkspaceLogo(info: app.workspace.info, size: 18)  // WorkspaceSettingsViews.swift
-                    Text(app.workspace.info?.name ?? "Tangent").font(.inter(13.5, .medium)).foregroundStyle(Color.cText).lineLimit(1)
-                    Glyph(name: "chevron-down", size: 12).foregroundStyle(Color.cText2)
-                }
-                .padding(.horizontal, 6).frame(height: 28).contentShape(Rectangle())
-            }
-            .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden)
-            Spacer(minLength: 2)
+            // The menu takes what the buttons leave, however long the workspace's name is: wider
+            // than the sidebar, the row pushed every icon below it out of view.
+            WorkspaceMenu()  // WorkspaceMenu.swift
+                .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading).clipped()
             StripButton(glyph: "ribbon.search", help: "Search (/)") { app.go(.search) }
             Button { app.startNewIssue() } label: {
-                Glyph(name: "ribbon.new-issue", size: 14).foregroundStyle(Color.cText)
+                Glyph(name: "square-pen", size: 14).foregroundStyle(Color.cText)
                     .frame(width: 28, height: 28)
                     .background(Color.cPanelRaised, in: Circle())
                     .overlay(Circle().strokeBorder(Color.cBorder, lineWidth: 1))
                     .shadow(color: .black.opacity(0.04), radius: 0.5, y: 0.5)
                     .contentShape(Circle())
             }
-            .buttonStyle(.plain).help("New issue (C)")
+            .buttonStyle(.plain).help("New issue (C)").accessibilityLabel("New issue")
         }
         .padding(.leading, 0).padding(.trailing, 0)
         .frame(height: Tokens.headerHeight)
@@ -574,7 +523,7 @@ struct TeamMenuItems: View {
         }
         Divider()
         if ws.triageEnabled(team.id) { Button("Triage") { app.go(.triage(team.id)) } }
-        if team.cyclesEnabled { Button("Cycles") { app.go(.cycles(team.id)) } }
+        if team.showsCycles { Button("Cycles") { app.go(.cycles(team.id)) } }
         Button("Projects") { app.go(.projects(team.id)) }
         TeamInitiativesMenuItem(team: team)
         Button("Views") { app.go(.views(team.id)) }
@@ -619,6 +568,8 @@ struct ContentPanel: View {
                 SearchField()
                 ViewBar()
                 SearchResults(kind: app.searchKind)
+            } else if app.showsProjectView {
+                ProjectViewPage()  // ViewEditor.swift
             } else if app.destination.isList {
                 if case .search = app.destination { SearchField().zIndex(2) }
                 if case .cycle(let id) = app.destination {
@@ -629,6 +580,8 @@ struct ContentPanel: View {
                     // The release's stage, version and commit sit in the view bar (ReleaseViews.swift).
                     ViewBar { ReleaseBarDetails(releaseId: id) } trailing: { ReleaseBarActions(releaseId: id) }
                     ReleaseSummary(releaseId: id)
+                } else if app.viewEditorOpen {
+                    ViewEditorHeader { ViewBar() }  // ViewEditor.swift
                 } else {
                     ViewBar()
                 }
@@ -709,8 +662,6 @@ struct ContentPanel: View {
                 case .pipeline(let id): PipelinePage(pipelineId: id)
                 case .teamHome(let id): TeamHomePage(teamId: id)
                 case .home: WorkspaceHomePage()
-                case .linearFeed:
-                    if let account = app.accounts.activeId { LinearFeedPage(account: account).id(account) }
                 case .agentWork: AgentWorkPage().id(app.sync.config?.token)
                 case .activity: AgentActivityScreen()
                 case .agentActivity(let id): AgentActivityScreen(agent: id)
@@ -817,9 +768,14 @@ struct HeaderBar: View {
     private func settingsHeader(_ page: SettingsPage) -> some View {
         HStack(spacing: 8) {
             Glyph(name: "ribbon.settings", size: 15).foregroundStyle(Color.cText2)
-            Button { app.go(.settings(.teams)) } label: { Text("Settings").font(.inter(13.5, .medium)).foregroundStyle(Color.cText2) }
+            Button { app.go(.settings(SettingsPage.home(app.workspace.me))) } label: { Text("Settings").font(.inter(13.5, .medium)).foregroundStyle(Color.cText2) }
                 .buttonStyle(.plain)
             chevron
+            if let parent = page.parent {
+                Button { app.go(.settings(parent)) } label: { Text(app.title(for: .settings(parent))).font(.inter(13.5, .medium)).foregroundStyle(Color.cText2) }
+                    .buttonStyle(.plain)
+                chevron
+            }
             if case .team(let id) = page, let team = app.workspace.teams[id] { TeamIcon(team: team, size: 16) }
             Text(app.title).font(.inter(13.5, .medium)).foregroundStyle(Color.cText)
             Spacer()
@@ -842,14 +798,16 @@ struct HeaderBar: View {
                 NewDocumentButton()
             } else if case .document(let id) = app.destination, app.openIssueId == nil {
                 DocumentHeaderActions(documentId: id)
+            } else if case .views(let id) = app.destination, app.openIssueId == nil {
+                NewViewButton(teamId: id)
+            } else if case .newView = app.destination, app.openIssueId == nil {
+                EmptyView()
             } else if case .cycles(let id) = app.destination, app.openIssueId == nil {
                 CycleControls(teamId: id)
-            } else if app.destination == .linearFeed && app.openIssueId == nil {
-                Label("Linear", systemImage: "link").font(.inter(12)).foregroundStyle(Color.cText2).padding(.trailing, 8)
             } else {
                 Button { app.startNewIssue() } label: {
                     HStack(spacing: 6) {
-                        Glyph(name: "ribbon.new-issue", size: 15)
+                        Glyph(name: "square-pen", size: 15)
                         Text("New issue").font(.inter(13.5))
                     }
                     .foregroundStyle(Color.cText2)
@@ -930,7 +888,7 @@ struct HeaderBar: View {
                     chevron
                 }
             }
-            Text(app.destination == .myIssues ? "Issues" : app.title).font(.inter(13.5, .medium)).foregroundStyle(Color.cText)
+            Text(app.destination == .myIssues ? "Issues" : app.crumbTitle).font(.inter(13.5, .medium)).foregroundStyle(Color.cText)
                 .lineLimit(1)
             if app.destination != .myIssues && app.destination != .projects(nil) {
                 FavoriteStar().padding(.leading, 6)
@@ -963,6 +921,7 @@ struct HeaderBar: View {
         case .pipeline: return ("Releases", .releases)
         case .release(let id): return (ws.releases[id].flatMap { ws.releasePipelines[$0.pipelineId]?.name } ?? "Releases", ws.releases[id].map { .pipeline($0.pipelineId) } ?? .releases)
         case .view(let id): return ("Views", .views(ws.views[id]?.teamId))
+        case .newView(let team): return ("Views", .views(team))
         case .label: return ("Labels", .settings(.labels))
         case .issueList: return ("Linked issues", .myIssues)
         case .agentActivity: return ("Agent activity", .activity)
@@ -1007,6 +966,7 @@ struct ViewBar<Leading: View, Trailing: View>: View {
                     Pill(label: label, on: false) { app.go(.team(teamId)); app.scope = scope }
                 }
                 TeamViewTabs(teamId: teamId)
+            case .newView: ViewKindPills()
             case .project(let id):
                 // The Requests tab shows once the project has a customer request (CUST-09).
                 ForEach(ProjectTab.allCases.filter { $0 != .requests || (app.workspace.customersEnabled && !app.workspace.requests(onProject: id).isEmpty) }, id: \.self) { tab in
@@ -1076,15 +1036,15 @@ struct ViewBar<Leading: View, Trailing: View>: View {
                 RoundFace(glyph: "list-filter", on: !app.viewFilter.isEmpty)
             }
             .buttonStyle(.plain).help("Filter (F)")
-            .popover(isPresented: $app.filterPanelOpen, arrowEdge: .bottom) { FilterPanel().environment(app) }
+            .panelPopover(isPresented: $app.filterPanelOpen) { FilterPanel().environment(app) }
             Button { app.displayPanelOpen.toggle() } label: {
                 RoundFace(glyph: app.display.layout == .board ? "ribbon.board" : "sliders-horizontal",
                           on: app.display != app.defaultDisplay(app.viewKey))
             }
             .buttonStyle(.plain).help("Display options (⇧V) · Toggle board (⌘B)")
-            .popover(isPresented: $app.displayPanelOpen, arrowEdge: .bottom) { DisplayPanel().environment(app) }
+            .panelPopover(isPresented: $app.displayPanelOpen) { DisplayPanel().environment(app) }
         }
-        .popover(isPresented: $app.filterBuilderOpen, arrowEdge: .bottom) { FilterBuilder().environment(app) }
+        .panelPopover(isPresented: $app.filterBuilderOpen) { FilterBuilder().environment(app) }
     }
 }
 

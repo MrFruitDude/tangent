@@ -3,13 +3,10 @@ import Foundation
 // Wave 13 fixes for the pull request view: Tangent's own colours for agents and people, reaction
 // chips that toggle, and which keys reach the hidden page while the pull request covers it.
 
-/// Where a person links their GitHub account, as the app's copy names it (wave 13 fix: it
-/// said Settings › Preferences, but the link lives in Settings › Account).
+/// What the app says before GitHub is connected. No path to a page: the button beside it goes there.
 public enum GitHubLinkCopy {
-    public static let place = "Settings › Account › Connected accounts"
-    public static let reviewAsYourself = "Connect your GitHub account in \(place) to review and merge as yourself."
-    public static let turnOnReviews = "Connect your GitHub account in \(place), then turn on personal reviews."
-    public static let first = "Connect GitHub in \(place) first"
+    public static let reviewAsYourself = "Connect GitHub to review and merge as yourself."
+    public static let first = "Connect GitHub first"
 }
 
 /// Tangent's accent colours. Agents and GitHub

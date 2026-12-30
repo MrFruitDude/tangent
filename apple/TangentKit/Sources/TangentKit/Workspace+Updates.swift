@@ -197,11 +197,11 @@ extension Workspace {
                 let p = { (v: JSON?) in v?.int.flatMap(Priority.init(rawValue:)).flatMap { $0 == .none ? nil : $0.title } }
                 return change("priority", p(from), p(to))
             case "name": return change("name", from?.string, to?.string)
-            case "member_ids", "team_ids":
+            case "member_ids", "agent_ids": return membershipChange(field: a.field, from: from, to: to, agent: a.agentId)
+            case "team_ids":
                 let a0 = Set((from?.array ?? []).compactMap(\.string)), b0 = Set((to?.array ?? []).compactMap(\.string))
-                let name: (String) -> String = a.field == "member_ids"
-                    ? { self.users[$0]?.name ?? "a former member" } : { self.teams[$0]?.name ?? "a deleted team" }
-                let noun = a.field == "member_ids" ? "member" : "team"
+                let name = { (id: String) in self.teams[id]?.name ?? "a deleted team" }
+                let noun = "team"
                 var parts: [String] = []
                 let added = b0.subtracting(a0).map(name).sorted(), removed = a0.subtracting(b0).map(name).sorted()
                 if !added.isEmpty { parts.append("added \(noun)\(added.count == 1 ? "" : "s") \(added.joined(separator: ", "))") }

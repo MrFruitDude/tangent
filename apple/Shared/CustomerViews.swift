@@ -1109,7 +1109,7 @@ private struct CustomerMappingSettings: View {
             } else if !mapping.active {
                 hint("Manage customers here or through the API. Choose a connected source to sync company names, domains and selected attributes every 15 minutes.")
                 if ui.attributeConnections.isEmpty {
-                    hint("Connect Intercom, Zendesk, Front or Salesforce in Settings → Integrations.")
+                    hint("Connect Intercom, Zendesk, Front or Salesforce in Settings › Advanced › Other services.")
                 }
             } else {
                 hint("Name and domains sync automatically every 15 minutes. Map owner to a member’s email and revenue to the workspace’s revenue period.")

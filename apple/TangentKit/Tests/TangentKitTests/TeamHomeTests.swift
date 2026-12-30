@@ -84,9 +84,9 @@ struct TeamHomeTests {
 
     @Test func aHomeOffersOnlyItsOwnPagesAndAddsLinksAndSections() throws {
         let ws = try homeFixture()
-        // The team's pages and its projects' pages, minus those already on it.
-        #expect(Set(ws.homeDocumentCandidates(home: .team("t1")).map(\.id)) == ["pl", "re", "pd"])
-        #expect(ws.homeDocumentCandidates(home: .workspace).map(\.id).isEmpty, "the policy is already there")
+        // The team's pages, its projects' and the workspace's, minus those already on it.
+        #expect(Set(ws.homeDocumentCandidates(home: .team("t1")).map(\.id)) == ["pl", "re", "pd", "w1"])
+        #expect(Set(ws.homeDocumentCandidates(home: .workspace).map(\.id)) == ["rb", "pl", "re", "pd"], "what every member can open; the policy is already there")
         let id = ws.addHomeLink(home: .team("t1"), url: "https://wiki.example.com", label: "Wiki", pinned: true)
         #expect(ws.homeResources[id]?.teamId == "t1")
         #expect(ws.pinnedResources(home: .team("t1")).last?.id == id)

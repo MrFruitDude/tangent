@@ -82,7 +82,7 @@ extension Automation {
             var pages: [String] = []
             if ws.triageEnabled(team.id) { pages.append("Triage") }
             pages.append("Issues")
-            if team.cyclesEnabled { pages.append("Cycles") }
+            if team.showsCycles { pages.append("Cycles") }
             pages += ["Projects", "Views"]
             return "ok " + pages.joined(separator: ",")
         case "triage-dialog":

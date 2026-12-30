@@ -217,55 +217,98 @@ private struct SummaryRowView: View {
 
 // MARK: Directory (VIEW-05, VIEW-09)
 
-/// The Views page: every issue view you can open, workspace-wide or one team's, with where it
-/// is shared, its owner and whether you follow it.
+/// The Views page: the saved views of issues or of projects you can open, workspace-wide or one
+/// team's, with who sees each, its owner and its last change.
 struct ViewsDirectory: View {
     @Environment(AppModel.self) private var app
     let teamId: String?
     /// The Views page's tab pills, at the start of this bar.
-    var tabs: AnyView? = nil
+    let tabs: AnyView
 
     var body: some View {
+        @Bindable var ui = ViewEditorUI.shared
         let ws = app.workspace
-        let list = ws.viewDirectory(team: teamId)
+        let kind = ui.listKind
+        let any = !ws.viewDirectory(team: teamId, kind: kind).isEmpty
+        let list = ws.viewDirectory(team: teamId, kind: kind, matching: ui.listQuery)
         VStack(spacing: 0) {
-            PageBar(tabs: tabs != nil) {
-                if let tabs { tabs } else {
-                    Text(teamId == nil ? "All views" : "Team views").font(.inter(13)).foregroundStyle(Color.cText3)
-                    Text("\(list.count)").font(.inter(13)).foregroundStyle(Color.cText3)
-                }
-            } trailing: {
-                BarButton(title: "Open view…", glyph: "search") { app.palette = .openView }
-                BarButton(title: "New view", glyph: "plus") {
-                    app.go(teamId.map { .team($0) } ?? .myIssues)
-                    app.filterPanelOpen = true
+            PageBar(tabs: true) { tabs } trailing: {
+                if any {
+                    HStack(spacing: 6) {
+                        Glyph(name: "search", size: 13).foregroundStyle(Color.cText3)
+                        TextField("Find a view", text: $ui.listQuery).textFieldStyle(.plain).font(.inter(13))
+                        if !ui.listQuery.isEmpty {
+                            Button { ui.listQuery = "" } label: { Glyph(name: "x", size: 12).foregroundStyle(Color.cText3) }
+                                .buttonStyle(.plain).accessibilityLabel("Clear")
+                        }
+                    }
+                    .padding(.horizontal, 9).frame(width: 190, height: 28)
+                    .overlay(RoundedRectangle(cornerRadius: 7).strokeBorder(Color.cBorder, lineWidth: 1))
                 }
             }
-            if let team = teamId.flatMap({ app.workspace.teams[$0] }), !TeamRules.mayEdit(app.workspace, team: team, area: .views) {
+            if let team = teamId.flatMap({ ws.teams[$0] }), !TeamRules.mayEdit(ws, team: team, area: .views) {
                 TeamViewsLockNotice(team: team)
             }
-            if list.isEmpty {
-                PageEmpty(glyph: "layers", title: "Views",
-                          detail: "Filter any issue list, then choose Save view to keep that set of filters and display options under a name.",
-                          art: .views)
+            if !any {
+                empty(kind)
+            } else if list.isEmpty {
+                PageEmpty(glyph: "search", title: "No views match “\(ui.listQuery)”", detail: "Search looks at names, descriptions, owners and who a view is shared with.")
             } else {
                 HStack(spacing: 12) {
                     Text("Name").frame(maxWidth: .infinity, alignment: .leading)
-                    Text("Shared with").frame(width: 150, alignment: .leading)
-                    Text("Owner").frame(width: 130, alignment: .leading)
+                    Text("Visible to").frame(width: ViewRow.place, alignment: .leading)
+                    Text("Owner").frame(width: ViewRow.owner, alignment: .leading)
+                    Text("Changed").frame(width: ViewRow.changed, alignment: .leading)
+                    Color.clear.frame(width: ViewRow.star, height: 1)
                 }
                 .font(.inter(12)).foregroundStyle(Color.cText3)
                 .padding(.horizontal, PageRow<EmptyView>.contentLeading).frame(height: 30)
                 .overlay(alignment: .bottom) { Rectangle().fill(Color.cSeparator).frame(height: Tokens.hairline) }
                 ScrollView {
                     LazyVStack(spacing: 0) {
-                        ForEach(list) { v in DirectoryRow(view: v) }
+                        ForEach(list) { v in ViewRow(view: v) }
                     }
                 }
             }
         }
+        .onChange(of: teamId) { ui.listQuery = "" }
+    }
+
+    @ViewBuilder private func empty(_ kind: SavedView.Kind) -> some View {
+        let what = kind == .projects ? "projects" : "issues"
+        #if os(macOS)
+        PageEmpty(glyph: "layers", title: "Views",
+                  detail: "A view is a list of \(what) with your own filters and layout. It stays up to date, and you can keep it to yourself or share it with a team or the workspace.",
+                  art: .views, actionTitle: "Create new view") { app.newView(team: teamId, kind: kind) }
+        #else
+        PageEmpty(glyph: "layers", title: "Views",
+                  detail: "A view is a list of \(what) with your own filters and layout. Views you make or that are shared with you show up here.",
+                  art: .views)
+        #endif
     }
 }
+
+#if os(macOS)
+/// "New view" in the Views page's header, for the kind of view the page is listing.
+struct NewViewButton: View {
+    @Environment(AppModel.self) private var app
+    let teamId: String?
+
+    var body: some View {
+        Button { app.newView(team: teamId, kind: ViewEditorUI.shared.listKind) } label: {
+            HStack(spacing: 6) {
+                Glyph(name: "plus", size: 15)
+                Text("New view").font(.inter(13.5))
+            }
+            .foregroundStyle(Color.cText2)
+            .padding(.horizontal, 8).frame(height: 28)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .pointTarget("automation|views|new")
+    }
+}
+#endif
 
 /// Above a team's views when the team keeps pinned views with its owners (MEM-11).
 struct TeamViewsLockNotice: View {
@@ -283,33 +326,38 @@ struct TeamViewsLockNotice: View {
     }
 }
 
-private struct DirectoryRow: View {
+private struct ViewRow: View {
+    static let place: CGFloat = 140, owner: CGFloat = 140, changed: CGFloat = 84, star: CGFloat = 20
+
     @Environment(AppModel.self) private var app
     let view: SavedView
+    @State private var hover = false
 
-    private func summaryText(_ v: SavedView, in ws: Workspace) -> String {
-        guard v.kind == .issues else { return PlanningFilterText.summary(v, in: ws) }
-        let filter = ViewJSON.decode(ViewFilter.self, v.filtersJSON) ?? ViewFilter()
-        return filter.directorySummary { c in
+    /// The view's own description, else its filters in words.
+    private func about(_ ws: Workspace) -> String {
+        if let d = view.description, !d.isEmpty { return d }
+        if view.kind == .projects {
+            guard let f = ViewJSON.decode(ProjectFilter.self, view.filtersJSON), !f.isEmpty else { return "All projects" }
+            return PlanningFilterText.summary(view, in: ws)
+        }
+        let filter = ViewJSON.decode(ViewFilter.self, view.filtersJSON) ?? ViewFilter()
+        let text = filter.directorySummary { c in
             let d = app.describe(c)
             return [d.field, d.op, d.value].filter { !$0.isEmpty }.joined(separator: " ")
         }
+        return text.isEmpty ? "All issues" : text
     }
 
     var body: some View {
         let ws = app.workspace
         let v = view
-        let summary = summaryText(v, in: ws)
+        let favorite = ws.favorite(.view, v.id) != nil
         PageRow(height: Tokens.rowHeight, action: { app.go(.view(v.id)) }) {
-            Glyph(name: "layers", size: 15).foregroundStyle(Color(hexString: v.color ?? "#8A8F98"))
-            VStack(alignment: .leading, spacing: 2) {
-                HStack(spacing: 6) {
-                    Text(v.name).font(.inter(13.5, .medium)).foregroundStyle(Color.cText).lineLimit(1)
-                    if !v.shared { badge("Personal") }
-                    if v.isPersonalTeamTab || v.isTeamTab || v.projectId != nil || (v.kind == .projects && v.pinned) { badge("Tab") }
-                    if ws.isFollowingView(v.id) { Glyph(name: "bell", size: 12).foregroundStyle(Color.cText3).help("You follow this view") }
-                }
-                Text(summary.isEmpty ? "All issues" : summary).font(.inter(12)).foregroundStyle(Color.cText3).lineLimit(1)
+            ViewIcon(icon: v.icon, color: v.color)
+            HStack(spacing: 8) {
+                Text(v.name).font(.inter(13.5, .medium)).foregroundStyle(Color.cText).lineLimit(1).layoutPriority(1)
+                if ws.isFollowingView(v.id) { Glyph(name: "bell", size: 12).foregroundStyle(Color.cText3).help("You follow this view") }
+                Text(about(ws)).font(.inter(12.5)).foregroundStyle(Color.cText3).lineLimit(1)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             HStack(spacing: 6) {
@@ -317,36 +365,49 @@ private struct DirectoryRow: View {
                     Image(systemName: "lock").font(.system(size: 12)).foregroundStyle(Color.cText3)
                 } else {
                     switch v.scope {
-                    case .workspace: Glyph(name: "layers", size: 13).foregroundStyle(Color.cText3)
-                    case .team(let t):
-                        #if os(macOS)
-                        if let team = ws.teams[t] { TeamIcon(team: team, size: 14) }
-                        #else
-                        Glyph(name: "users", size: 13).foregroundStyle(Color.cText3)
-                        #endif
+                    case .workspace: Image(systemName: "globe").font(.system(size: 12)).foregroundStyle(Color.cText3)
+                    case .team(let t): if let team = ws.teams[t] { TeamIcon(team: team, size: 14) }
                     case .project: Glyph(name: "box", size: 13).foregroundStyle(Color.cText3)
                     case .initiative: Glyph(name: "target", size: 13).foregroundStyle(Color.cText3)
                     }
                 }
                 Text(v.shared ? ws.scopeName(v) : "Only you").font(.inter(12.5)).foregroundStyle(Color.cText2).lineLimit(1)
             }
-            .frame(width: 150, alignment: .leading)
+            .frame(width: Self.place, alignment: .leading)
             HStack(spacing: 6) {
                 Avatar(user: v.ownerId.flatMap { ws.users[$0] }, size: 16)
                 Text(v.ownerId.flatMap { ws.users[$0]?.name } ?? "Nobody").font(.inter(12.5)).foregroundStyle(Color.cText2).lineLimit(1)
             }
-            .frame(width: 130, alignment: .leading)
+            .frame(width: Self.owner, alignment: .leading)
+            Text(DateText.relative(v.updatedAt)).font(.inter(12.5)).foregroundStyle(Color.cText3).lineLimit(1)
+                .frame(width: Self.changed, alignment: .leading)
+                .help(v.updatedAt.formatted(date: .abbreviated, time: .shortened))
+            Color.clear.frame(width: Self.star, height: 1)
         }
+        // Over the row, so that a click on the star does not open the view.
+        .overlay(alignment: .trailing) {
+            Button { ws.toggleFavorite(.view, v.id) } label: {
+                Group {
+                    if favorite {
+                        Image(systemName: "star.fill").font(.system(size: 12)).foregroundStyle(Color(hexString: "#F2C94C"))
+                    } else {
+                        Glyph(name: "star", size: 14).foregroundStyle(Color.cText3).opacity(hover ? 1 : 0.35)
+                    }
+                }
+                .frame(width: Self.star, height: Self.star).contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .help(favorite ? "Remove from favorites" : "Add to favorites")
+            .accessibilityLabel(favorite ? "Remove from favorites" : "Add to favorites")
+            .padding(.trailing, 12 + Tokens.panelInset)
+        }
+        .onHover { hover = $0 }
         .contextMenu { SavedViewMenuItems(view: v) }
-    }
-
-    private func badge(_ s: String) -> some View {
-        Text(s).font(.inter(11.5, .medium)).foregroundStyle(Color.cText3)
-            .padding(.horizontal, 7).frame(height: 20).overlay(Capsule().strokeBorder(Color.cBorder, lineWidth: 1))
     }
 }
 
-/// What a saved view's menus offer: link, duplicate, follow, tab, sharing, scope, owner, delete.
+/// What a saved view's menus offer: edit, duplicate, link, favorite, follow, tab, scope, owner, delete.
+/// Who sees it is part of editing it ("Save to").
 /// Used by the directory rows and the open view's header menu.
 struct SavedViewMenuItems: View {
     @Environment(AppModel.self) private var app
@@ -358,8 +419,13 @@ struct SavedViewMenuItems: View {
         let mine = v.ownerId != nil && v.ownerId == ws.meId
         let admin = ws.me?.isAdmin == true
         if let lock = ws.teamViewLock(v) { Text(lock) }
-        Button("Copy link") { app.copyViewLink(v.id) }
+        #if os(macOS)
+        if v.projectId == nil, v.initiativeId == nil { Button("Edit view…") { app.editView(v.id) }.disabled(!ws.mayEditView(v)) }
+        #endif
         Button("Duplicate") { if let id = ws.duplicateView(v.id) { app.go(.view(id)) } }
+        Button("Copy link") { app.copyViewLink(v.id) }
+        Button(ws.favorite(.view, v.id) == nil ? "Add to favorites" : "Remove from favorites") { ws.toggleFavorite(.view, v.id) }
+        Divider()
         if v.kind == .issues {
             Button(ws.isFollowingView(v.id) ? "Unsubscribe" : "Subscribe to view") { ws.followView(v.id, !ws.isFollowingView(v.id)) }
             SlackViewMenu(viewId: v.id)
@@ -374,31 +440,32 @@ struct SavedViewMenuItems: View {
             Button(v.isTeamTab ? "Remove from team tabs" : "Show next to team tabs") { ws.setTeamTab(v.id, !v.isTeamTab) }
                 .disabled(lock != nil)
         }
+        #if !os(macOS)
         if mine {
             if v.offersSharingToggle(for: ws.meId) {
                 Button(v.shared ? "Make personal" : (v.teamId == nil ? "Share with workspace" : "Share with team")) { ws.updateView(v.id, shared: !v.shared) }
                     .disabled(lock != nil)
             }
+        }
+        #endif
+        if mine, v.kind == .issues {
             Menu("Move to") {
-                // A project tab moves between projects (or into an initiative); other views
-                // also to the workspace or a team.
-                if v.projectId == nil {
+                // Out of an initiative; a view of the workspace or a team changes place when edited.
+                if v.initiativeId != nil {
                     Button("Workspace") { ws.moveView(v.id, toTeam: nil) }.disabled(v.teamId == nil && v.initiativeId == nil)
                     ForEach(ws.sortedTeams) { t in
                         Button(t.name) { ws.moveView(v.id, toTeam: t.id) }.disabled(v.teamId == t.id && v.initiativeId == nil)
                     }
                 }
-                if v.kind == .issues {
-                    Menu("Project") {
-                        ForEach(ws.sortedProjects) { p in
-                            Button(p.name) { ws.moveView(v.id, toProject: p.id) }.disabled(v.projectId == p.id)
-                        }
+                Menu("Project") {
+                    ForEach(ws.sortedProjects) { p in
+                        Button(p.name) { ws.moveView(v.id, toProject: p.id) }.disabled(v.projectId == p.id)
                     }
-                    if !ws.initiatives.isEmpty {
-                        Menu("Initiative") {
-                            ForEach(ws.initiatives.values.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }) { i in
-                                Button(i.name) { ws.moveView(v.id, toInitiative: i.id) }.disabled(v.initiativeId == i.id)
-                            }
+                }
+                if !ws.initiatives.isEmpty {
+                    Menu("Initiative") {
+                        ForEach(ws.initiatives.values.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }) { i in
+                            Button(i.name) { ws.moveView(v.id, toInitiative: i.id) }.disabled(v.initiativeId == i.id)
                         }
                     }
                 }
@@ -450,7 +517,7 @@ extension AppModel {
         workspace.setPersonalTeamTab(view.id, !view.isPersonalTeamTab)
         if view.kind == .projects && projectUI.viewTab == view.id {
             if view.isPersonalTeamTab { openProjectTab(nil) }
-            else { go(.view(view.id)) }
+            else { go(.projects(team)); openProjectTab(view.id) }
         } else if view.isPersonalTeamTab && destination == .view(view.id) {
             go(.team(team))
         }

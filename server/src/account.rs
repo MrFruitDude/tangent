@@ -7,7 +7,9 @@
 //!   and `avatar_url` (an image they uploaded to `/api/files`). `email` is read-only over sync.
 //! - Changing the sign-in email: `POST /api/account/email` mails a code to the old and to the
 //!   new address; the change applies once both codes are entered (`/api/account/email/confirm`).
-//! - Connected accounts: a person links their GitHub account (OAuth), lists and unlinks it.
+//! - Connected accounts: a person links their GitHub account, with the sign-in their Mac already
+//!   has or a token (`account/github_token.rs`), or in the browser through the workspace's GitHub
+//!   App (OAuth); lists and unlinks it. Linking turns Reviews on and fills it (`reviews/personal.rs`).
 //!   Pull requests they open on GitHub are then attributed to them (`github.rs`). The OAuth
 //!   `state` is bound to the browser that opened the start page (a short-lived HttpOnly cookie),
 //!   so a GitHub consent link sent to someone else cannot attach their account to the sender.
@@ -245,6 +247,10 @@ pub fn migrate(conn: &Connection) -> rusqlite::Result<()> {
     if !has_column(&tx, "identity_links", "browser_hash")? {
         // Links started before browser binding cannot finish: they have no cookie to match.
         tx.execute_batch("DELETE FROM identity_links; ALTER TABLE identity_links ADD COLUMN stage TEXT NOT NULL DEFAULT 'state'; ALTER TABLE identity_links ADD COLUMN browser_hash TEXT;")?;
+    }
+    // How they signed in: `gh` (the GitHub CLI's), `token` (pasted) or `app` (in the browser).
+    if !has_column(&tx, "user_identities", "via")? {
+        tx.execute_batch("ALTER TABLE user_identities ADD COLUMN via TEXT")?;
     }
     let missing: Vec<String> =
         tx.prepare("SELECT id FROM users WHERE handle IS NULL AND kind = 'person' ORDER BY created_at")?.query_map([], |r| r.get(0))?.collect::<Result<_, _>>()?;
@@ -805,6 +811,7 @@ impl GithubOAuth {
 }
 
 pub(crate) mod github_setup;
+pub(crate) mod github_token;
 
 const LINK_TTL_MS: i64 = 10 * 60 * 1000;
 
@@ -817,13 +824,25 @@ fn github_oauth(st: &AuthState) -> Option<GithubOAuth> {
 
 fn identities_json(conn: &Connection, user: &str) -> rusqlite::Result<Json> {
     let list: Vec<Json> = conn
-        .prepare("SELECT id, provider, login, created_at FROM user_identities WHERE user_id = ?1 ORDER BY provider, created_at")?
-        .query_map([user], |r| Ok(json!({ "id": r.get::<_, String>(0)?, "provider": r.get::<_, String>(1)?, "login": r.get::<_, String>(2)?, "created_at": r.get::<_, String>(3)? })))?
+        .prepare(
+            "SELECT i.id, i.provider, i.login, i.created_at, i.via, c.status FROM user_identities i
+             LEFT JOIN integration_connections c ON i.provider = 'github' AND c.provider = 'github_user' AND c.user_id = i.user_id AND lower(COALESCE(c.account, 'github.com')) = 'github.com'
+             WHERE i.user_id = ?1 ORDER BY i.provider, i.created_at",
+        )?
+        .query_map([user], |r| {
+            let status = r.get::<_, Option<String>>(5)?;
+            Ok(json!({
+                "id": r.get::<_, String>(0)?, "provider": r.get::<_, String>(1)?, "login": r.get::<_, String>(2)?, "created_at": r.get::<_, String>(3)?, "via": r.get::<_, Option<String>>(4)?,
+                // `reconnect`: GitHub refused the sign-in, or none was kept.
+                "status": if status.as_deref() == Some("active") { "connected" } else { "reconnect" },
+            }))
+        })?
         .collect::<Result<_, _>>()?;
     Ok(Json::Array(list))
 }
 
-/// `GET /api/account/identities`: `{identities: [{id, provider, login, created_at}], providers}`.
+/// `GET /api/account/identities`: `{identities: [{id, provider, login, created_at, via, status}],
+/// providers}`. `token`: this server takes a sign-in the person already has.
 pub async fn list_identities(State(st): State<AuthState>, headers: HeaderMap) -> Response {
     let user = match signed_in(&st.store, &headers) {
         Ok(u) => u,
@@ -834,7 +853,7 @@ pub async fn list_identities(State(st): State<AuthState>, headers: HeaderMap) ->
             StatusCode::OK,
             json!({
                 "identities": list,
-                "providers": [{ "provider": "github", "name": "GitHub", "available": github_oauth(&st).is_some(),
+                "providers": [{ "provider": "github", "name": "GitHub", "available": github_oauth(&st).is_some(), "token": true,
                                 "purpose": "Pull requests and comments you make on GitHub show as yours." }],
             }),
         ),
@@ -885,7 +904,7 @@ pub async fn start_github(State(st): State<AuthState>, headers: HeaderMap) -> Re
         Err(r) => return r,
     };
     if github_oauth(&st).is_none() {
-        return error(StatusCode::SERVICE_UNAVAILABLE, "GitHub accounts can't be connected: set TANGENT_GITHUB_CLIENT_ID and TANGENT_GITHUB_CLIENT_SECRET");
+        return error(StatusCode::SERVICE_UNAVAILABLE, "Signing in through the browser isn’t set up here. Connect with your Mac’s GitHub sign-in or a token instead.");
     }
     issue_ticket(&st, &user, false)
 }
@@ -1096,7 +1115,6 @@ fn consume_state(st: &AuthState, headers: &HeaderMap, state: &str, stage: &str) 
 }
 
 async fn finish_github(st: &AuthState, gh: &GithubOAuth, headers: &HeaderMap, q: &HashMap<String, String>, user: &str, verifier: &str) -> Response {
-    let now = st.store.now_ms();
     let Some(code) = q.get("code").filter(|s| !s.is_empty() && !q.contains_key("error")) else {
         return notice(st, StatusCode::BAD_REQUEST, "GitHub authorization cancelled", "You can try again from Tangent’s settings.");
     };
@@ -1105,39 +1123,61 @@ async fn finish_github(st: &AuthState, gh: &GithubOAuth, headers: &HeaderMap, q:
         Ok(v) => v,
         Err(e) => return notice(st, StatusCode::BAD_GATEWAY, "Couldn't connect GitHub", &format!("{e}. Start again from Tangent's settings.")),
     };
-    let origin = crate::audit::Origin::from_headers(headers);
     let domain = reqwest::Url::parse(&gh.web_url).ok().and_then(|u| u.host_str().map(str::to_ascii_lowercase)).unwrap_or_else(|| "github.com".into());
-    let (Ok(key), Ok(creds)) = (crate::connections::key(&st.store), crate::pr_detail::user_credentials(&st.store, &token, Some(&login))) else {
-        return notice(st, StatusCode::INTERNAL_SERVER_ERROR, "Couldn’t save GitHub access", "Check server credential storage and try again.");
-    };
+    match save_identity(st, headers, &user, &Linked { external: &external, login: &login, token: &token, domain: &domain, via: "app" }) {
+        Ok(true) => github_setup::connected(st, &user, &login),
+        Ok(false) => notice(st, StatusCode::CONFLICT, "Already connected", &format!("The GitHub account {login} is connected to someone else in this workspace.")),
+        Err(_) => notice(st, StatusCode::INTERNAL_SERVER_ERROR, "Couldn’t save GitHub access", "Check server credential storage and try again."),
+    }
+}
+
+/// A GitHub account GitHub confirmed, with its token response.
+struct Linked<'a> {
+    external: &'a str,
+    login: &'a str,
+    token: &'a Json,
+    domain: &'a str,
+    via: &'a str,
+}
+
+/// Link the account and seal its sign-in, together; then Reviews turns on and fills by itself.
+/// `false`: someone else here has that GitHub account.
+fn save_identity(st: &AuthState, headers: &HeaderMap, user: &str, new: &Linked<'_>) -> anyhow::Result<bool> {
+    let now = st.store.now_ms();
+    let origin = crate::audit::Origin::from_headers(headers);
+    let key = crate::connections::key(&st.store)?;
+    let creds = crate::pr_detail::user_credentials(&st.store, new.token, Some(new.login))?;
     let saved = st.store.with_conn(|c| -> anyhow::Result<bool> {
         let tx = c.unchecked_transaction()?;
-        anyhow::ensure!(crate::auth::role_of(&tx, &user)?.is_some(), "inactive user");
+        anyhow::ensure!(crate::auth::role_of(&tx, user)?.is_some(), "inactive user");
+        let other: i64 =
+            tx.query_row("SELECT COUNT(*) FROM user_identities WHERE provider = 'github' AND external_id = ?1 AND user_id != ?2", params![new.external, user], |r| r.get(0))?;
+        if other > 0 {
+            return Ok(false);
+        }
         crate::connections::save_in(
             &tx,
             &key,
             &crate::time::format_ts(now),
-            &crate::connections::NewConnection { provider: crate::pr_detail::USER_PROVIDER, user_id: Some(&user), account: Some(&domain), credentials: &creds, created_by: &user },
+            &crate::connections::NewConnection { provider: crate::pr_detail::USER_PROVIDER, user_id: Some(user), account: Some(new.domain), credentials: &creds, created_by: user },
         )?;
-        let other: i64 =
-            tx.query_row("SELECT COUNT(*) FROM user_identities WHERE provider = 'github' AND external_id = ?1 AND user_id != ?2", params![external, user], |r| r.get(0))?;
-        if other > 0 {
-            return Ok(false);
-        }
-        tx.execute("DELETE FROM user_identities WHERE user_id = ?1 AND provider = 'github'", [&user])?;
+        tx.execute("DELETE FROM user_identities WHERE user_id = ?1 AND provider = 'github'", [user])?;
         tx.execute(
-            "INSERT INTO user_identities (id, user_id, provider, external_id, login, created_at) VALUES (?1, ?2, 'github', ?3, ?4, ?5)",
-            params![uuid::Uuid::new_v4().to_string(), user, external, login, crate::time::format_ts(now)],
+            "INSERT INTO user_identities (id, user_id, provider, external_id, login, created_at, via) VALUES (?1, ?2, 'github', ?3, ?4, ?5, ?6)",
+            params![uuid::Uuid::new_v4().to_string(), user, new.external, new.login, crate::time::format_ts(now), new.via],
         )?;
-        crate::audit::log(&tx, &origin, now, "account.identity_linked", Some(&user), Some(("user", &user)), json!({ "provider": "github", "login": login }))?;
+        crate::audit::log(&tx, &origin, now, "account.identity_linked", Some(user), Some(("user", user)), json!({ "provider": "github", "login": new.login, "via": new.via }))?;
         tx.commit()?;
         Ok(true)
-    });
-    match saved {
-        Ok(true) => github_setup::connected(st, &user, &login),
-        Ok(false) => notice(st, StatusCode::CONFLICT, "Already connected", &format!("The GitHub account {login} is connected to someone else in this workspace.")),
-        Err(e) => internal(e),
+    })?;
+    if saved {
+        crate::reviews::personal::connected(&st.store, user)?;
+        let (store, user) = (st.store.clone(), user.to_string());
+        tokio::spawn(async move {
+            let _ = crate::reviews::personal::sync(&store, &user, 0).await;
+        });
     }
+    Ok(saved)
 }
 
 /// `DELETE /api/account/identities/{id}`: unlink one of your own connected accounts.
@@ -1161,6 +1201,11 @@ pub async fn unlink_identity(State(st): State<AuthState>, headers: HeaderMap, Pa
         tx.commit()?;
         Ok(Some(list))
     });
+    if matches!(out, Ok(Some(_)))
+        && let Err(e) = crate::reviews::personal::disconnected(&st.store, &user)
+    {
+        return internal(e);
+    }
     match out {
         Ok(Some(list)) => reply(StatusCode::OK, json!({ "identities": list })),
         Ok(None) => error(StatusCode::NOT_FOUND, "no such connected account"),

@@ -79,7 +79,7 @@ public enum ProjectGraph {
     /// in the project and not canceled; `weight` turns an event into points or one issue.
     public static func weekly(_ events: [ProgressEvent], start: Date? = nil, now: Date, calendar: Calendar,
                               weight: (ProgressEvent) -> Double = { _ in 1 }) -> [ProjectWeek] {
-        let sorted = events.filter { $0.at <= now }.sorted { $0.at < $1.at }
+        let sorted = events.filter { $0.at <= now && $0.at > .distantPast }.sorted { $0.at < $1.at }
         guard let first = [sorted.first?.at, start].compactMap({ $0 }).min(), first <= now,
               var week = calendar.dateInterval(of: .weekOfYear, for: first)?.start else { return [] }
         var state: [String: ProgressEvent] = [:]
@@ -101,6 +101,43 @@ public enum ProjectGraph {
             }
             out.append(p)
             week = next
+        }
+        return out
+    }
+
+    /// Up to this much history the graph draws a point per day; after it, one per week.
+    public static let dailyWithin: TimeInterval = 8 * 7 * 86_400
+
+    /// What the graph draws: the state at the end of every day (young project) or week, and now.
+    /// It opens with an empty point where the work began, so that even one day of history is a
+    /// line that rises instead of a dot.
+    public static func series(_ events: [ProgressEvent], start: Date? = nil, now: Date, calendar: Calendar,
+                              weight: (ProgressEvent) -> Double = { _ in 1 }) -> [ProjectWeek] {
+        // Events without a readable time would stretch the graph over centuries.
+        let sorted = events.filter { $0.at <= now && $0.at > .distantPast }.sorted { $0.at < $1.at }
+        guard let first = sorted.first?.at else { return [] }
+        // A start date before the first issue is a flat lead-in; keep it to a month.
+        let begin = max(min(first, start ?? first), first.addingTimeInterval(-30 * 86_400))
+        let daily = now.timeIntervalSince(begin) <= dailyWithin
+        let unit: Calendar.Component = daily ? .day : .weekOfYear
+        guard var bucket = calendar.dateInterval(of: unit, for: begin)?.start else { return [] }
+        var out = [ProjectWeek(start: bucket, at: bucket, scope: 0, started: 0, completed: 0)]
+        var state: [String: ProgressEvent] = [:]
+        var i = 0
+        while bucket < now, let next = calendar.date(byAdding: unit, value: 1, to: bucket) {
+            while i < sorted.count, sorted[i].at < next {
+                state[sorted[i].issueId] = sorted[i]
+                i += 1
+            }
+            var p = ProjectWeek(start: bucket, at: min(next, now), scope: 0, started: 0, completed: 0)
+            for e in state.values where e.inScope && !e.canceled {
+                let w = weight(e)
+                p.scope += w
+                if e.started || e.completed { p.started += w }
+                if e.completed { p.completed += w }
+            }
+            out.append(p)
+            bucket = next
         }
         return out
     }
@@ -146,7 +183,7 @@ public enum ProjectGraph {
     }
 }
 
-/// One assignee's or label's share of a project's work.
+/// One assignee's, label's or cycle's share of a project's work.
 public struct ProgressShare: Hashable, Sendable, Identifiable {
     /// The user or label id; `nil` for unassigned issues, or issues without a label.
     public var key: String?
@@ -157,19 +194,19 @@ public struct ProgressShare: Hashable, Sendable, Identifiable {
 }
 
 public enum ProgressBreakdown: String, CaseIterable, Sendable {
-    case assignees, labels
-    public var title: String { self == .assignees ? "Assignees" : "Labels" }
+    case assignees, labels, cycles
+    public var title: String { rawValue.capitalized }
 
     /// The Issues tab filter a breakdown row opens: exactly that one assignee or label (nil:
     /// none), replacing whatever the tab was filtered by.
     public func filter(_ key: String?) -> ViewFilter {
-        ViewFilter(conditions: [FilterCondition(self == .assignees ? .assignee : .label, .in, [key])])
+        ViewFilter(conditions: [FilterCondition(self == .assignees ? .assignee : self == .labels ? .label : .cycle, .in, [key])])
     }
 }
 
-/// The graph's time axis: from the first week to an end that leaves the history at least
-/// about half the width. The end is the later of the pessimistic prediction and a few weeks
-/// after now, plus the target date when it fits; a target further out is drawn as an
+/// The graph's time axis: from the first day to an end that leaves the history at least about a
+/// third of the width. The end is the later of the pessimistic prediction and the target date
+/// when they fit; a target further out is drawn as an
 /// off-chart marker instead of stretching the axis.
 public struct ProjectGraphAxis: Hashable, Sendable {
     public var start: Date
@@ -177,22 +214,22 @@ public struct ProjectGraphAxis: Hashable, Sendable {
     /// The target date lies past `end` (show it as a label at the edge, not a rule).
     public var targetBeyond: Bool
 
-    /// Weeks shown after now at least, whatever the history.
-    public static let minimumAhead: TimeInterval = 3 * 7 * 86_400
+    /// How much longer than the history the time ahead may be: the history keeps a third.
+    public static let aheadPerHistory = 2.0
     /// Never more than half a year ahead.
     public static let maximumAhead: TimeInterval = 26 * 7 * 86_400
     /// Room after the last mark.
-    public static let padding: TimeInterval = 3 * 86_400
+    public static let padding = 0.04
 
     public init(start: Date, now: Date, target: Date?, prediction: ProjectPrediction?) {
         let history = max(0, now.timeIntervalSince(start))
-        // The future (with its padding) may be as long as the history, so the history keeps
-        // half; but always a few weeks, and never more than half a year.
-        let room = min(max(history, Self.minimumAhead + Self.padding), Self.maximumAhead)
-        var ahead = Self.minimumAhead
+        // Nothing ahead to show: the history takes the whole width, however short it is.
+        var ahead: TimeInterval = 0
         if let p = prediction { ahead = max(ahead, p.pessimistic.timeIntervalSince(now)) }
         if let t = target { ahead = max(ahead, t.timeIntervalSince(now)) }
-        let end = now.addingTimeInterval(min(ahead + Self.padding, room))
+        let shown = min(ahead, min(history * Self.aheadPerHistory, Self.maximumAhead))
+        // At least an hour, so that a project from this minute still has an axis.
+        let end = now.addingTimeInterval(max(shown + (history + shown) * Self.padding, 3_600))
         self.start = start
         self.end = end
         self.targetBeyond = target.map { $0 > end } ?? false
@@ -207,7 +244,30 @@ public struct ProjectGraphAxis: Hashable, Sendable {
     }
 }
 
+/// Where the completed line may go from here: between the faster and the slower pace, up to the
+/// scope, cut off at the axis.
+public struct ProjectFan: Hashable, Sendable {
+    public struct Edge: Hashable, Sendable { public var at: Date; public var low: Double; public var high: Double }
+    public var edges: [Edge]
+
+    public init(_ p: ProjectPrediction, axis: ProjectGraphAxis, now: Date, completed: Double, scope: Double) {
+        func value(_ at: Date, reaching end: Date) -> Double {
+            let span = end.timeIntervalSince(now)
+            return span <= 0 ? scope : completed + (scope - completed) * min(1, max(0, at.timeIntervalSince(now) / span))
+        }
+        let times = [now, axis.clamp(p.optimistic), axis.clamp(p.pessimistic)].sorted()
+        var out: [Edge] = []
+        for t in times where out.last?.at != t { out.append(Edge(at: t, low: value(t, reaching: p.pessimistic), high: value(t, reaching: p.optimistic))) }
+        edges = out
+    }
+}
+
 extension Workspace {
+    /// Changes when the graph of these issues could: their number and the last change to one.
+    public func graphStamp(_ issues: [Issue]) -> String {
+        "\(issues.count)|\(issues.map(\.updatedAt.timeIntervalSince1970).max() ?? 0)"
+    }
+
     /// How much one issue weighs in a project's graph: its estimate (with the team's blank
     /// rule) when any of the project's teams uses estimates, else one issue.
     public func graphWeight(_ projectIssues: [Issue]) -> (ProgressEvent) -> Double {
@@ -217,18 +277,24 @@ extension Workspace {
         return { e in Double(e.estimate ?? (teamOf[e.issueId].flatMap { blankAsOne[$0] } == true ? 1 : 0)) }
     }
 
-    /// Completion per assignee or per label over a project's issues (canceled ones left out),
+    /// Completion per assignee, label or cycle over a project's issues (canceled ones left out),
     /// biggest first; an issue with two labels counts under both.
     public func progressBreakdown(project projectId: String, by kind: ProgressBreakdown) -> [ProgressShare] {
         let list = issues(inProject: projectId).filter { states[$0.stateId]?.type != .canceled }
         let points = usesEstimates(list)
+        func known(_ ids: [String]) -> [String?] {
+            let left = Set(ids).filter { labels[$0] != nil }
+            return left.isEmpty ? [nil] : left.map(Optional.some)
+        }
         var shares: [String: ProgressShare] = [:]
         for issue in list {
             let w = points ? Double(estimateSettings(team: issue.teamId).points(issue.estimate)) : 1
             let done = states[issue.stateId]?.type == .completed
             let keys: [String?] = switch kind {
             case .assignees: [issue.assigneeId]
-            case .labels: issue.labelIds.isEmpty ? [nil] : issue.labelIds.filter { labels[$0] != nil }.map { Optional($0) }
+            // Labels that are gone don't count: the issue then has none.
+            case .labels: known(issue.labelIds)
+            case .cycles: [issue.cycleId.flatMap { cycles[$0] == nil ? nil : $0 }]
             }
             for k in keys {
                 var s = shares[k ?? "-"] ?? ProgressShare(key: k, done: 0, total: 0)

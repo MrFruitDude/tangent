@@ -785,11 +785,11 @@ public enum AutomationRunSection: String, Sendable, Hashable {
 extension Workspace {
     /// Every automation I can see (`automations` rows in the replica).
     public var automations: [AutomationRecord] {
-        indexed("automations") { rawRows(AutomationRecord.entity).values.compactMap(AutomationRecord.init(row:)) }
+        indexed("automations", on: [AutomationRecord.entity]) { rawRows(AutomationRecord.entity).values.compactMap(AutomationRecord.init(row:)) }
     }
 
     public var automationRuns: [AutomationRun] {
-        indexed("automation_runs") { rawRows(AutomationRun.entity).values.compactMap(AutomationRun.init(row:)) }
+        indexed("automation_runs", on: [AutomationRun.entity]) { rawRows(AutomationRun.entity).values.compactMap(AutomationRun.init(row:)) }
     }
 
     /// One automation. Reads `revision`, so views that show it redraw when it syncs.

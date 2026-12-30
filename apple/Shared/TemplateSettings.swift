@@ -447,7 +447,7 @@ struct TemplateDueDateChip: View {
         }
         .buttonStyle(.plain)
         .help("Due date the issue starts with")
-        .popover(isPresented: $open) {
+        .panelPopover(isPresented: $open) {
             VStack(alignment: .leading, spacing: 8) {
                 DatePicker("", selection: Binding(get: { dueDate.flatMap { DueBadge.parseDay($0) } ?? Date() }, set: { onPick($0) }),
                            displayedComponents: .date)

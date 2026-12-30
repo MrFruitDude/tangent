@@ -1019,14 +1019,14 @@ extension FilterCondition {
             let ids = Set(facts.compactMap { f -> String? in field == .release ? f.release : field == .releasePipeline ? f.pipeline : f.stage })
             return ids.isEmpty ? [nil] : ids.sorted().map { $0 }
         case .subscriber:
-            let followers = ws.indexed("followers") { Dictionary(grouping: ws.subscriptions.values, by: \.issueId).mapValues { $0.map(\.userId) } }
+            let followers = ws.indexed("followers", on: [IssueSubscription.entity]) { Dictionary(grouping: ws.subscriptions.values, by: \.issueId).mapValues { $0.map(\.userId) } }
             return followers[issue.id].map { $0.map { $0 } } ?? [nil]
         case .relation:
             let tags = ws.indexed("relationTags") { ws.relationTags() }
             return tags[issue.id].map { $0.sorted().map { $0 } } ?? [nil]
         case .link:
             // Suggested and dismissed pull request matches are not linked yet (or ever).
-            let kinds = ws.indexed("attachmentKinds") { Dictionary(grouping: ws.attachments.values.filter(\.isLinked), by: \.issueId).mapValues { Set($0.map(\.kind.rawValue)) } }
+            let kinds = ws.indexed("attachmentKinds", on: [Attachment.entity]) { Dictionary(grouping: ws.attachments.values.filter(\.isLinked), by: \.issueId).mapValues { Set($0.map(\.kind.rawValue)) } }
             return kinds[issue.id].map { $0.sorted().map { $0 } } ?? [nil]
         case .source:
             return ws.linkSources[issue.id].map { $0.sorted().map { $0 } } ?? [nil]

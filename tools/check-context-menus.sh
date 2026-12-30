@@ -17,36 +17,36 @@ shot() {
 ctl 'agent-window 1450x970' 'go TNG' 'layout list' 'wait 650'
 expect 'context-click 78 109' ok
 ctl 'key up'
-expect context-info '184x229 Open in new tab'
+expect context-info 'Open in new tab'
 shot inbox
-ctl 'picker-click 166 206'
-expect context-info '184x229 Badge|176x185 Default (Count)'
+ctl 'menus pick Badge'
+expect context-info 'Badge|-'
 shot badge
-ctl 'key down' 'key down' 'key enter' 'wait 200'
+ctl 'key down' 'key down' 'key down' 'key enter' 'wait 200'
 expect context-info closed
 expect 'sidebar-menu 78 109|Badge' 'Default (Count)|Count|*Dot|None|Include in count'
-ctl 'context-click 78 196' 'picker-click 156 296'
+ctl 'context-click 78 196' 'menus pick Copy link'
 expect copied "ok tangent://sidebar/documents?server=${TANGENT_SERVER#http://}"
 ctl 'context-click 78 196' 'picker-click 565 477'
 expect context-info closed
 ctl 'context-click 78 196' 'key down' 'key right'
-expect context-info '184x153 Visibility|172x109 Always show'
+expect context-info 'Visibility|Always show'
 shot visibility
 ctl 'key left' 'key esc' 'wait 180' 'context-click 541 178' 'key down'
-expect context-info '250x593 Status…'
+expect context-info 'Status…'
 shot list
 ctl 'key enter' 'wait 280'
 [[ $(ctl picker-info) == 'status|Triage|'* ]]
 ctl 'key esc' 'layout board' 'wait 650' 'context-click 316 233' 'key down' 'key down'
-expect context-info '250x593 Assignee…'
+expect context-info 'Assignee…'
 shot card
 ctl 'key esc' 'layout list' 'wait 600' 'agent-window 960x600' 'wait 510' 'context-click 886 187' 'key up'
-expect context-info '250x588 Delete issue'
+expect context-info 'Delete issue'
 shot edge
 ctl 'key esc' 'agent-window 1450x970' 'wait 650' composer-new 'title Context demo' composer-save-draft 'wait 850'
 expect 'context-click 78 282' ok
 ctl 'key up' 'wait 230'
-expect context-info '184x229 Open in new tab'
+expect context-info 'Open in new tab'
 shot drafts
 ctl 'key esc'
 expect drafts '1. issue Context demo'

@@ -1,5 +1,6 @@
 import SwiftUI
 import CoreText
+import os
 import TangentKit
 
 #if os(macOS)
@@ -115,11 +116,12 @@ enum Tokens {
 /// The least backing scale of the displays the app can draw on, read through Core Graphics
 /// (safe off the main actor) and kept for a second, since every divider asks for it.
 enum DisplayScale {
-    nonisolated(unsafe) private static var cached: (at: TimeInterval, scale: CGFloat) = (0, 2)
+    private static let cached = OSAllocatedUnfairLock<(at: TimeInterval, scale: CGFloat)>(initialState: (0, 2))
 
     static var least: CGFloat {
         let now = Date.timeIntervalSinceReferenceDate
-        if now - cached.at < 1 { return cached.scale }
+        let last = cached.withLock { $0 }
+        if now - last.at < 1 { return last.scale }
         #if os(macOS)
         var ids = [CGDirectDisplayID](repeating: 0, count: 16)
         var count: UInt32 = 0
@@ -132,7 +134,7 @@ enum DisplayScale {
         #else
         let scale: CGFloat = 2
         #endif
-        cached = (now, scale)
+        cached.withLock { [scale] in $0 = (now, scale) }
         return scale
     }
 }
@@ -179,13 +181,13 @@ extension Color {
     private static func themed(_ token: PlatformColor) -> Color {
         let rev = ThemeRevision.shared.value
         let key = ObjectIdentifier(token)
-        if let c = ThemeRevision.cache[key], c.rev == rev { return c.color }
+        if let c = ThemeRevision.cache.withLock({ $0[key] }), c.rev == rev { return c.color }
         #if os(macOS)
         let color = Color(nsColor: NSColor(name: nil) { _ in token })
         #else
         let color = Color(uiColor: UIColor { token.resolvedColor(with: $0) })
         #endif
-        ThemeRevision.cache[key] = (rev, color)
+        ThemeRevision.cache.withLock { $0[key] = (rev, color) }
         return color
     }
 }
@@ -195,7 +197,8 @@ extension Color {
 final class ThemeRevision {
     nonisolated(unsafe) static let shared = ThemeRevision()
     var value = 0
-    @ObservationIgnored nonisolated(unsafe) static var cache: [ObjectIdentifier: (rev: Int, color: Color)] = [:]
+    /// Locked: SwiftUI also asks for colours on its render thread.
+    static let cache = OSAllocatedUnfairLock<[ObjectIdentifier: (rev: Int, color: Color)]>(initialState: [:])
 }
 
 /// Inter, bundled under the SIL Open Font License. Falls back to the system font.
@@ -249,14 +252,14 @@ enum DateText {
         return f
     }()
 
-    nonisolated(unsafe) private static var shortCache: [Int: String] = [:]
+    private static let shortCache = OSAllocatedUnfairLock<[Int: String]>(initialState: [:])
 
     /// "Dec 7", memoised per calendar day (row models call this thousands of times).
     static func short(_ d: Date) -> String {
         let day = Int((d.timeIntervalSince1970 + Double(TimeZone.current.secondsFromGMT(for: d))) / 86_400)
-        if let s = shortCache[day] { return s }
+        if let s = shortCache.withLock({ $0[day] }) { return s }
         let s = short.string(from: d)
-        shortCache[day] = s
+        shortCache.withLock { $0[day] = s }
         return s
     }
     static func relative(_ d: Date) -> String {

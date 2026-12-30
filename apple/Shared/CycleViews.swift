@@ -319,6 +319,42 @@ struct CycleControls: View {
     }
 }
 
+/// A team without cycles: how long one is, and one button that starts them.
+struct CycleStart: View {
+    @Environment(AppModel.self) private var app
+    let teamId: String
+
+    var body: some View {
+        let ws = app.workspace
+        let team = ws.teams[teamId]
+        let parent = team?.parentTeamId.flatMap { ws.teams[$0] }
+        let may = team.map { TeamRules.mayEdit(ws, team: $0, area: .settings) } ?? false
+        if let parent {
+            PageEmpty(glyph: "rotate-ccw", title: "\(team?.name ?? "This team") follows \(parent.name)’s cycles",
+                      detail: "They start here as soon as \(parent.name) has cycles.", art: .cycles, actionTitle: "Open \(parent.name)’s cycles") { app.go(.cycles(parent.id)) }
+        } else if !may {
+            PageEmpty(glyph: "rotate-ccw", title: "\(team?.name ?? "This team") has no cycles yet",
+                      detail: "A cycle is a fixed stretch of work, such as two weeks. A team owner can start them.", art: .cycles)
+        } else {
+            let weeks = team?.cycleDurationWeeks ?? 2
+            PageEmpty(glyph: "rotate-ccw", title: "Work in cycles",
+                      detail: "A cycle is a fixed stretch of work. Pick a length: the first one starts on \(startDay(team)), new ones follow by themselves, and unfinished issues move along.",
+                      art: .cycles,
+                      secondaryTitle: team?.showsCycles == true ? "Hide cycles" : nil,
+                      secondaryAction: { ws.updateTeam(teamId, ["cycles_enabled": .bool(false)]); app.go(.team(teamId)) },
+                      footer: AnyView(SideTabs(kinds: [1, 2, 3, 4], title: { $0 == 1 ? "1 week" : "\($0) weeks" },
+                                               picked: Binding(get: { weeks }, set: { ws.updateTeam(teamId, ["cycle_duration_weeks": .number(Double($0))]) }))),
+                      actionTitle: "Start cycles") { ws.updateTeam(teamId, ["cycles_enabled": .bool(true)]) }
+        }
+    }
+
+    private func startDay(_ team: Team?) -> String {
+        let names = Calendar(identifier: .gregorian).weekdaySymbols
+        let day = team?.cycleStartDay ?? 1
+        return names.indices.contains(day) ? names[day] : names[1]
+    }
+}
+
 struct CyclesPage: View {
     @Environment(AppModel.self) private var app
     @Environment(\.openDestination) private var openDestination
@@ -347,9 +383,7 @@ struct CyclesPage: View {
             } trailing: { CycleControls(teamId: teamId) }
             #endif
             if team?.cyclesEnabled != true && all.isEmpty {
-                PageEmpty(glyph: "rotate-ccw", title: "Cycles are off for \(team?.name ?? "this team")",
-                          detail: "Cycles are repeating time-boxes. Turn them on and Tangent creates the current and upcoming ones, and moves unfinished issues on when a cycle ends.",
-                          art: .cycles, actionTitle: "Turn on cycles") { ws.updateTeam(teamId, ["cycles_enabled": .bool(true)]) }
+                CycleStart(teamId: teamId)
             } else {
                 ScrollView {
                     #if os(macOS)
@@ -480,7 +514,7 @@ struct CyclesPage: View {
     }
 
     private func subtitle(_ team: Team?) -> String {
-        guard let team, team.cyclesEnabled else { return "Cycles are off" }
+        guard let team, team.cyclesEnabled else { return "No cycles" }
         let w = team.cycleDurationWeeks
         let cool = team.cycleCooldownWeeks
         let follows = CycleActions.scheduleParent(app.workspace, team.id).map { " · on \($0.name)'s schedule" } ?? ""
@@ -1090,7 +1124,7 @@ private struct FirstStartControl: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .popover(isPresented: open) {
+        .panelPopover(isPresented: open) {
             VStack(alignment: .leading, spacing: 8) {
                 DatePicker("", selection: Binding(
                     get: { current ?? Date() },

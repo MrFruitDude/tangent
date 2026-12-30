@@ -17,6 +17,9 @@ extension Workspace {
         guard !query.isEmpty || live != nil else { return .empty }
         searchIndex.refresh(self)
         let index = searchIndex
+        // Titles and labels answer at once; what is in descriptions and comments joins when the
+        // server's answer arrives (`textRevision`).
+        let remote = query.isEmpty ? nil : matches(TextQuery(query))
         var tiers: [String: SearchHit.Tier] = [:]
 
         if query.isEmpty {
@@ -26,20 +29,22 @@ extension Workspace {
             // Every term and phrase must match somewhere in the issue.
             var candidates: Set<String>?
             var termWords: [Set<String>] = []
-            for term in query.terms {
+            for (n, term) in query.terms.enumerated() {
                 let words = index.words(matching: term)
                 termWords.append(words)
-                let found = index.issues(with: words)
+                var found = index.issues(with: words)
+                if let remote { found.formUnion(remote.issues.filter { $0.value.terms.contains(n) }.keys) }
                 candidates = candidates.map { $0.intersection(found) } ?? found
             }
-            for phrase in query.phrases {
+            for (n, phrase) in query.phrases.enumerated() {
                 var found: Set<String>?
                 for w in phrase { let p = index.issues(withWord: w); found = found.map { $0.intersection(p) } ?? p }
                 let needle = " " + phrase.joined(separator: " ") + " "
-                let verified = (found ?? []).filter { id in
+                var verified = (found ?? []).filter { id in
                     guard let d = index.docs[id] else { return false }
                     return d.titleNorm.contains(needle) || d.bodyNorm.contains(needle) || d.commentsNorm.contains(needle) || d.labelsNorm.contains(needle)
                 }
+                if let remote { verified.formUnion(remote.issues.filter { $0.value.phrases.contains(n) }.keys) }
                 candidates = candidates.map { $0.intersection(verified) } ?? Set(verified)
             }
             for id in candidates ?? [] where tiers[id] == nil {
@@ -82,7 +87,7 @@ extension Workspace {
         }
         let hits = matched.prefix(min(limit, Self.searchCap)).map { _, _, tier, issue in
             let ranges = tier == .identifier ? [] : Self.highlights(in: issue.title, query: query, index: index)
-            let snippet = tier == .content && !query.isEmpty && ranges.isEmpty ? self.snippet(issue, query, index) : nil
+            let snippet = tier == .content && !query.isEmpty && ranges.isEmpty ? self.snippet(issue, query, index, remote?.issues[issue.id]) : nil
             return SearchHit(issue: issue, tier: tier, titleRanges: ranges, snippet: snippet)
         }
         return SearchResults(hits: Array(hits), total: matched.count)
@@ -191,9 +196,10 @@ extension Workspace {
     }
 
     /// The first line of description, else comment, where the query matches.
-    private func snippet(_ issue: Issue, _ query: SearchQuery, _ index: SearchIndex) -> SearchHit.Snippet? {
+    private func snippet(_ issue: Issue, _ query: SearchQuery, _ index: SearchIndex, _ found: TextMatches.Match?) -> SearchHit.Snippet? {
         let sources: [(SearchHit.Snippet.Source, String)] = [(.description, issue.description), (.comment, index.docs[issue.id]?.commentText ?? ""),
-                                                             (.caption, index.docs[issue.id]?.captionText ?? "")]
+                                                             (.caption, index.docs[issue.id]?.captionText ?? ""),
+                                                             (found?.source ?? .description, found?.text ?? "")]
         for (source, text) in sources where !text.isEmpty {
             for line in text.split(whereSeparator: \.isNewline) {
                 let s = String(line)
@@ -214,6 +220,65 @@ extension Workspace {
     }
 }
 
+/// Text the server is asked to find in descriptions, comments, captions and pages: words and
+/// phrases by the rules of `SearchQuery`, or one literal string.
+struct TextQuery: Hashable, Sendable {
+    var terms: [String] = []
+    var phrases: [[String]] = []
+    var contains: String?
+
+    init(_ q: SearchQuery) { terms = q.terms; phrases = q.phrases }
+    init(containing text: String) { contains = text }
+}
+
+/// The issues and pages it found.
+struct TextMatches: Sendable {
+    struct Match: Sendable {
+        /// Which terms and phrases of the query the text has, by position.
+        var terms: Set<Int> = [], phrases: Set<Int> = []
+        var source: SearchHit.Snippet.Source = .description
+        var text = ""
+    }
+    var issues: [String: Match] = [:]
+    var documents: [String: Match] = [:]
+    var at = Date()
+}
+
+extension Workspace {
+    /// What the server found for this query; asks when it hasn't yet, or a while ago. Nil when
+    /// nothing was asked: everything is here, or the answer isn't back.
+    func matches(_ query: TextQuery) -> TextMatches? {
+        guard store.lean else { return nil }
+        _ = textRevision
+        let known = textMatches[query]
+        if known.map({ -$0.at.timeIntervalSinceNow > 30 }) ?? true { onNeedText?(query) }
+        return known
+    }
+
+    func takeMatches(_ found: TextMatches, for query: TextQuery) {
+        guard store.lean else { return }
+        textMatches[query] = found
+        if textMatches.count > 6, let oldest = textMatches.min(by: { $0.value.at < $1.value.at })?.key { textMatches[oldest] = nil }
+        textRevision &+= 1
+    }
+
+    /// Whether the server is still looking for this text in descriptions and comments.
+    public func isSearching(_ text: String) -> Bool {
+        let q = SearchQuery(text)
+        return !q.isEmpty && store.lean && matches(TextQuery(q)) == nil
+    }
+
+    /// Issues whose description or comments have exactly this text. With lean sync the answer
+    /// comes from the server and is empty until then.
+    public func issues(containing text: String) -> [Issue] {
+        guard store.lean else {
+            let commented = Set(comments.values.filter { $0.body.contains(text) }.compactMap(\.issueId))
+            return issues.values.filter { $0.description.contains(text) || commented.contains($0.id) }
+        }
+        return (matches(TextQuery(containing: text))?.issues.keys).map { $0.compactMap { issues[$0] } } ?? []
+    }
+}
+
 /// This device's recent searches and recently viewed issues. Private to the device: kept in
 /// the local replica's metadata, never synced.
 @MainActor
@@ -221,14 +286,21 @@ extension Workspace {
 public final class SearchRecents {
     public private(set) var searches: [String] = []
     public private(set) var issueIds: [String] = []
+    /// Everything I opened, newest first: the clock button's "Recently viewed".
+    public private(set) var places: [RecentPlace] = []
     @ObservationIgnored private let store: LocalStore
     public static let maxSearches = 8
     public static let maxIssues = 20
+    /// More than the list shows, so a deleted or hidden one doesn't leave it short.
+    public static let maxPlaces = 40
 
     init(store: LocalStore) {
         self.store = store
         searches = Self.load(store, "recent_searches")
         issueIds = Self.load(store, "recent_issues")
+        places = Self.load(store, "recent_places").compactMap(RecentPlace.init(text:))
+        // A device that only kept issues until now starts with those.
+        if places.isEmpty { places = issueIds.map { RecentPlace(.issue, $0) } }
     }
 
     public func recordSearch(_ text: String) {
@@ -240,7 +312,16 @@ public final class SearchRecents {
         save("recent_searches", searches)
     }
 
+    public func record(_ place: RecentPlace) {
+        guard places.first != place else { return }
+        places.removeAll { $0 == place }
+        places.insert(place, at: 0)
+        if places.count > Self.maxPlaces { places.removeLast(places.count - Self.maxPlaces) }
+        save("recent_places", places.map(\.text))
+    }
+
     public func recordView(_ issueId: String) {
+        record(RecentPlace(.issue, issueId))
         guard issueIds.first != issueId else { return }
         issueIds.removeAll { $0 == issueId }
         issueIds.insert(issueId, at: 0)
@@ -254,8 +335,8 @@ public final class SearchRecents {
     }
 
     public func clear() {
-        searches = []; issueIds = []
-        save("recent_searches", []); save("recent_issues", [])
+        searches = []; issueIds = []; places = []
+        save("recent_searches", []); save("recent_issues", []); save("recent_places", [])
     }
 
     private func save(_ key: String, _ list: [String]) {

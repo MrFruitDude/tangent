@@ -197,7 +197,7 @@ extension Workspace {
     // MARK: Release status automations (RLS-10)
 
     public var releaseStatusRulesById: [String: ReleaseStatusRule] {
-        indexed("releaseStatusRules") { rawRows(ReleaseStatusRule.entity).compactMapValues(ReleaseStatusRule.init(row:)) }
+        indexed("releaseStatusRules", on: [ReleaseStatusRule.entity]) { rawRows(ReleaseStatusRule.entity).compactMapValues(ReleaseStatusRule.init(row:)) }
     }
 
     /// A team's release automations, oldest first.

@@ -35,7 +35,7 @@ public struct HomeSection: Record {
     public var home: HomeKind { teamId.map(HomeKind.team) ?? .workspace }
 }
 
-/// A page or a link on a home, maybe pinned, maybe in a section.
+/// A page, an issue, a project, a view or a link on a home, maybe pinned, maybe in a section.
 public struct HomeResource: Record {
     public static let entity = "home_resources"
     public let id: String
@@ -43,6 +43,9 @@ public struct HomeResource: Record {
     public var cycleId: String?
     public var sectionId: String?
     public var documentId: String?
+    public var issueId: String?
+    public var projectId: String?
+    public var viewId: String?
     public var url: String?
     public var label: String?
     public var pinned: Bool
@@ -57,6 +60,9 @@ public struct HomeResource: Record {
         self.cycleId = row["cycle_id"]?.string
         self.sectionId = row["section_id"]?.string
         self.documentId = row["document_id"]?.string
+        self.issueId = row["issue_id"]?.string
+        self.projectId = row["project_id"]?.string
+        self.viewId = row["view_id"]?.string
         self.url = row["url"]?.string
         self.label = row["label"]?.string.flatMap { $0.isEmpty ? nil : $0 }
         self.pinned = row["pinned"]?.bool ?? (row["pinned"]?.double == 1)
@@ -68,6 +74,15 @@ public struct HomeResource: Record {
     public var home: HomeKind {
         if let c = cycleId { return .cycle(c) }
         return teamId.map(HomeKind.team) ?? .workspace
+    }
+
+    /// What it points at.
+    public var pin: HomePin? {
+        if let documentId { return .document(documentId) }
+        if let issueId { return .issue(issueId) }
+        if let projectId { return .project(projectId) }
+        if let viewId { return .view(viewId) }
+        return url.map(HomePin.link)
     }
 }
 
@@ -113,11 +128,11 @@ public struct TeamDocumentGroup: Hashable, Sendable {
 
 extension Workspace {
     public var homeSectionsById: [String: HomeSection] {
-        indexed("home_sections") { rawRows(HomeSection.entity).compactMapValues(HomeSection.init(row:)) }
+        indexed("home_sections", on: [HomeSection.entity]) { rawRows(HomeSection.entity).compactMapValues(HomeSection.init(row:)) }
     }
 
     public var homeResources: [String: HomeResource] {
-        indexed("home_resources") { rawRows(HomeResource.entity).compactMapValues(HomeResource.init(row:)) }
+        indexed("home_resources", on: [HomeResource.entity]) { rawRows(HomeResource.entity).compactMapValues(HomeResource.init(row:)) }
     }
 
     /// Every resource of a home, in its order (pinned or not).
@@ -126,8 +141,17 @@ extension Workspace {
             .sorted { ($0.sortOrder, $0.createdAt, $0.id) < ($1.sortOrder, $1.createdAt, $1.id) }
     }
 
-    /// A page resource whose page this replica does not have (private to others) is not shown.
-    private func visible(_ r: HomeResource) -> Bool { r.documentId.map { documents[$0] != nil } ?? true }
+    /// What this replica does not have (private to others) or what is in the trash is not shown.
+    private func visible(_ r: HomeResource) -> Bool {
+        switch r.pin {
+        case .document(let id): documents[id] != nil
+        case .issue(let id): issues[id].map { $0.trashedAt == nil } ?? false
+        case .project(let id): projects[id].map { $0.deletedAt == nil } ?? false
+        case .view(let id): views[id] != nil
+        case .link: true
+        case nil: false
+        }
+    }
 
     /// The pinned strip of a home, in pin order.
     public func pinnedResources(home: HomeKind) -> [HomeResource] {
@@ -151,8 +175,13 @@ extension Workspace {
 
     /// What a resource shows: its page's live title, or the link's label.
     public func homeTitle(_ r: HomeResource) -> String {
-        if let d = r.documentId { return documents[d]?.title ?? "Untitled page" }
-        return r.label ?? r.url ?? ""
+        switch r.pin {
+        case .document(let id): documents[id]?.title ?? "Untitled page"
+        case .issue(let id): issues[id]?.title ?? "Issue"
+        case .project(let id): projects[id]?.name ?? "Project"
+        case .view(let id): views[id]?.name ?? "View"
+        case .link, nil: r.label ?? r.url ?? ""
+        }
     }
 
     /// Whether I may change a home: a team's home is its audience's; the workspace home everyone's but guests'.
@@ -165,20 +194,26 @@ extension Workspace {
         }
     }
 
-    /// Pages that may go on a home and are not on it yet: the workspace's for the workspace home;
-    /// the team's, its projects' and its issues' for a team home.
+    /// Pages that may go on a home and are not on it yet: every page all members see for the
+    /// workspace home; the team's, its projects', its issues' and the workspace's for a team home.
     public func homeDocumentCandidates(home: HomeKind) -> [Document] {
         let present = Set(homeResources(home: home).compactMap(\.documentId))
         return documents.values.filter { $0.parentId == nil && !present.contains($0.id) && belongs($0, home) }
             .sorted { ($0.sortOrder, $0.id) < ($1.sortOrder, $1.id) }
     }
 
-    private func belongs(_ d: Document, _ home: HomeKind) -> Bool {
-        switch (place(ofDocument: d.id), home) {
-        case (.workspace, .workspace): true
+    /// Whether a page goes on a home (`page_belongs` on the server).
+    func belongs(_ d: Document, _ home: HomeKind) -> Bool {
+        func everyone(_ team: String) -> Bool { teams[team]?.isPrivate == false }
+        return switch (place(ofDocument: d.id), home) {
+        case (.workspace, .workspace), (.workspace, .team): true
         case (.team(let t), .team(let h)): t == h
         case (.project(let p), .team(let h)): projects[p]?.teamIds.contains(h) ?? false
         case (.issue(let i), .team(let h)): issues[i]?.teamId == h
+        case (.team(let t), .workspace): everyone(t)
+        case (.project(let p), .workspace): projects[p].map { $0.teamIds.isEmpty || $0.teamIds.contains(where: everyone) } ?? false
+        case (.issue(let i), .workspace): issues[i].map { everyone($0.teamId) } ?? false
+        case (.initiative(let i), .workspace): initiatives[i].map { $0.leadTeamId.map(everyone) ?? true } ?? false
         default: false
         }
     }
@@ -219,6 +254,19 @@ extension Workspace {
         if let section { data["section_id"] = .string(section) }
         data["sort_order"] = .number(nextSort(home))
         if pinned { data["pinned"] = .bool(true); data["pin_order"] = .number(nextPin(home)) }
+        submit([Mutation(entity: HomeResource.entity, id: id, kind: "create", data: data)])
+        patchLocal(entity: HomeResource.entity, id: id, ["created_at": stamp])
+        return id
+    }
+
+    /// Pins an issue, a project or a view.
+    func addHomeThing(home: HomeKind, field: String, _ target: String) -> String {
+        let id = makeId()
+        var data = homeFields(home)
+        data[field] = .string(target)
+        data["sort_order"] = .number(nextSort(home))
+        data["pinned"] = .bool(true)
+        data["pin_order"] = .number(nextPin(home))
         submit([Mutation(entity: HomeResource.entity, id: id, kind: "create", data: data)])
         patchLocal(entity: HomeResource.entity, id: id, ["created_at": stamp])
         return id
@@ -286,7 +334,7 @@ extension Workspace {
     }
 
     public func renameHomeLink(_ id: String, label: String) {
-        guard let r = homeResources[id], r.documentId == nil else { return }
+        guard let r = homeResources[id], r.url != nil else { return }
         submit([Mutation(entity: HomeResource.entity, id: id, kind: "update", data: ["label": .string(label)])])
     }
 

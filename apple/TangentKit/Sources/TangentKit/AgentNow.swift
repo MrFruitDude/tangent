@@ -22,6 +22,8 @@ public struct AgentNow: Decodable, Hashable, Sendable {
     /// Asks for the next change after this one.
     public var version: Int
     public var state: State
+    /// It said that it is done, or was put away. Nil from servers before the board of agents.
+    public var closed: Bool?
     /// What it said it works on, or what it needs.
     public var text: String?
     public var issueId: String?
@@ -31,7 +33,7 @@ public struct AgentNow: Decodable, Hashable, Sendable {
     private var seenAt: String?
 
     enum CodingKeys: String, CodingKey {
-        case version, state, text, branch, steps, since
+        case version, state, closed, text, branch, steps, since
         case issueId = "issue_id"
         case seenAt = "seen_at"
     }
@@ -44,7 +46,7 @@ public struct AgentNow: Decodable, Hashable, Sendable {
         switch state {
         case .working: "Working"
         case .waiting: "Waiting for \(mine ? "you" : owner ?? "an answer")"
-        case .idle: "Away"
+        case .idle: closed == true ? "Done" : "Away"
         }
     }
 
@@ -73,7 +75,7 @@ public struct AgentNow: Decodable, Hashable, Sendable {
         return s < 10 ? "now" : s < 60 ? "\(Int(s / 10) * 10) s ago" : "\(span(date, now)) ago"
     }
 
-    private static func span(_ from: Date, _ to: Date) -> String {
+    static func span(_ from: Date, _ to: Date) -> String {
         let minutes = max(1, Int(to.timeIntervalSince(from) / 60))
         if minutes < 60 { return "\(minutes) min" }
         if minutes < 48 * 60 { return "\(minutes / 60) h" }

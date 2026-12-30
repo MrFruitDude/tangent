@@ -25,33 +25,10 @@ public struct AgentTab: Hashable, Sendable, Identifiable {
     /// A fresh tab nobody has written in yet.
     public var isBlank: Bool { chatId == nil && projectDraftId == nil }
 
-    /// The tab's label: the whole title (the tab truncates it to its width, and its tooltip
-    /// shows all of it).
+    /// The panel's title: the whole title, which the panel cuts to its width.
     public var label: String {
         let t = title.trimmingCharacters(in: .whitespacesAndNewlines)
         return t.isEmpty ? "New chat" : t
-    }
-}
-
-/// How wide the panel's chat tabs are (AI-03). Tabs share the strip, but never get narrower
-/// than about 12 characters of label (plus the busy or draft mark and the close button); when
-/// they don't fit, the strip scrolls sideways.
-public enum AgentTabLayout {
-    /// Room for ~12 characters of 12 pt Inter (≈ 6.6 pt each), 16 pt of padding, a mark and the close button.
-    public static let minWidth: Double = 132
-    public static let maxWidth: Double = 200
-    public static let spacing: Double = 2
-
-    /// Each tab's width for `count` tabs in a strip `available` points wide.
-    public static func width(available: Double, count: Int) -> Double {
-        let n = Double(max(count, 1))
-        return max(minWidth, min(maxWidth, (available - spacing * (n - 1)) / n))
-    }
-
-    /// Whether `count` tabs overflow the strip (it scrolls).
-    public static func scrolls(available: Double, count: Int) -> Bool {
-        let n = Double(max(count, 1))
-        return width(available: available, count: count) * n + spacing * (n - 1) > available + 0.5
     }
 }
 

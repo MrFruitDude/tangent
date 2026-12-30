@@ -222,7 +222,10 @@ struct ProjectMilestones: View {
 
     @Environment(AppModel.self) private var app
     let projectId: String
-    @State private var adding = false
+    private var adding: Bool {
+        get { ProjectPageUI.shared.addingMilestone }
+        nonmutating set { ProjectPageUI.shared.addingMilestone = newValue }
+    }
     @State private var name = ""
     @State private var date: String?
     @State private var renaming: String?
@@ -251,6 +254,7 @@ struct ProjectMilestones: View {
                 AddRow(title: "Break the project into milestones") { adding = true }
             }
         }
+        .onChange(of: projectId) { adding = false; name = ""; date = nil }
         .alert("Rename milestone", isPresented: Binding(get: { renaming != nil }, set: { if !$0 { renaming = nil } })) {
             TextField("Name", text: $newName)
             Button("Rename") {
@@ -273,25 +277,27 @@ struct ProjectMilestones: View {
         return Button {
             app.showMilestone(m.id)
         } label: {
-            HStack(spacing: 10) {
-                MilestoneGlyph(fraction: fraction, size: 13, focus: focus)
-                VStack(alignment: .leading, spacing: 1) {
-                    HStack(spacing: 6) {
-                        Text(m.name).font(.inter(13, .medium)).foregroundStyle(Color.cText).lineLimit(1)
-                        if focus { Text("In focus").font(.inter(11, .medium)).foregroundStyle(Color.cAccent) }
+            VStack(alignment: .leading, spacing: 6) {
+                HStack(spacing: 10) {
+                    MilestoneGlyph(fraction: fraction, size: 13, focus: focus)
+                    Text(m.name).font(.inter(14, .medium)).foregroundStyle(Color.cText).lineLimit(1)
+                    if focus { Text("In focus").font(.inter(11.5, .medium)).foregroundStyle(Color.cAccent).fixedSize() }
+                    Spacer(minLength: 8)
+                    HStack(spacing: 14) {
+                        if let t = m.targetDate.flatMap({ RelativeDate.dayFormatter.date(from: $0) }) { Text(DateText.short(t)) }
+                        Text(total == 0 ? "No issues" : total == 1 ? "1 issue" : "\(total) issues")
+                        if total > 0 { Text("\(Int((fraction * 100).rounded()))%").frame(minWidth: 32, alignment: .trailing) }
                     }
-                    if let d = m.description { Text(d).font(.inter(12)).foregroundStyle(Color.cText3).lineLimit(1) }
+                    .font(.inter(12.5)).foregroundStyle(Color.cText2).monospacedDigit().fixedSize()
                 }
-                Spacer(minLength: 8)
-                if let t = m.targetDate.flatMap({ RelativeDate.dayFormatter.date(from: $0) }) {
-                    Text(DateText.short(t)).font(.inter(12)).foregroundStyle(Color.cText2)
+                if let d = m.description, !d.isEmpty {
+                    Text(d).font(.inter(13.5)).foregroundStyle(Color.cText2).lineSpacing(3).multilineTextAlignment(.leading)
+                        .fixedSize(horizontal: false, vertical: true).padding(.leading, 23)
                 }
-                Text(total == 0 ? "No issues" : "\(Int((fraction * 100).rounded()))% · \(done)/\(total)").font(.inter(12)).foregroundStyle(Color.cText3).monospacedDigit()
-                    .frame(minWidth: 84, alignment: .trailing)
             }
-            .padding(.horizontal, 10).frame(height: m.description == nil ? 36 : 46)
-            .background(focus || picked ? Color.cAccent.opacity(picked ? 0.10 : 0.05) : Color.clear, in: RoundedRectangle(cornerRadius: 7))
-            .overlay(RoundedRectangle(cornerRadius: 7).strokeBorder(focus ? Color.cAccent.opacity(0.55) : Color.cBorder, lineWidth: 1))
+            .padding(.horizontal, 8).padding(.vertical, 9)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(picked ? Color.cAccent.opacity(0.10) : Color.clear, in: RoundedRectangle(cornerRadius: 7))
             .overlay(alignment: .top) { if dropBefore == m.id { Rectangle().fill(Color.cAccent).frame(height: 2).offset(y: -4) } }
             .contentShape(Rectangle())
         }
@@ -300,7 +306,7 @@ struct ProjectMilestones: View {
         .dropDestination(for: String.self) { items, _ in
             Self.reorderDrop(ws, items: items, onto: m.id, projectId: projectId)
         } isTargeted: { on in dropBefore = on ? m.id : (dropBefore == m.id ? nil : dropBefore) }
-        .popover(isPresented: Binding(get: { ui.editingMilestoneDate == m.id }, set: { if !$0 { ui.editingMilestoneDate = nil } })) {
+        .panelPopover(isPresented: Binding(get: { ui.editingMilestoneDate == m.id }, set: { if !$0 { ui.editingMilestoneDate = nil } })) {
             VStack(alignment: .leading, spacing: 8) {
                 DatePicker("", selection: Binding(
                     get: { m.targetDate.flatMap { RelativeDate.dayFormatter.date(from: $0) } ?? Date() },

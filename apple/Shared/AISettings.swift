@@ -251,7 +251,7 @@ struct AISettingsPage: View {
             adminSettings
         } else if app.workspace.me?.isGuest == false {
             VStack(alignment: .leading, spacing: 0) {
-                Text("AI").font(.inter(22, .semibold)).foregroundStyle(Color.cText).padding(.bottom, 20)
+                Text("Models and limits").font(.inter(22, .semibold)).foregroundStyle(Color.cText).padding(.bottom, 20)
                 CodingEnvironmentsSection().id("environments")
             }
         }
@@ -261,7 +261,7 @@ struct AISettingsPage: View {
         let model = AIGatewayModel.shared
         let s = model.settings
         return VStack(alignment: .leading, spacing: 0) {
-            Text("AI").font(.inter(22, .semibold)).foregroundStyle(Color.cText).padding(.bottom, 6)
+            Text("Models and limits").font(.inter(22, .semibold)).foregroundStyle(Color.cText).padding(.bottom, 6)
             Text("Connect the model accounts agents use, pick the model for coding work, and control which models people can choose. Usage and spend limits are in Usage.")
                 .font(.inter(13)).foregroundStyle(Color.cText2).fixedSize(horizontal: false, vertical: true).padding(.bottom, 24)
             if let e = model.error { Text(e).font(.inter(12)).foregroundStyle(Color.red).padding(.bottom, 16) }
@@ -281,13 +281,7 @@ struct AISettingsPage: View {
 
             CodingEnvironmentsSection().id("environments")
 
-            SettingsSection(title: "Providers", detail: "Bill model usage to your own accounts. Keys are stored encrypted on the server and are never shown again. One connection serves each model family; without one, the server's default provider is used if the operator set one.") {
-                ForEach(Array(AIRules.families.enumerated()), id: \.element.id) { i, fam in
-                    familyRows(fam.id, title: fam.title, s: s, last: i == AIRules.families.count - 1 && model.draft == nil)
-                }
-                if let d = model.draft { ProviderForm(draft: d) }
-            }
-            .id("providers")
+            ProviderKeysSection(title: "API keys", detail: "Bill model usage to your own accounts. Keys are stored encrypted on the server and are never shown again.").id("providers")
 
             SettingsSection(title: "Open-weight models", detail: "Open-weight models run on your own OpenAI-compatible server. They stay off until an admin turns them on; then people can pick them for coding runs.") {
                 let open = s.models.filter(\.openWeight)
@@ -337,69 +331,87 @@ struct AISettingsPage: View {
         }
         .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
     }
+}
 
-    @ViewBuilder
-    private func familyRows(_ family: String, title: String, s: AISettingsSnapshot, last: Bool) -> some View {
+/// Model accounts billed by API key: one list per maker, with the form inline (Settings › Tangent
+/// Agent and Settings › AI).
+struct ProviderKeysSection: View {
+    @Environment(AppModel.self) private var app
+    var title = "API keys"
+    var detail: String?
+    /// The maker whose ways to connect are listed.
+    @State private var choosing: String?
+
+    var body: some View {
+        let model = AIGatewayModel.shared
+        let s = model.settings
+        SettingsSection(title: title, detail: detail) {
+            ForEach(Array(AIRules.families.enumerated()), id: \.element.id) { i, fam in
+                family(fam.id, title: fam.title, s: s, last: i == AIRules.families.count - 1 && model.draft == nil)
+            }
+            if let d = model.draft { ProviderForm(draft: d) }
+        }
+    }
+
+    private func family(_ family: String, title: String, s: AISettingsSnapshot, last: Bool) -> some View {
         let model = AIGatewayModel.shared
         let conns = s.providers.filter { $0.family == family }
+        let kinds = s.kinds.filter { $0.family == family }
         let source = s.families.first { $0.family == family }?.source ?? "none"
-        VStack(alignment: .leading, spacing: 0) {
+        return VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 10) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(title).font(.inter(13, .medium)).foregroundStyle(Color.cText)
-                    Text(familyStatus(source, conns: conns, s: s)).font(.inter(12)).foregroundStyle(Color.cText3)
+                    Text(status(source, conns: conns, s: s)).font(.inter(12)).foregroundStyle(Color.cText3)
                 }
                 Spacer()
-                Menu {
-                    ForEach(s.kinds.filter { $0.family == family }, id: \.kind) { k in
-                        Button(k.label) { model.startConnecting(kind: k.kind) }
-                    }
-                } label: { Chip { Glyph(name: "plus", size: 12); Text("Connect") } }
-                    .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
+                BarButton(title: choosing == family ? "Cancel" : "Connect") {
+                    if choosing != family, kinds.count == 1 { model.startConnecting(kind: kinds[0].kind) } else { choosing = choosing == family ? nil : family }
+                }
+                .fixedSize()
             }
             .padding(.horizontal, 14).frame(minHeight: 52)
-            ForEach(conns) { p in connectionRow(p) }
+            if choosing == family {
+                HStack(spacing: 6) {
+                    ForEach(kinds, id: \.kind) { k in BarButton(title: k.label) { choosing = nil; model.startConnecting(kind: k.kind) }.fixedSize() }
+                }
+                .padding(.horizontal, 14).padding(.bottom, 12)
+            }
+            ForEach(conns) { connection($0) }
         }
         .overlay(alignment: .bottom) { if !last { SettingsDivider() } }
     }
 
-    private func familyStatus(_ source: String, conns: [AIProvider], s: AISettingsSnapshot) -> String {
+    private func status(_ source: String, conns: [AIProvider], s: AISettingsSnapshot) -> String {
         switch source {
-        case "connection": return "Billed to your connection"
-        case "server": return "Uses the server's default provider (\(s.serverDefault?.kindLabel ?? "set by the operator"))"
-        default: return conns.isEmpty ? "Not connected" : "No connection switched on"
+        case "connection": return "Billed to your key"
+        case "server": return "Uses the server's own key (\(s.serverDefault?.kindLabel ?? "set by whoever runs it"))"
+        default: return conns.isEmpty ? "Not connected" : "Switched off"
         }
     }
 
-    private func connectionRow(_ p: AIProvider) -> some View {
+    private func connection(_ p: AIProvider) -> some View {
         let model = AIGatewayModel.shared
         let result = model.tests[p.id]
-        return HStack(alignment: .top, spacing: 10) {
-            Circle().fill(p.enabled ? (p.lastTestOk == false ? Color.red : Color.green) : Color.cText3.opacity(0.5)).frame(width: 7, height: 7).padding(.top, 6)
-            VStack(alignment: .leading, spacing: 3) {
+        return HStack(alignment: .center, spacing: 8) {
+            VStack(alignment: .leading, spacing: 2) {
                 HStack(spacing: 6) {
                     Text(p.name).font(.inter(13, .medium)).foregroundStyle(Color.cText)
-                    Text(p.kindLabel).font(.inter(11.5)).foregroundStyle(Color.cText3)
-                    if !p.enabled { Text("Off").font(.inter(11, .medium)).foregroundStyle(Color.cText3).padding(.horizontal, 5).background(Color.cHover, in: Capsule()) }
+                    Text(p.kindLabel).font(.inter(12)).foregroundStyle(Color.cText3)
                 }
-                Text([p.baseUrl, p.region.map { "Region \($0)" }, p.hasKey ? "Key saved" : "No key", p.defaultModel.map { "Default model \($0)" }].compactMap { $0 }.joined(separator: " · "))
-                    .font(.inter(12)).foregroundStyle(Color.cText3)
                 Text(result.map(testLine) ?? AIRules.testStatus(p))
-                    .font(.inter(12)).foregroundStyle((result?.ok ?? p.lastTestOk) == false ? Color.red : Color.cText2)
+                    .font(.inter(12)).foregroundStyle((result?.ok ?? p.lastTestOk) == false ? Color.red : Color.cText3)
                     .fixedSize(horizontal: false, vertical: true)
             }
             Spacer(minLength: 8)
             BarButton(title: "Test") { Task { await model.test(p.id, app) } }.fixedSize()
-            Menu {
-                Button("Edit…") { model.startEditing(p) }
-                Button(p.enabled ? "Switch off (use server default)" : "Switch on") { Task { await model.setEnabled(p, !p.enabled, app) } }
-                Divider()
-                Button("Remove", role: .destructive) { Task { await model.remove(p, app) } }
-            } label: { Chip { Glyph(name: "ellipsis", size: 13) } }
-                .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
+            BarButton(title: "Edit") { model.startEditing(p) }.fixedSize()
+            Button { Task { await model.remove(p, app) } } label: { Glyph(name: "trash-2", size: 14).frame(width: 26, height: 26) }
+                .buttonStyle(GlyphButtonStyle()).help("Remove \(p.name)").accessibilityLabel("Remove \(p.name)")
+            Toggle(p.name, isOn: Binding(get: { p.enabled }, set: { on in Task { await model.setEnabled(p, on, app) } }))
+                .labelsHidden().toggleStyle(.tangentSwitch).controlSize(.small)
         }
-        .padding(.horizontal, 14).padding(.vertical, 10).padding(.leading, 8)
-        .background(Color.cPanel.opacity(0.5))
+        .padding(.leading, 26).padding(.trailing, 14).padding(.vertical, 10)
     }
 }
 

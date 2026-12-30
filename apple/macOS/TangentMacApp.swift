@@ -8,6 +8,9 @@ struct TangentMacApp: App {
     @State private var app: AppModel
 
     init() {
+        // Before AppKit starts: quit from the menu bar with no window open, macOS would bring back
+        // exactly that, nothing. A launch always opens a window (BackgroundMode.swift for login).
+        UserDefaults.standard.set(true, forKey: "ApplePersistenceIgnoreState")
         let started = CFAbsoluteTimeGetCurrent()
         // Render text like a browser's antialiased mode (no stem darkening), so Inter keeps
         // its designed weight. Scoped to this app's own defaults domain.
@@ -24,13 +27,16 @@ struct TangentMacApp: App {
     }
 
     var body: some Scene {
-        WindowGroup("Tangent") {
+        WindowGroup("Tangent", id: "main") {
             MainWindow()
                 .environment(app)
                 .frame(minWidth: 900, minHeight: 560)
+                .modifier(BackgroundModeHost())
         }
         .windowStyle(.hiddenTitleBar)
         .defaultSize(width: 1320, height: 840)
+        .restorationBehavior(.disabled)
+        .defaultLaunchBehavior(.presented)
         .commands {
             CommandGroup(replacing: .newItem) {
                 Button("New Issue") { app.startNewIssue() }.keyboardShortcut("n", modifiers: [.command])
@@ -44,7 +50,7 @@ struct TangentMacApp: App {
                 Button("Toggle Sidebar") { app.sidebarVisible.toggle() }
             }
             CommandGroup(replacing: .appSettings) {
-                Button("Settings…") { app.go(.settings(app.destination.teamId.map { .team($0) } ?? .teams)) }
+                Button("Settings…") { app.go(.settings(SettingsPage.home(app.workspace.me))) }
                     .keyboardShortcut(",", modifiers: [.command])
             }
             CommandGroup(after: .appSettings) {
@@ -60,7 +66,6 @@ struct TangentMacApp: App {
 struct MainWindow: View {
     @Environment(AppModel.self) private var app
     @State private var keys = KeyMonitor()
-    @State private var contextMenus = DesktopContextMenu()
 
     var body: some View {
         ZStack {
@@ -127,18 +132,8 @@ struct MainWindow: View {
                 .padding(.top, 110)
             }
             // "?" and ⌘/: the shortcut reference; a new member's welcome (KeyboardNav.swift).
-            // ⌘J: the agent chat (AgentChat.swift), floating on the right or over the content when maximized.
-            if AgentChatModel.shared.open, !app.needsConnection {
-                let maximized = AgentChatModel.shared.maximized
-                HStack(spacing: 0) {
-                    Spacer(minLength: 0)
-                    AgentChatPanel().frame(width: maximized ? nil : 440)
-                }
-                .padding(.top, Tokens.topStripHeight + 6).padding(.bottom, Tokens.panelInset + 6)
-                .padding(.trailing, Tokens.panelInset + 6)
-                .padding(.leading, maximized ? (app.sidebarVisible ? app.panes.navigation : Tokens.panelInset) + 6 : 0)
-                .transition(.move(edge: .trailing).combined(with: .opacity))
-            }
+            // ⌘J: the agent (AgentPanel.swift), in the bottom right corner or over the content at full size.
+            if AgentChatModel.shared.open, !app.needsConnection { AgentPanelLayer() }
             if KeyboardUI.shared.helpOpen, app.palette == nil, app.newIssue == nil {
                 Color.cScrim.ignoresSafeArea().onTapGesture { KeyboardUI.shared.helpOpen = false }
                 HStack { Spacer(); ShortcutHelpPanel().padding(.top, 58).padding(.bottom, 48).padding(.trailing, 20) }
@@ -157,8 +152,8 @@ struct MainWindow: View {
         #if DEBUG
         .overlay(alignment: .topLeading) { R7GalleryHost() }  // `r7 gallery` (Automation+LookRound7.swift)
         #endif
-        .overlay { DesktopContextOverlay(menus: contextMenus).ignoresSafeArea() }
-        .environment(contextMenus)
+        .overlay { RecentlyViewedOverlay().ignoresSafeArea() }  // RecentlyViewed.swift
+        .modifier(InAppPanelsHost())  // menus, pickers and popovers (DesktopContextMenu.swift, PanelPopover.swift)
         .font(.inter(13))
         .accountPreferences(fallbackScheme: Self.forcedScheme)  // theme, font size, week start, home (AccountRuntime.swift)
         .onAppear {
@@ -185,15 +180,16 @@ extension MainWindow {
 /// Single-key shortcuts, active whenever no text field has focus.
 @MainActor
 final class KeyMonitor {
-    private var token: Any?
-    private var upToken: Any?
+    /// One pair for the app's life: every window shares it, and windows come and go.
+    private static var token: Any?
+    private static var upToken: Any?
 
     func install(_ app: AppModel) {
-        guard token == nil else { return }
-        token = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
+        guard Self.token == nil else { return }
+        Self.token = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
             Self.handle(event, app) ? nil : event
         }
-        upToken = NSEvent.addLocalMonitorForEvents(matching: .keyUp) { event in BoardKeys.keyUp(event, app); return event }
+        Self.upToken = NSEvent.addLocalMonitorForEvents(matching: .keyUp) { event in BoardKeys.keyUp(event, app); return event }
     }
 
     private static func handle(_ event: NSEvent, _ app: AppModel) -> Bool {
@@ -207,7 +203,9 @@ final class KeyMonitor {
     /// drives exactly the same code path as the keyboard.
 
     static func handle(key: String, keyCode: UInt16, modifiers: NSEvent.ModifierFlags, _ app: AppModel) -> Bool {
+        if RecentlyViewedUI.shared.open, RecentlyViewedUI.shared.key(keyCode, app) { return true }
         if let menu = DesktopContextMenu.active { return menu.key(key, code: keyCode, modifiers: modifiers) }
+        if keyCode == 53, (NSApp.keyWindow?.firstResponder as? NSTextView)?.hasMarkedText() != true, PanelPopover.closeFront() { return true }
         let mods = modifiers.intersection([.command, .control, .option])
         if app.palette?.property != nil {
             let editor = NSApp.keyWindow?.firstResponder as? NSTextView
@@ -256,6 +254,7 @@ final class KeyMonitor {
             if let c = markdown?.controller, c.slash != nil { c.closeSlash(); return true }
             // The agent composer's `/` skills menu closes first, keeping the text (AI-10).
             if typing, AgentChatModel.shared.open, AgentChatModel.shared.state.slashKey(.escape) == .handled { return true }
+            if AgentChatModel.shared.open, AgentChatModel.shared.menu != nil { AgentChatModel.shared.menu = nil; return true }
             if TriageUI.shared.dialog != nil { TriageUI.shared.dialog = nil; return true }
             if LifecycleUI.shared.versionsIssueId != nil { LifecycleUI.shared.versionsIssueId = nil; return true }
             if LifecycleUI.shared.recurring != nil { LifecycleUI.shared.recurring = nil; return true }
@@ -306,6 +305,9 @@ final class KeyMonitor {
             ProjectSummaryUI.shared.open.toggle(); return true
         }
         if mods == .command, !shift, key == "i", !typing, app.openIssueId == nil, app.palette == nil, case .project = app.destination, app.projectTab != .updates {
+            ProjectPageUI.shared.sidebar.toggle(); return true
+        }
+        if mods == .command, !shift, key == "i", !typing, app.openIssueId == nil, app.palette == nil, case .initiative = app.destination, InitiativeUI.shared.tab == .overview {
             ProjectPageUI.shared.sidebar.toggle(); return true
         }
         if mods == .command, shift, !typing, app.palette == nil, app.newIssue == nil {

@@ -1,5 +1,30 @@
 # GitHub connector
 
+## Connect your own GitHub
+
+For Reviews and the pull request view, each person connects with a sign-in they already have. It
+needs no GitHub App, no webhook and no setting, so it also works on a server GitHub can't reach
+(a loopback address behind an SSH tunnel).
+
+- **On a Mac signed in with the GitHub CLI:** Settings, GitHub, **Connect as @you**. The app asks
+  `gh auth token` for the token and sends it to your Tangent server once, only over https,
+  loopback or Tailscale. With several `gh` accounts, pick one.
+- **Anywhere else:** paste a token with the `repo` and `read:org` scopes. A fine-grained token with
+  read and write access to pull requests and contents works too, for the repositories it names.
+- **In the browser:** through your workspace's GitHub App (below), if it has one.
+
+`POST /api/account/identities/github/token` `{token, via: gh|token}` checks the token with GitHub and
+seals it with the server's key. No route, log or audit entry shows it. Disconnecting deletes it with
+the person's pull requests. When GitHub stops accepting it, `GET /api/account/identities` says
+`status: reconnect`, the list stays readable, and the Mac app hands over a newer `gh` sign-in for
+the same account by itself.
+
+The sign-in can do on GitHub what the person can. Tangent uses it for that person's own requests:
+their lists, the pull request view and, where an admin also opened the repository to code access,
+their agents.
+
+## The workspace's GitHub App
+
 Tangent links pull requests to issues by itself. You install your own GitHub App on your GitHub
 organization, and that app sends webhooks to your Tangent server. Tangent never calls GitHub,
 so the app only needs read permissions and no private key is stored.
@@ -108,7 +133,7 @@ issue are notified as usual when GitHub moves it.
 
 ## Server setup
 
-In **Settings › Integrations › GitHub**, choose **Connect GitHub**. On a new server
+In **Settings › Connectors**, choose **Connect GitHub**. On a new server
 a workspace admin registers a private GitHub App using GitHub’s
 [manifest flow](https://docs.github.com/en/apps/sharing-github-apps/registering-a-github-app-from-a-manifest).
 
@@ -185,7 +210,7 @@ Generate the secret with, for example, `openssl rand -hex 32`. Keep it out of th
 7. Create the app. Then, on the app's page:
    - **Private keys → Generate a private key**: paste the downloaded `.pem` into Tangent.
    - **Client secrets → Generate a new client secret** (github.com): with the client ID, it lets
-     members connect their GitHub accounts (Settings › Account › Connected accounts). Add
+     members connect their GitHub accounts in the browser. Add
      `<your-tangent>/account/identities/github/callback` as the app's callback URL.
    - For linkbacks, closing pull requests and autolinks, raise these permissions: **Pull
      requests: Read and write**, **Contents: Read and write** (commit comments), **Issues: Read
@@ -317,8 +342,18 @@ Integrations › Pull request linking, and the branch rules in each team's setti
 
 ## Reviews (reviews.rs)
 
-Each member's Reviews list (`pull_requests` rows, `docs/sync-protocol.md`) is projected from
-what webhooks and the app's backfill say about each pull request.
+Each member's Reviews list (`pull_requests` rows, `docs/sync-protocol.md`) comes from their own
+GitHub sign-in, and from what webhooks and the app's backfill say about repositories opened to code
+access.
+
+- **Your own sign-in** (`reviews/personal.rs`). The server lists the open pull requests that wait on
+  you, that you wrote and that you reviewed, in every repository you can see, and your last 20
+  finished ones: right after connecting, every five minutes, when Reviews is open
+  (`POST /api/reviews/refresh?mine=1`), and one at a time after you act on it. GitHub gives up after
+  ten seconds, so a search asks for ids only and the details follow in chunks of 15. The rows are
+  yours alone. Later reads announce what a webhook would have: a review request, a verdict, a
+  comment, checks that failed. `GET /api/reviews/setup` has `sync: {at, code, message}`; a read that
+  fails changes nothing on the list.
 
 - **Private repositories and the access cache.** A person sees a private repository's pull
   requests only while GitHub's answer that their account can read it is current. The answer
@@ -337,7 +372,7 @@ what webhooks and the app's backfill say about each pull request.
   person, with their GitHub user-to-server token (as the pull request view does), and only
   when GitHub would let them: the author, or someone with triage, write, maintain or admin on
   the repository (checked through the app first). Otherwise 403, and without a connected
-  account 403 "Connect your GitHub account (Settings › Account › Connected accounts) …". The
+  account 403 "Connect GitHub in Settings …". The
   app's token is never used to ask on someone's behalf. The audit entry records `as: user`.
 - **Reviewer suggestions** (`GET /api/reviews/{id}/reviewers`) on a private repository list
   everyone with a linked GitHub account who can read it; people without a current answer
@@ -376,15 +411,17 @@ bypass?, merge_numbers?}`) and `PUT …/labels` (`{add, remove}`).
   422 and a plain reason when the line isn't in the diff on that side, the file is binary or
   only renamed, or the file isn't in the pull request.
 
-- **As whom.** Connecting a GitHub account through the app's OAuth client keeps the person's
-  user-to-server token (a personal connection, provider `github_user`, sealed; refreshed with
-  its refresh token when it expires). Calls then act as that person, so GitHub applies their
+- **As whom.** Connecting GitHub keeps the person's token (a personal connection, provider
+  `github_user`, sealed; one from the app's OAuth client is refreshed with its refresh token when
+  it expires). Calls then act as that person, so GitHub applies their
   permissions. Without one, Tangent reads as the app installation and only comments and
   review-comment replies are posted, by the app, ending with "— <name> (via Tangent)".
-  Verdicts, merges, labels and reactions need the person's own account; refusals say where to
-  connect it (Settings › Account › Connected accounts).
-- **Who.** Members, never guests, for repositories with code access (not GitHub Enterprise
-  Server).
+  Verdicts, merges, labels and reactions need the person's own account.
+- **Who.** Members, never guests. With their own sign-in, wherever GitHub lets them; otherwise
+  repositories with code access (not GitHub Enterprise Server). The guide, which sends the code to
+  the workspace's AI, always needs code access.
+- **Refusals** say what to do and carry a `code`: `github_not_connected`, `github_sign_in`,
+  `github_no_access`, `github_sso`, `github_scope`, `github_rate_limited`, `github_offline`.
 - **Merging.** One GraphQL query reads `mergeStateStatus`, `reviewDecision`, the checks and
   `viewerCanMergeAsAdmin`. A blocked pull request answers 409 with the unmet requirements and
   `can_bypass`; the same call with `bypass: true` merges when GitHub lets that person bypass.

@@ -300,7 +300,7 @@ struct DiffHatch: View {
     let rising: Bool
 
     var body: some View {
-        Canvas { ctx, size in
+        Canvas { @Sendable [color, rising] ctx, size in
             var p = Path()
             let step: CGFloat = 6
             var x = -size.height
@@ -471,15 +471,6 @@ private struct DiffDisplayPanel: View {
             Divider()
             row("Hide tests", detail: nil) { DiffSwitch(on: ui.hideTests) { ui.hideTests.toggle() } }
             row("Hide generated", detail: nil) { DiffSwitch(on: ui.hideGenerated) { ui.hideGenerated.toggle() } }
-            Divider()
-            Button {
-                ui.displayOpen = false
-                PRDetailUI.shared.close()
-                app.go(.settings(.codeReviews)); app.settingsScrollTarget = "code-theme"
-            } label: {
-                HStack(spacing: 6) { Image(systemName: "paintpalette").font(.system(size: 11)); Text("Code theme…").font(.inter(12)) }.foregroundStyle(Color.cText2)
-            }
-            .buttonStyle(.plain)
         }
         .padding(14).frame(width: 300)
         .background(RoundedRectangle(cornerRadius: 10).fill(Color.cPanelRaised).shadow(color: .black.opacity(0.14), radius: 14, y: 6))
@@ -1182,7 +1173,7 @@ enum PreviewDecode {
 
 private struct Checkerboard: View {
     var body: some View {
-        Canvas { ctx, size in
+        Canvas { @Sendable ctx, size in
             let s: CGFloat = 8
             for y in stride(from: 0, to: size.height, by: s) {
                 for x in stride(from: 0, to: size.width, by: s) where (Int(x / s) + Int(y / s)) % 2 == 0 {
@@ -1198,13 +1189,14 @@ private struct Waveform: View {
     let seed: Int
 
     var body: some View {
-        Canvas { ctx, size in
+        let ink = Color.cText3.opacity(0.6)
+        Canvas { @Sendable [seed] ctx, size in
             var g = UInt64(truncatingIfNeeded: seed) | 1
             let bars = Int(size.width / 4)
             for i in 0..<bars {
                 g = g &* 6364136223846793005 &+ 1442695040888963407
                 let h = max(3, CGFloat((g >> 33) % 100) / 100 * size.height)
-                ctx.fill(Path(roundedRect: CGRect(x: CGFloat(i) * 4, y: (size.height - h) / 2, width: 2, height: h), cornerRadius: 1), with: .color(Color.cText3.opacity(0.6)))
+                ctx.fill(Path(roundedRect: CGRect(x: CGFloat(i) * 4, y: (size.height - h) / 2, width: 2, height: h), cornerRadius: 1), with: .color(ink))
             }
         }
     }

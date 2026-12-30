@@ -1,5 +1,6 @@
 //! Private task collaboration. Only the publisher can approve work. Any number of approved
 //! teammates can join once the lead gives them an assignment, or one takes over in a handoff.
+mod cards;
 mod channel;
 mod code;
 mod events;
@@ -19,6 +20,7 @@ use axum::{
     http::{HeaderMap, StatusCode},
     response::{IntoResponse, Response},
 };
+pub(crate) use cards::cards;
 pub(crate) use channel::{get_messages, post_message, post_presence, post_wait};
 pub(crate) use events::{Failure, event_types, poll_events, stream_events};
 use members::{Mate, find, join_results, pick, save_mates};
@@ -44,6 +46,7 @@ CREATE TABLE IF NOT EXISTS agent_work (
 );
 CREATE INDEX IF NOT EXISTS agent_work_publisher ON agent_work(publisher,updated_ms);
 CREATE INDEX IF NOT EXISTS agent_work_worker ON agent_work(worker,updated_ms);
+CREATE INDEX IF NOT EXISTS agent_work_status ON agent_work(status,updated_ms);
 CREATE TABLE IF NOT EXISTS agent_work_shared (
  task TEXT PRIMARY KEY, participant TEXT, state TEXT NOT NULL
 );
@@ -302,6 +305,10 @@ impl Work {
         if matches!(v, Viewer::Worker(_)) {
             item["publisher"] = json!(self.publisher);
             item["team_id"] = json!(self.team);
+            // The AGENTS.md of the issue's initiatives and project goes with the brief.
+            if let Some(i) = crate::agent_instructions::of_issue(c, &v.access(c)?, &self.issue)? {
+                item["agent_instructions"] = i;
+            }
             item["you"] = json!(v.id());
             if let Some(how) = code::how(self, v.id()) {
                 item["shared"]["code"]["how"] = json!(how);

@@ -43,7 +43,7 @@ private let guest = person("gus", role: "guest")
     // Members is open to guests only as "Who are the admins?".
     #expect(MemberRules.maySeeSettings("members", me: guest))
     #expect(!MemberRules.seesFullMemberList(guest) && MemberRules.seesFullMemberList(member) && MemberRules.seesFullMemberList(admin))
-    #expect(MemberRules.settingsHome(guest) == "preferences" && MemberRules.settingsHome(member) == "teams")
+    #expect(MemberRules.settingsHome(guest) == "preferences" && MemberRules.settingsHome(member) == "preferences")
 }
 
 @Test func profilesNameTheStateOfSuspendedAndDepartedPeople() {

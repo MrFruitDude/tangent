@@ -260,7 +260,7 @@ impl Cx<'_> {
     }
 
     /// An initiative the caller can see, by id, identifier (I-3) or name.
-    fn initiative_id(&self, c: &Connection, r: &str) -> Result<String, String> {
+    pub(super) fn initiative_id(&self, c: &Connection, r: &str) -> Result<String, String> {
         let found = self
             .rows(c, &crate::initiatives::INITIATIVES, "WHERE id = ?1 OR upper(identifier) = upper(?1) OR lower(name) = lower(?1)", [r])
             .map_err(|e| e.to_string())?;

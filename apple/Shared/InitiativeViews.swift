@@ -166,7 +166,7 @@ struct InitiativeParentMenu: View {
                 Button { onPick(i.id) } label: { if i.id == parentId { Label(i.name, systemImage: "checkmark") } else { Text(i.name) } }
             }
         } label: {
-            Chip { Glyph(name: "target", size: 13); Text(parentId.flatMap { ws.initiatives[$0]?.name }.map { "Parent: \($0)" } ?? "Parent initiative") }
+            Chip { Glyph(name: "target", size: 13); Text(parentId.flatMap { ws.initiatives[$0]?.name }.map { "Parent: \($0)" } ?? "Parent initiative").foregroundStyle(parentId == nil ? Color.cText3 : Color.cText) }
         }
         .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
         .help("Parent initiative")
@@ -440,8 +440,7 @@ struct InitiativeHealthCell: View {
         .buttonStyle(.plain)
         .disabled(initiative.health == nil)
         .help(initiative.health == nil ? "No updates yet" : "Read the latest update")
-        .popover(isPresented: Binding(get: { ui.healthPeekId == initiative.id }, set: { if !$0, ui.healthPeekId == initiative.id { ui.healthPeekId = nil } }),
-                 arrowEdge: .bottom) {
+        .panelPopover(isPresented: Binding(get: { ui.healthPeekId == initiative.id }, set: { if !$0, ui.healthPeekId == initiative.id { ui.healthPeekId = nil } })) {
             LatestInitiativeUpdatePeek(initiativeId: initiative.id).environment(app)
         }
     }
@@ -639,12 +638,17 @@ struct InitiativePage: View {
                         .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
                         .help("Initiative actions")
                     }
+                    if !compact, ui.tab == .overview { ProjectSidebarToggle() }
                 }
                 .padding(.leading, compact ? 16 : Tokens.panelInset).padding(.trailing, 12)
                 .frame(height: Tokens.headerHeight)
                 .overlay(alignment: .bottom) { Rectangle().fill(Color.cSeparator).frame(height: Tokens.hairline) }
                 switch ui.tab {
-                case .overview: InitiativeOverview(initiative: i, compact: compact)
+                case .overview:
+                    HStack(spacing: 0) {
+                        InitiativeOverview(initiative: i, compact: compact)
+                        if !compact, ProjectPageUI.shared.sidebar { InitiativeDetailsSidebar(initiativeId: i.id) }
+                    }
                 case .updates: InitiativeUpdatesView(initiative: i, compact: compact)
                 }
             }
@@ -669,20 +673,20 @@ struct InitiativeOverview: View {
     @Environment(AppModel.self) private var app
     let initiative: Initiative
     var compact = false
-    @State private var name = ""
     @State private var description = ""
+    @State private var editingDescription = false
 
     var body: some View {
         let ws = app.workspace
         let i = initiative
         ScrollViewReader { proxy in
         ScrollView {
-            VStack(alignment: .leading, spacing: 0) {
+            PlaceColumn(compact: compact) {
                 ReminderBanner(target: .initiative(i.id))  // INBOX-10
                 HStack(spacing: 10) {
-                    Glyph(name: "target", size: 22).foregroundStyle(i.status.color)
+                    Glyph(name: "target", size: 20).foregroundStyle(i.status.color)
                         .frame(width: 30, height: 30)
-                        .background(i.status.color.opacity(0.12), in: RoundedRectangle(cornerRadius: 7))
+                        .background(i.status.color.opacity(0.12), in: RoundedRectangle(cornerRadius: 8))
                     // Every parent (an initiative may sit under several).
                     ForEach(ws.parentIds(of: i.id).compactMap { ws.initiatives[$0] }) { parent in
                         Button { app.go(.initiative(parent.id)) } label: {
@@ -690,49 +694,51 @@ struct InitiativeOverview: View {
                         }.buttonStyle(.plain)
                     }
                 }
-                TextField("Initiative name", text: $name)
-                    .textFieldStyle(.plain).font(.inter(26, .semibold)).foregroundStyle(Color.cText)
+                PlaceTitle(place: .initiative(i.id), name: i.name, summary: i.summary) { ws.updateInitiative(i.id, ["name": .string($0)]) }
+                    .id(i.id)
                     .padding(.top, 14)
-                    .onSubmit(saveName)
                 FlowLayout(spacing: 6) {
                     InitiativeStatusMenu(status: i.status) { ws.setInitiativeStatus(i.id, $0) }
                     ProjectPriorityMenu(priority: i.priority) { ws.setInitiativePriority(i.id, $0) }
                     InitiativeOwnerMenu(userId: i.ownerId) { ws.setInitiativeOwner(i.id, $0) }
-                    InitiativeTeamMenu(teamId: i.leadTeamId) { ws.setInitiativeLeadTeam(i.id, $0) }
                     FuzzyDateChip(placeholder: "Target date", day: i.targetDate, resolution: i.targetResolution) { d, r in
                         ws.setInitiativeTarget(i.id, day: d.map { FuzzyDate.snap($0, r, end: true) }, resolution: r)
                     }
-                    InitiativeParentMenu(initiativeId: i.id, parentId: i.parentId) { ws.updateInitiative(i.id, ["parent_id": .from($0)]) }
-                    InitiativeLabelPicker(initiative: i)
+                    // In the sidebar while that shows.
+                    if compact || !ProjectPageUI.shared.sidebar {
+                        InitiativeTeamMenu(teamId: i.leadTeamId) { ws.setInitiativeLeadTeam(i.id, $0) }
+                        InitiativeParentMenu(initiativeId: i.id, parentId: i.parentId) { ws.updateInitiative(i.id, ["parent_id": .from($0)]) }
+                        InitiativeLabelPicker(initiative: i)
+                    }
                     NotificationBellMenu(kind: .initiative, targetId: i.id)  // the bell: Slack channels (SlackViews.swift)
                     if ws.reminder(on: .initiative(i.id)) == nil { Chip { RemindMeMenu(target: .initiative(i.id)) } }  // INBOX-10, a chip as on a project
                 }
                 .padding(.top, 14)
                 latest(i).padding(.top, 18)
-                MarkdownEditor(text: $description, placeholder: "Add a description: the goal, why it matters, how you'll measure it…", size: 14.5,
-                               onEndEditing: saveDescription, name: "initiative-overview-description")
-                    .frame(minHeight: 60, alignment: .top)
-                    .padding(.top, 18)
-                // Resources: links and pages (INIT-11, DocumentViews.swift).
-                ProjectResources(projectId: "", initiativeId: i.id).padding(.top, 22)
-                DocumentsSection(place: .initiative(i.id)).padding(.top, 14)
-                // Sub-initiatives, the graph and the projects through them (InitiativeTreeViews.swift).
-                SubInitiativesSection(initiative: i).id("init-sub")
-                InitiativeGraphView(initiative: i).padding(.top, 26).id("init-graph")
+                MarkdownEditor(text: $description, placeholder: "Describe the goal, why it matters and how you will measure it", size: 14.5,
+                               onBeginEditing: { editingDescription = true },
+                               onEndEditing: { editingDescription = false; saveDescription(i.id) }, name: "initiative-overview-description")
+                    .frame(minHeight: 40, alignment: .top)
+                    .padding(.top, 22)
                 InitiativeProjectsSection(initiative: i).id("init-projects")
+                SubInitiativesSection(initiative: i).id("init-sub")
+                // Resources: links and pages (INIT-11, DocumentViews.swift).
+                DocumentsSection(place: .initiative(i.id)).padding(.top, 28)
+                ProjectResources(projectId: "", initiativeId: i.id).padding(.top, 22)
+                AgentInstructionsSection(place: .initiative(i.id)).padding(.top, 26)
             }
-            .padding(.horizontal, compact ? 16 : 56).padding(.vertical, compact ? 16 : 32)
-            .frame(maxWidth: 900, alignment: .leading)
-            .frame(maxWidth: .infinity)
         }
         .onChange(of: InitiativeTreeUI.shared.scrollTarget, initial: true) { _, t in
             guard let t else { return }
             proxy.scrollTo(t, anchor: .top)
         }
         }
-        .onChange(of: i.id, initial: true) { _, _ in name = i.name; description = i.description }
-        .onChange(of: i.name) { _, n in name = n }
-        .onChange(of: i.description) { _, d in description = d }
+        .onChange(of: i.id, initial: true) { old, _ in
+            if old != i.id { saveDescription(old) }
+            description = app.workspace.initiatives[i.id]?.description ?? ""
+        }
+        .onChange(of: i.description) { _, d in if !editingDescription { description = d } }
+        .onDisappear { saveDescription(i.id) }
     }
 
     /// "Latest update: At risk · Maya Chen, 2 days ago" (opens the Updates tab).
@@ -759,15 +765,9 @@ struct InitiativeOverview: View {
         .buttonStyle(.plain)
     }
 
-    private func saveName() {
-        let n = name.trimmingCharacters(in: .whitespaces)
-        guard !n.isEmpty, n != initiative.name else { name = initiative.name; return }
-        app.workspace.updateInitiative(initiative.id, ["name": .string(n)])
-    }
-
-    private func saveDescription() {
-        guard description != initiative.description else { return }
-        app.workspace.updateInitiative(initiative.id, ["description": .string(description)])
+    private func saveDescription(_ id: String) {
+        guard let now = app.workspace.initiatives[id], description != now.description else { return }
+        app.workspace.updateInitiative(id, ["description": .string(description)])
     }
 }
 

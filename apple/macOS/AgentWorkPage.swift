@@ -1,6 +1,10 @@
 import SwiftUI
 import TangentKit
 
+// Agent work: one live board of everyone's agents. Who works on what, who waits for someone, who
+// is idle and what is closed. The server works out the states (server/src/agent_board.rs) and says
+// over the sync socket when to look again. Grouping and wording: TangentKit/AgentBoard.swift.
+
 /// The task another page wants to see, such as a notification in the inbox.
 @MainActor @Observable
 final class AgentWorkUI {
@@ -8,544 +12,413 @@ final class AgentWorkUI {
     var opening: String?
 }
 
-/// One outcome per issue task. Agent details stay behind disclosure controls.
-struct AgentWorkPage: View {
-    @Environment(AppModel.self) private var app
-    @State private var items: [AgentWorkItem] = []
-    @State private var tab = "Work board"
-    @State private var composing = false
-    @State private var related = RelatedWorkState()
-    @State private var suggestions = false
-    @State private var selected: AgentWorkItem?
-    @State private var error: String?
-    @State private var loading = false
-    @State private var generation = 0
+@MainActor @Observable
+final class AgentBoardUI {
+    enum Trouble: Equatable { case oldServer, failed }
 
-    private var pending: [AgentWorkItem] { items.filter { !$0.needs.isEmpty } }
-    private var visible: [AgentWorkItem] {
-        if tab == "Needs you" { return pending }
-        return items.filter { ($0.status == .accepted || $0.status == .cancelled) == (tab == "Closed") }
+    /// What a board answers.
+    private struct Asked: Equatable { var account: String; var filter: AgentFilter; var idle: Int?; var closed: Int? }
+
+    static let shared = AgentBoardUI()
+
+    /// Kept between visits, so that the page opens with what was there.
+    private(set) var board: AgentBoard?
+    private(set) var trouble: Trouble?
+    /// My tasks, for opening one at once.
+    private(set) var tasks: [AgentWorkItem] = []
+    private(set) var isBehind = false
+    var grouping = AgentBoardGrouping.status { didSet { if !AppModel.automated { UserDefaults.standard.set(grouping.rawValue, forKey: Self.key) } } }
+    /// How many idle and closed cards were asked for. Nil: those of the last day.
+    private var idle: Int?
+    private var closed: Int?
+    /// On screen. Nothing is read while it isn't.
+    @ObservationIgnored private var visible = false
+    @ObservationIgnored private var shown: Asked?
+    @ObservationIgnored private var reading = false
+    @ObservationIgnored private var again = false
+    @ObservationIgnored private var timer: Task<Void, Never>?
+    private static let key = "tangent.agentBoard.grouping"
+
+    private init() {
+        if !AppModel.automated, let g = UserDefaults.standard.string(forKey: Self.key).flatMap(AgentBoardGrouping.init) { grouping = g }
     }
 
+    func appear(_ app: AppModel) { visible = true; refresh(app) }
+    func disappear() { visible = false; timer?.cancel() }
+
+    func showMore(_ state: AgentCard.State, _ app: AppModel) {
+        let have = board?.column(state).cards.count ?? 0
+        if state == .idle { idle = have + 50 } else { closed = have + 50 }
+        refresh(app)
+    }
+
+    /// Reads the board. While one read is on its way, any number of further calls are one more.
+    func refresh(_ app: AppModel) {
+        guard visible else { return }
+        guard !reading else { again = true; return }
+        reading = true
+        timer?.cancel()
+        Task {
+            repeat {
+                again = false
+                await read(app)
+            } while again && visible
+            reading = false
+            wait(app)
+        }
+    }
+
+    /// Time alone can change something: an agent that goes quiet becomes idle.
+    private func wait(_ app: AppModel) {
+        guard visible, trouble != .oldServer else { return }
+        let seconds = trouble == .failed ? 10 : board?.recheckIn ?? 300
+        timer = Task {
+            try? await Task.sleep(for: .seconds(seconds))
+            if !Task.isCancelled { refresh(app) }
+        }
+    }
+
+    private func read(_ app: AppModel) async {
+        AgentFilterUI.work.recall(app)
+        let account = "\(app.accounts.activeId ?? "")|\(app.workspace.meId ?? "")"
+        if let shown, shown.account != account { (board, tasks, self.shown, idle, closed) = (nil, [], nil, nil, nil) }
+        let filter = AgentFilterUI.work.filter
+        // Another question starts with the latest again.
+        if let shown, shown.filter != filter { (idle, closed) = (nil, nil) }
+        let asked = Asked(account: account, filter: filter, idle: idle, closed: closed)
+        isBehind = shown != nil && shown?.filter != filter
+        do {
+            let new = try await app.sync.agentBoard(filter, idle: idle, closed: closed)
+            guard filter == AgentFilterUI.work.filter, account == "\(app.accounts.activeId ?? "")|\(app.workspace.meId ?? "")" else { again = true; return }
+            if new != board { board = new }
+            (trouble, shown, isBehind) = (nil, asked, false)
+            if new.cards.contains(where: { $0.task != nil }) || AgentWorkUI.shared.opening != nil { await readTasks(app) }
+        } catch is AgentBoardUnsupported {
+            (trouble, board, isBehind) = (.oldServer, nil, false)
+        } catch {
+            (trouble, isBehind) = (.failed, false)
+        }
+    }
+
+    func readTasks(_ app: AppModel) async {
+        guard let config = app.sync.config, let rows = try? await AgentAppsAPI.work(config), app.sync.config == config else { return }
+        tasks = rows
+    }
+
+    func saved(_ item: AgentWorkItem, _ app: AppModel) {
+        tasks.removeAll { $0.id == item.id }
+        tasks.insert(item, at: 0)
+        refresh(app)
+    }
+}
+
+struct AgentWorkPage: View {
+    @Environment(AppModel.self) private var app
+    @State private var composing = false
+    @State private var selected: AgentWorkItem?
+    @State private var notice: String?
+
     var body: some View {
+        let ui = AgentBoardUI.shared
+        let filters = AgentFilterUI.work
         VStack(spacing: 0) {
-            PageBar(tabs: true) {
-                ForEach(["Work board", "Needs you", "Closed"], id: \.self) { label in
-                    Pill(label: label == "Needs you" ? "\(label)  \(pending.count)" : label, on: tab == label) { tab = label }
-                }
-            } trailing: {
-                Button { Task { await refresh() } } label: { Image(systemName: "arrow.clockwise") }
-                    .buttonStyle(.plain).disabled(loading).help("Refresh agent work")
-                Button(related.matches.isEmpty ? "Related issues" : "Related issues  \(related.matches.count)") { suggestions = true }
-                Button("New task") { composing = true }
-            }
-            if let error {
-                Text(error).foregroundStyle(Color.cText2).padding()
-            } else if visible.isEmpty {
-                Spacer()
-                if loading { ProgressView().controlSize(.small) }
-                else {
-                    Image(systemName: "point.3.connected.trianglepath.dotted").font(.system(size: 34)).foregroundStyle(Color.cText3)
-                    Text(tab == "Work board" ? "No active tasks" : tab == "Needs you" ? "All caught up" : "No closed tasks")
-                        .font(.inter(16, .semibold)).padding(.top, 14)
-                    Text(tab == "Work board" ? "Share an issue brief with an installed agent." : tab == "Needs you" ? "Questions and results will appear here." : "Accepted and cancelled tasks will appear here.")
-                        .font(.inter(13)).foregroundStyle(Color.cText2).padding(.top, 6)
-                    if tab == "Work board" {
-                        Button("Manage agents") { app.go(.settings(.agents)) }.padding(.top, 16)
-                    }
-                }
-                Spacer()
+            if ui.trouble == .oldServer {
+                PageBar(tabs: true) { EmptyView() } trailing: { newTask }
+                PageEmpty(glyph: "kanban", title: "This server can’t show the board yet", detail: "It needs an update first. You can still give an agent a task.")
             } else {
-                ScrollView([.horizontal, .vertical]) {
-                    HStack(alignment: .top, spacing: 18) {
-                        if tab == "Needs you" {
-                            lane("In progress", .orange, visible.filter { $0.status != .question && $0.status != .review })
-                        }
-                        if tab == "Work board" {
-                            lane("Queued", .queued, .gray)
-                            lane("Working", .working, .orange)
-                        }
-                        if tab == "Closed" {
-                            lane("Accepted", .accepted, .green)
-                            lane("Cancelled", .cancelled, .gray)
-                        } else {
-                            lane("Questions", .question, .purple)
-                            lane("Review", .review, .blue)
-                        }
-                    }.padding(20)
-                }.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                AgentFilterBar(ui: filters, prompt: "Search agents and work") {
+                    AgentGroupingMenu(ui: ui)
+                    newTask
+                }
+                if let notice { line(notice) }
+                else if ui.trouble == .failed { line(ui.board == nil ? "Couldn’t load the board. Trying again shortly." : "Couldn’t update the board. Trying again shortly.") }
+                if let board = ui.board, board.isEmpty {
+                    if filters.filter.isEmpty {
+                        PageEmpty(glyph: "ribbon.agents", title: "No agents yet", detail: "An agent shows up here as soon as it introduces itself, says what it is working on or gets a task.",
+                                  actionTitle: "Connect an agent") { app.go(.settings(.agents)) }
+                    } else {
+                        PageEmpty(glyph: "list-filter", title: "No agent matches", detail: "No agent’s work fits this search and these filters.", actionTitle: "Clear filters") { filters.clear() }
+                    }
+                } else {
+                    AgentBoardColumns(ui: ui, board: ui.board, open: open, close: close).opacity(ui.isBehind ? 0.5 : 1)
+                }
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .foregroundStyle(Color.cText)
-        .task(id: "\(related.enabled)-\(related.revision)") { await related.watch(app.workspace) }
-        .sheet(isPresented: $suggestions) { RelatedWorkSheet(state: related) }
-        .sheet(isPresented: $composing) {
-            WorkEditor(item: nil) { tab = "Work board"; saved($0) }
-        }
-        .sheet(item: $selected) { item in WorkEditor(item: items.first { $0.id == item.id } ?? item, saved: saved) }
-        .task {
-            while !Task.isCancelled {
-                await refresh()
-                do { try await Task.sleep(for: .seconds(15)) } catch { return }
-            }
-        }
+        .sheet(isPresented: $composing) { AgentTaskEditor(item: nil) { ui.saved($0, app) } }
+        .sheet(item: $selected) { item in AgentTaskEditor(item: ui.tasks.first { $0.id == item.id } ?? item) { ui.saved($0, app) } }
+        .onAppear { ui.appear(app); openAsked() }
+        .onDisappear { ui.disappear() }
+        .onChange(of: app.sync.agentsRevision) { ui.refresh(app) }
+        .onChange(of: filters.filter) { ui.refresh(app) }
+        .onChange(of: AgentWorkUI.shared.opening) { openAsked() }
     }
 
-    private func lane(_ title: String, _ status: AgentWorkItem.Status, _ color: Color) -> some View {
-        lane(title, color, visible.filter { $0.status == status })
+    private var newTask: some View { BarButton(title: "New task", glyph: "plus") { composing = true } }
+
+    private func line(_ text: String) -> some View {
+        Text(text).font(.inter(12.5)).foregroundStyle(Color.cText2).frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 16).padding(.top, 10)
     }
 
-    private func lane(_ title: String, _ color: Color, _ rows: [AgentWorkItem]) -> some View {
-        LazyVStack(alignment: .leading, spacing: 9) {
-            HStack(spacing: 7) {
-                Circle().fill(color).frame(width: 9, height: 9)
-                Text(title).font(.inter(13, .medium))
-                Text("\(rows.count)").foregroundStyle(Color.cText3)
-            }.padding(.bottom, 5)
-            ForEach(rows) { item in
-                Button { selected = item } label: {
-                    VStack(alignment: .leading, spacing: 9) {
-                        HStack {
-                            Text(app.workspace.issues[item.issueId].map { app.workspace.identifier($0) } ?? "Issue")
-                            Spacer()
-                            Text(item.shared?.together == true ? "\(item.teammates.count + 1) agents" : app.workspace.users[item.worker]?.name ?? "Agent").lineLimit(1)
-                        }.font(.inter(12)).foregroundStyle(Color.cText2)
-                        Text(item.shared?.together == true ? app.workspace.issues[item.issueId]?.title ?? item.brief : item.brief)
-                            .font(.inter(13.5, .medium)).lineLimit(3)
-                        if item.shared?.together == true && item.status == .working && item.stuck.isEmpty {
-                            Text(item.shared?.alone != nil ? "The lead works alone" :
-                                    item.shared?.assignment == nil ? "Planning the split" :
-                                    item.progress.finished > 0 ? "\(item.progress.finished) of \(item.progress.total) finished" :
-                                    item.teammates.contains { $0.state == "queued" } ? "Waiting for teammates" : "Working together")
-                                .font(.inter(12)).foregroundStyle(Color.cText2)
-                        }
-                        if item.shared?.pullRequest != nil || item.media?.isEmpty == false {
-                            HStack {
-                                if item.shared?.pullRequest != nil { Label("PR", systemImage: "arrow.triangle.pull") }
-                                if let media = item.media, !media.isEmpty { Label(String(media.count), systemImage: "photo.on.rectangle") }
-                            }.font(.inter(12)).foregroundStyle(Color.cText2)
-                        }
-                        // A question or a result is quoted below. This is what else waits.
-                        if let need = item.needs.first(where: { $0.reason != "review" && !($0.reason == "question" && $0.replyTo == nil) }) {
-                            Text(need.text).font(.inter(12.5, .medium)).lineLimit(3)
-                        }
-                        if let detail = item.status == .question ? item.question : item.status == .working ? nil : item.summary {
-                            Text(detail).font(.inter(12.5)).foregroundStyle(Color.cText2).lineLimit(3)
-                        }
-                    }.padding(13).frame(maxWidth: .infinity, alignment: .leading)
-                     .background(Color.cPanelRaised, in: RoundedRectangle(cornerRadius: 8))
-                     .overlay(RoundedRectangle(cornerRadius: 8).stroke(Color.cBorder))
-                     .contentShape(Rectangle())
-                }.buttonStyle(.plain)
-                .pointTarget("review|work|\(app.workspace.issues[item.issueId].map { app.workspace.identifier($0) } ?? item.id)")
-            }
-        }.frame(width: 254)
+    /// A task that another page asked for.
+    private func openAsked() {
+        guard let task = AgentWorkUI.shared.opening else { return }
+        AgentWorkUI.shared.opening = nil
+        show(task)
     }
 
-    private func saved(_ item: AgentWorkItem) {
-        generation += 1
-        loading = false
-        error = nil
-        items.removeAll { $0.id == item.id }
-        items.insert(item, at: 0)
-    }
-
-    private func refresh() async {
-        guard let config = app.sync.config else { error = "Connect to a server to see agent work."; return }
-        generation += 1
-        let request = generation
-        loading = true
-        defer { if request == generation { loading = false } }
-        do {
-            let rows = try await AgentAppsAPI.work(config)
-            guard !Task.isCancelled, request == generation else { return }
-            items = rows
-            error = nil
-            if let task = AgentWorkUI.shared.opening {
-                AgentWorkUI.shared.opening = nil
-                selected = rows.first { $0.id == task }
-            }
-            if let selected, !rows.contains(where: { $0.id == selected.id }) { self.selected = nil }
-        } catch {
-            guard !Task.isCancelled, request == generation else { return }
-            items = []
-            selected = nil
-            self.error = (error as? Membership.Failure)?.message ?? error.localizedDescription
-        }
-    }
-}
-
-private struct WorkEditor: View {
-    @Environment(AppModel.self) private var app
-    @Environment(\.dismiss) private var dismiss
-    let item: AgentWorkItem?
-    let saved: (AgentWorkItem) -> Void
-    @State private var search = ""
-    @State private var issue: Issue?
-    @State private var worker = ""
-    @State private var peers: [String] = []
-    @State private var reviewer = ""
-    @State private var replies: [Int: String] = [:]
-    @State private var text = ""
-    @State private var saving = false
-    @State private var error: String?
-    @State private var confirmCancel = false
-    @State private var together = true
-    @State private var requirePR = false
-    @State private var profiles: [String: AgentAppsAPI.Profile] = [:]
-    @State private var preview: ReviewEvidence?
-
-    private var blank: Bool { text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
-    private var matches: [Issue] {
-        let ws = app.workspace
-        return Array(ws.issues.values.filter { i in
-            !i.isArchiveReference && i.archivedAt == nil && i.trashedAt == nil &&
-            (search.isEmpty || ws.identifier(i).localizedCaseInsensitiveContains(search) || i.title.localizedCaseInsensitiveContains(search))
-        }.sorted { $0.updatedAt > $1.updatedAt }.prefix(6))
-    }
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            HStack {
-                Text(item == nil ? "New agent task" : "Agent task").font(.inter(16, .semibold))
-                Spacer()
-                Button("Close") { dismiss() }.keyboardShortcut(.cancelAction)
-            }
-            if let item { detail(item) } else { compose }
-            if let error { Text(error).foregroundStyle(.red) }
-        }.padding(22).frame(width: 550)
-        .sheet(item: $preview) { ReviewMediaPreview(file: $0) }
-        .task(id: issue?.teamId) {
-            profiles = [:]
-            guard let team = issue?.teamId, let config = app.sync.config else { return }
-            let result = try? await AgentAppsAPI.profiles(config, team: team)
-            if !Task.isCancelled { profiles = result ?? [:] }
-        }
-        .disabled(saving).interactiveDismissDisabled(saving)
-    }
-
-    @ViewBuilder private var compose: some View {
-        if let issue {
-            let agents = AgentSessionRules.agents(app.workspace.agentUsers, team: issue.teamId, me: app.workspace.meId)
-            Button("\(app.workspace.identifier(issue))   \(issue.title)") { self.issue = nil; worker = ""; peers = []; reviewer = "" }
-                .buttonStyle(.plain).lineLimit(2).help("Change issue")
-            if agents.isEmpty {
-                Text("No assignable agents for this team. Check Settings › Agents.").foregroundStyle(Color.cText2)
-            } else {
-                Picker("Lead", selection: $worker) {
-                    Text("Choose agent").tag("")
-                    ForEach(agents) { Text(profileLabel($0)).tag($0.id) }
-                }.onChange(of: worker) { peers.removeAll { $0 == worker }; if reviewer == worker { reviewer = "" } }
-                let others = agents.filter { $0.id != worker }
-                if !worker.isEmpty && !others.isEmpty {
-                    Text("Teammates").foregroundStyle(Color.cText2)
-                    ScrollView {
-                        VStack(alignment: .leading, spacing: 6) {
-                            ForEach(others) { agent in
-                                Toggle(profileLabel(agent), isOn: Binding(
-                                    get: { peers.contains(agent.id) },
-                                    set: { on in peers.removeAll { $0 == agent.id }; if on { peers.append(agent.id) } }))
-                                    .disabled(reviewer == agent.id)
-                            }
-                        }.frame(maxWidth: .infinity, alignment: .leading)
-                    }.frame(height: min(CGFloat(others.count) * 24, 144))
-                    Picker("Reviewer", selection: $reviewer) {
-                        Text("None").tag("")
-                        ForEach(others.filter { !peers.contains($0.id) }) { Text(profileLabel($0)).tag($0.id) }
-                    }.help("Checks the finished result without seeing what the others wrote to each other")
-                }
-                if !peers.isEmpty {
-                    Picker("Mode", selection: $together) {
-                        Text("Work together").tag(true)
-                        Text("Allow handoff").tag(false)
-                    }.pickerStyle(.segmented)
-                }
-                ForEach([worker].filter { !$0.isEmpty }, id: \.self) { id in
-                    if let profile = profiles[id] {
-                        Text([profile.role, profile.specialties, profile.preferences].filter { !$0.isEmpty }.joined(separator: " · "))
-                            .font(.inter(12)).foregroundStyle(Color.cText2).lineLimit(2)
-                    }
-                }
-                if !issue.description.isEmpty {
-                    Button("Use issue requirements") { text = issue.description }.disabled(!blank)
-                }
-                TextField("Describe the task and what to verify", text: $text, axis: .vertical).lineLimit(3...7)
-                Toggle("Require a GitHub pull request for review", isOn: $requirePR)
-                Text(!peers.isEmpty && together ? "All \(peers.count + 1) agents share this brief and a document. Review starts when all of them finish." : "Shares the brief and issue ID with the assigned agent.").foregroundStyle(Color.cText2)
-                HStack {
-                    Spacer()
-                    Button("Publish task") {
-                        save { try await AgentAppsAPI.publish($0, issue: issue.id, worker: worker, peers: peers, reviewer: reviewer.isEmpty ? nil : reviewer, brief: text, together: together && !peers.isEmpty, requirePR: requirePR) }
-                    }.disabled(blank || worker.isEmpty || text.utf8.count > 4096).buttonStyle(.borderedProminent)
-                }
-            }
-        } else {
-            TextField("Find an issue by ID or title", text: $search)
-            if matches.isEmpty { Text("No matching issues").foregroundStyle(Color.cText2) }
-            ForEach(matches) { i in
-                Button { issue = i } label: {
-                    HStack {
-                        Text(app.workspace.identifier(i)).foregroundStyle(Color.cText3)
-                        Text(i.title).lineLimit(1)
-                    }.frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
-                }.buttonStyle(.plain)
-            }
-        }
-    }
-
-    private func profileLabel(_ user: User) -> String {
-        if let p = profiles[user.id] { return "\(user.name) · \(p.role)" }
-        return user.name
-    }
-
-    @ViewBuilder private func detail(_ item: AgentWorkItem) -> some View {
-        if let issue = app.workspace.issues[item.issueId] {
-            Button("\(app.workspace.identifier(issue))   \(issue.title)") { dismiss(); app.open(issue.id) }
-                .lineLimit(2).buttonStyle(.link)
-        }
-        ScrollView {
-            VStack(alignment: .leading, spacing: 10) {
-                Text(item.brief).font(.inter(14, .medium))
-                waiting(item)
-                if let team = item.team, team.count > 1 {
-                    Label(team.compactMap { member in
-                        let name = member.name ?? app.workspace.users[member.id]?.name
-                        return member.role == "reviewer" ? name.map { "\($0) (reviewer)" } : name
-                    }.joined(separator: ", "),
-                          systemImage: "person.2").font(.inter(12)).foregroundStyle(Color.cText2).lineLimit(2)
-                }
-                if let why = item.shared?.alone { Text("Why the lead works alone").foregroundStyle(Color.cText3); Text(why) }
-                if let question = item.question { Text("Question").foregroundStyle(Color.cText3); Text(question) }
-                if let feedback = item.feedback { Text("Your feedback").foregroundStyle(Color.cText3); Text(feedback) }
-                if let summary = item.summary { Text("Result").foregroundStyle(Color.cText3); Text(summary) }
-                ForEach(item.teammates.filter { $0.summary != nil }) { mate in
-                    Text("\(mate.name ?? "Agent"): \(mate.summary ?? "")")
-                }
-                if let link = item.shared?.pullRequest, let ref = PRRef(link), ReviewEvidence.matches(link, ref: ref),
-                   let url = URL(string: link), url.host == "github.com" {
-                    Link("Review \(ref.repo) #\(ref.number) ↗", destination: url)
-                    if let state = item.pullRequestState {
-                        Label(state.text, systemImage: state.symbol)
-                            .foregroundStyle(state.checks.state == "failed" ? Color.red : Color.cText2)
-                        if let note = state.note { Text(note).font(.inter(12)).foregroundStyle(Color.cText3) }
-                    }
-                }
-                if let url = app.sync.serverURL {
-                    ForEach(item.media ?? []) { media in
-                        if let file = media.preview(server: url) {
-                            Button { preview = file } label: {
-                                Label("\(file.label) · \(app.workspace.users[media.actor]?.name ?? "Agent") · v\(media.version)",
-                                      systemImage: file.label.hasPrefix("Recording") ? "play.circle" : "photo")
-                            }.buttonStyle(.link)
-                            .pointTarget("review|proof|\(media.version)")
-                        }
-                    }
-                }
-                if item.evidence != nil || item.teammates.contains(where: { $0.evidence != nil }) {
-                    DisclosureGroup("Agent-reported evidence") {
-                        if let evidence = item.evidence { Text(evidence) }
-                        ForEach(item.teammates.filter { $0.evidence != nil }) { mate in
-                            Text("\(mate.name ?? "Agent"): \(mate.evidence ?? "")")
-                        }
-                    }
-                }
-                if let document = item.shared?.document {
-                    DisclosureGroup("Shared document") { Text(document).frame(maxWidth: .infinity, alignment: .leading) }
-                }
-                if let events = item.activity, !events.isEmpty {
-                    DisclosureGroup("Agent activity · \(events.count)") {
-                        VStack(alignment: .leading, spacing: 8) {
-                            ForEach(item.teammates.filter { $0.assignment != nil }) { mate in
-                                Text("\(mate.name ?? "Agent"): \(mate.assignment ?? "")").font(.inter(13, .medium))
-                            }
-                            ForEach(events) { event in
-                                HStack(alignment: .firstTextBaseline) {
-                                    Text(app.workspace.users[event.actor]?.name ?? "Agent").lineLimit(1)
-                                    Text(event.action)
-                                    Spacer()
-                                    Text(Date(timeIntervalSince1970: Double(event.atMs) / 1000), style: .time)
-                                }.foregroundStyle(Color.cText2).font(.inter(12))
-                            }
-                        }.padding(.vertical, 6)
-                    }
-                }
-            }.frame(maxWidth: .infinity, alignment: .leading).textSelection(.enabled)
-        }.frame(maxHeight: 370)
-        if item.status == .question || item.status == .review {
-            TextField(item.status == .question ? "Your answer" : "Changes to request", text: $text, axis: .vertical).lineLimit(2...5)
-        }
-        if item.status != .accepted && item.status != .cancelled {
-            HStack {
-                Button("Cancel task", role: .destructive) { confirmCancel = true }
-                    .confirmationDialog("Cancel this task?", isPresented: $confirmCancel) {
-                        Button("Cancel task", role: .destructive) { decide(item, .cancel) }
-                    } message: { Text("Stops board updates. External processes may still be running.") }
-                Spacer()
-                if item.status == .question { Button("Send answer") { decide(item, .answer) }.disabled(blank) }
-                if item.status == .review {
-                    Button("Request changes") { decide(item, .changes) }.disabled(blank)
-                    Button("Accept result") { decide(item, .accept) }.disabled(!blank).buttonStyle(.borderedProminent)
-                }
-            }
-        }
-    }
-
-    /// Agents that stopped or never started, and questions that came as a message.
-    @ViewBuilder private func waiting(_ item: AgentWorkItem) -> some View {
-        ForEach(item.stuck) { member in
-            HStack {
-                Text("\(member.name ?? "An agent") \(member.available == false ? "is paused or no longer available." : member.state == "stalled" ? "has stopped." : "has not started. Its computer may be off.")")
-                Spacer()
-                if member.state == "stalled", member.available != false {
-                    Button("Offer again") { save { try await AgentAppsAPI.step($0, item: item, .release, agent: member.id) } }
-                        .help("Locks out the process that had this part. Check what it already did.")
-                }
-                if member.role != "lead" {
-                    Button("Go on without it") { save { try await AgentAppsAPI.step($0, item: item, .remove, agent: member.id) } }
-                }
-            }
-        }
-        ForEach(item.needs.filter { $0.replyTo != nil }, id: \.replyTo) { need in
-            let seq = need.replyTo ?? 0
-            let reply = replies[seq, default: ""].trimmingCharacters(in: .whitespacesAndNewlines)
-            Text(need.text)
-            HStack {
-                TextField("Your answer", text: Binding(get: { replies[seq, default: ""] }, set: { replies[seq] = $0 }), axis: .vertical).lineLimit(1...4)
-                Button("Send answer") { save { try await AgentAppsAPI.reply($0, item: item, to: seq, reply) } }.disabled(reply.isEmpty)
-            }
-        }
-    }
-
-    private func decide(_ item: AgentWorkItem, _ action: AgentAppsAPI.Decision) {
-        save { try await AgentAppsAPI.decide($0, item: item, action: action, feedback: blank ? nil : text) }
-    }
-
-    private func save(_ operation: @escaping @MainActor (ServerConfig) async throws -> AgentWorkItem) {
-        guard let config = app.sync.config else { error = "Server disconnected"; return }
-        saving = true
+    private func show(_ task: String) {
+        let ui = AgentBoardUI.shared
+        if let known = ui.tasks.first(where: { $0.id == task }) { selected = known; return }
         Task {
-            defer { saving = false }
-            do {
-                let result = try await operation(config)
-                guard app.sync.config == config else { return }
-                saved(result)
-                dismiss()
-            } catch {
-                self.error = (error as? Membership.Failure)?.message ?? error.localizedDescription
-            }
+            await ui.readTasks(app)
+            selected = ui.tasks.first { $0.id == task }
+            if selected == nil { notice = "That task isn’t there any more." }
+        }
+    }
+
+    private func open(_ card: AgentCard) {
+        if let task = card.task { show(task) }
+        else if card.session != nil, let issue = card.issue { app.open(issue.id) }
+        else { app.go(.agentActivity(card.who)) }
+    }
+
+    private func close(_ card: AgentCard) {
+        guard let agent = card.agentId else { return }
+        Task {
+            do { try await app.sync.closeAgent(agent); notice = nil } catch { notice = "Couldn’t close it. Check your connection, then try again." }
+            AgentBoardUI.shared.refresh(app)
         }
     }
 }
 
-/// Opt-in lives only for the lifetime of this account's board. No model output writes a relation.
-@MainActor @Observable
-private final class RelatedWorkState {
-    var team = ""
-    var enabled = false
-    var provider = RelatedWork.Provider.codex
-    var matches: [RelatedWork] = []
-    var message = ""
-    var scanning = false
-    var dismissed = Set<String>()
-    var revision = 0
+private struct AgentGroupingMenu: View {
+    @Bindable var ui: AgentBoardUI
 
-    func watch(_ ws: Workspace) async {
-        matches = []
-        message = ""
-        scanning = false
-        guard enabled, !team.isEmpty else { return }
-        var last: [RelatedWork.Candidate] = []
-        while !Task.isCancelled {
-            let current = RelatedWork.candidates(ws, team: team)
-            if current.count < 2 {
-                message = "Choose a team with at least two open issues."
-                matches = []
-                last = []
-            } else if last != current {
-                last = current
-                matches = []
-                scanning = true
-                message = "Checking related issues…"
-                do {
-                    let suggestions = try await RelatedWork.suggest(current, using: provider)
-                    guard !Task.isCancelled else { return }
-                    if current == RelatedWork.candidates(ws, team: team) {
-                        matches = suggestions.filter { !dismissed.contains($0.id) && $0.available(ws, team: team) }
-                    }
-                    message = "No other suggestions."
-                } catch {
-                    guard !Task.isCancelled else { return }
-                    message = "Couldn’t check titles. Check the local CLI and its sign-in, then retry."
-                }
-                scanning = false
+    var body: some View {
+        Menu {
+            Picker("Group by", selection: $ui.grouping) { ForEach(AgentBoardGrouping.allCases) { Text($0.title).tag($0) } }.pickerStyle(.inline)
+        } label: {
+            HStack(spacing: 6) {
+                Glyph(name: "layers", size: 14)
+                Text("Group by \(ui.grouping.title.lowercased())").font(.inter(13, .medium))
             }
-            matches.removeAll { !$0.available(ws, team: team) }
-            do { try await Task.sleep(for: .seconds(60)) } catch { return }
         }
+        .menuStyle(.button).buttonStyle(BarButtonStyle()).menuIndicator(.hidden).fixedSize()
+        .help("What the columns stand for")
     }
 }
 
-private struct RelatedWorkSheet: View {
+// MARK: - Columns
+
+private struct AgentBoardColumns: View {
     @Environment(AppModel.self) private var app
-    @Environment(\.dismiss) private var dismiss
-    @Bindable var state: RelatedWorkState
+    let ui: AgentBoardUI
+    let board: AgentBoard?
+    let open: (AgentCard) -> Void
+    let close: (AgentCard) -> Void
+
+    static let gap: CGFloat = 8
+    static let least: CGFloat = 256
+
+    var body: some View {
+        // Before the first answer the columns are there, and empty.
+        let lanes = app.workspace.lanes(board ?? .blank, by: board == nil ? .status : ui.grouping)
+        let four = lanes.first?.state != nil
+        VStack(spacing: 0) {
+            ScrollView(.horizontal) {
+                LazyHStack(alignment: .top, spacing: Self.gap) {
+                    ForEach(lanes) { lane in
+                        AgentBoardColumn(lane: lane, loaded: board != nil, open: open, close: close) { state in ui.showMore(state, app) }
+                            // Four columns share the page; more of them scroll.
+                            .containerRelativeFrame(.horizontal) { width, _ in four ? max(Self.least, (width - 24 - 3 * Self.gap) / 4) : 288 }
+                    }
+                }
+                .padding(.horizontal, 12)
+            }
+            .padding(.vertical, 10)
+            if !four, let board { rest(board) }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    /// In other groupings the idle and closed ones that are not shown are in no column of their own.
+    @ViewBuilder private func rest(_ board: AgentBoard) -> some View {
+        let more = [AgentCard.State.idle, .closed].filter { board.column($0).more > 0 }
+        if !more.isEmpty {
+            HStack(spacing: 8) {
+                ForEach(more, id: \.self) { s in BarButton(title: "Show \(board.column(s).more.formatted()) more \(s.title.lowercased())") { ui.showMore(s, app) } }
+                Spacer(minLength: 0)
+            }
+            .padding(.horizontal, 12).padding(.bottom, 10)
+        }
+    }
+}
+
+private struct AgentBoardColumn: View {
+    @Environment(AppModel.self) private var app
+    let lane: AgentLane
+    let loaded: Bool
+    let open: (AgentCard) -> Void
+    let close: (AgentCard) -> Void
+    let more: (AgentCard.State) -> Void
+
+    var body: some View {
+        let mine = lane.cards.count { $0.needs(app.workspace.meId) }
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 8) {
+                if let icon = lane.icon { AgentFilterIcon(icon: icon).frame(width: 18) }
+                Text(lane.title).font(.inter(13, .medium)).lineLimit(1)
+                if loaded { Text(lane.count.formatted()).font(.inter(13)).foregroundStyle(Color.cText3).monospacedDigit() }
+                Spacer(minLength: 4)
+                if mine > 0 { Text(mine == 1 ? "1 needs you" : "\(mine) need you").font(.inter(12.5, .medium)).foregroundStyle(Color.cAccent) }
+            }
+            .padding(.horizontal, 12).frame(height: 40)
+            .accessibilityElement(children: .combine)
+            .accessibilityAddTraits(.isHeader)
+            ScrollView {
+                LazyVStack(spacing: 8) {
+                    ForEach(lane.cards) { AgentCardView(card: $0, showsState: lane.state == nil, open: open, close: close) }
+                    if loaded, lane.count == 0, let state = lane.state {
+                        Text(state.nothing).font(.inter(12.5)).foregroundStyle(Color.cText3).frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 4).padding(.top, 2)
+                    }
+                    if let state = lane.state, lane.count > lane.cards.count {
+                        BarButton(title: lane.cards.isEmpty ? "Show \((lane.count).formatted()) older" : "Show \((lane.count - lane.cards.count).formatted()) more") { more(state) }
+                            .frame(maxWidth: .infinity, alignment: .leading).padding(.top, 2)
+                    }
+                }
+                .padding(.horizontal, 8).padding(.bottom, 10)
+            }
+            .scrollIndicators(.automatic)
+        }
+        .frame(maxHeight: .infinity, alignment: .top)
+        .background(Color.cGroupHeader.opacity(0.45), in: RoundedRectangle(cornerRadius: 10))
+    }
+}
+
+// MARK: - Card
+
+/// One agent and what it is on. What needs me is the only thing on the board in colour.
+private struct AgentCardView: View {
+    @Environment(AppModel.self) private var app
+    let card: AgentCard
+    /// In columns that don't already say it.
+    let showsState: Bool
+    let open: (AgentCard) -> Void
+    let close: (AgentCard) -> Void
+    @State private var hovering = false
 
     var body: some View {
         let ws = app.workspace
-        VStack(alignment: .leading, spacing: 14) {
-            HStack {
-                Text("Related issues").font(.inter(16, .semibold))
-                Spacer()
-                Button("Done") { dismiss() }.keyboardShortcut(.cancelAction)
+        let mine = card.needs(ws.meId)
+        VStack(alignment: .leading, spacing: 10) {
+            if let waits = ws.waitsFor(card) {
+                Text(waits).font(.inter(12.5, .medium)).foregroundStyle(mine ? Color.white : Color.cText2)
+                    .padding(.horizontal, mine ? 8 : 0).frame(height: mine ? 22 : nil)
+                    .background(mine ? Color.cAccentFill : .clear, in: RoundedRectangle(cornerRadius: 5))
             }
-            Picker("Team", selection: $state.team) {
-                Text("Choose team").tag("")
-                ForEach(ws.allTeamsSorted.filter(\.isActive)) { Text($0.name).tag($0.id) }
-            }.disabled(state.enabled)
-            Picker("Use my subscription", selection: $state.provider) {
-                Text("Codex").tag(RelatedWork.Provider.codex)
-                Text("Claude Code").tag(RelatedWork.Provider.claude)
-            }.disabled(state.enabled)
-            Text("While this board is open, the selected CLI checks up to 40 recent open titles when they change. You approve each link.")
-                .font(.inter(12)).foregroundStyle(Color.cText2).fixedSize(horizontal: false, vertical: true)
-            Toggle("Suggest links automatically", isOn: $state.enabled).disabled(state.team.isEmpty)
-            if state.enabled {
-                HStack {
-                    if state.scanning { ProgressView().controlSize(.small) }
-                    if state.matches.isEmpty { Text(state.message).foregroundStyle(Color.cText2) }
-                    Spacer()
-                    Button("Refresh") { state.revision += 1 }.disabled(state.scanning)
+            Button { open(card) } label: { main(ws) }.buttonStyle(.plain)
+            about(ws)
+            runsOn(ws)
+        }
+        .padding(12)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background {
+            RoundedRectangle(cornerRadius: 8).fill(Color.cPanelRaised)
+                .contentShape(RoundedRectangle(cornerRadius: 8))
+                .onTapGesture { open(card) }
+        }
+        .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(mine ? Color.cAccent : hovering ? Color.cBorderStrong : Color.cBorder, lineWidth: 1).allowsHitTesting(false))
+        .overlay(alignment: .bottomTrailing) { if hovering, canClose { closeButton } }
+        .onHover { hovering = $0 }
+        .accessibilityElement(children: .contain)
+        .accessibilityActions { if canClose { Button("Close") { close(card) } } }
+        .pointTarget("agent-card|\(ws.agent(card.who)?.name ?? card.id)")
+    }
+
+    /// Mine to put away: people's own agents. A task or session is ended where it is.
+    private var canClose: Bool { card.agentId != nil && card.actorId == app.workspace.meId && (card.state == .waiting || card.state == .idle) }
+
+    private var closeButton: some View {
+        Button { close(card) } label: {
+            HStack(spacing: 4) { Glyph(name: "check", size: 12); Text("Close").font(.inter(12, .medium)) }
+        }
+        .buttonStyle(BarButtonStyle(height: 24, radius: 6))
+        .padding(8)
+        .help("Move it to Closed. It comes back when the agent goes on.")
+    }
+
+    private func main(_ ws: Workspace) -> some View {
+        let author = ws.author(card.actorId, agent: card.agentId)
+        return VStack(alignment: .leading, spacing: 9) {
+            HStack(alignment: .center, spacing: 9) {
+                AuthorAvatar(userId: card.actorId, agentId: card.agentId, size: 28)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(author?.name ?? "An agent").font(.inter(13, .medium)).foregroundStyle(Color.cText)
+                    Text(author?.kindTitle ?? "Agent").font(.inter(12)).foregroundStyle(Color.cText2)
                 }
-                if !state.matches.isEmpty {
-                    ScrollView {
-                        ForEach(state.matches) { pair in
-                            if pair.available(ws, team: state.team), let left = ws.issues[pair.first], let right = ws.issues[pair.second] {
-                                VStack(alignment: .leading, spacing: 7) {
-                                    Divider()
-                                    ForEach([left, right]) { issue in
-                                        Text(ws.identifier(issue) + "   " + issue.title).lineLimit(2)
-                                    }
-                                    Text(pair.reason).font(.inter(12)).foregroundStyle(Color.cText2)
-                                    HStack {
-                                        Spacer()
-                                        Button("Dismiss") {
-                                            state.dismissed.insert(pair.id)
-                                            state.matches.removeAll { $0.id == pair.id }
-                                        }
-                                        Button("Link issues") {
-                                            if pair.available(ws, team: state.team) {
-                                                ws.addRelation(.related, from: pair.first, to: pair.second)
-                                            }
-                                            state.matches.removeAll { $0.id == pair.id }
-                                        }.buttonStyle(.borderedProminent)
-                                    }
-                                }.padding(.vertical, 6)
-                            }
-                        }
-                    }.frame(maxHeight: 310)
+                .lineLimit(1)
+                Spacer(minLength: 6)
+                TimelineView(.periodic(from: .now, by: 30)) { t in
+                    HStack(spacing: 6) {
+                        if let time = card.time(t.date) { Text(time).font(.inter(12)).foregroundStyle(Color.cText3).monospacedDigit().help(card.timeSentence(t.date) ?? "") }
+                        if showsState { AgentStateDot(state: card.state).help(card.state.title) }
+                    }
+                }
+                .fixedSize()
+            }
+            Text(ws.headline(card)).font(.inter(13.5)).lineSpacing(2).lineLimit(3)
+                .foregroundStyle(card.state == .working || card.state == .waiting ? Color.cText : Color.cText2)
+                .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .contentShape(Rectangle())
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel([author?.signature, card.state.title, ws.waitsFor(card), ws.headline(card), card.timeSentence(Date())].compactMap { $0 }.joined(separator: ", "))
+        .accessibilityAddTraits(.isButton)
+    }
+
+    /// The issue, or the project when there is none.
+    @ViewBuilder private func about(_ ws: Workspace) -> some View {
+        if let issue = card.issue {
+            link("Open \(issue.identifier), \(issue.title)") { app.open(issue.id) } label: {
+                if let state = ws.issues[issue.id].flatMap({ ws.states[$0.stateId] }) { StatusIcon(state: state, size: 13) } else { Glyph(name: "circle-dot", size: 13).foregroundStyle(Color.cText3) }
+                Text(issue.identifier).foregroundStyle(Color.cText2).monospacedDigit().fixedSize()
+                Text(issue.title).foregroundStyle(Color.cText2)
+            }
+        } else if let project = card.project {
+            link("Open \(project.name)") { app.go(.project(project.id)) } label: {
+                AgentFilterIcon(icon: .project(project.id), size: 14)
+                Text(project.name).foregroundStyle(Color.cText2)
+            }
+        }
+    }
+
+    private func link(_ says: String, _ action: @escaping () -> Void, @ViewBuilder label: () -> some View) -> some View {
+        Button(action: action) { HStack(spacing: 6) { label() }.font(.inter(12.5)).lineLimit(1).contentShape(Rectangle()) }
+            .buttonStyle(.plain).help(says).accessibilityLabel(says)
+    }
+
+    @ViewBuilder private func runsOn(_ ws: Workspace) -> some View {
+        let profile = card.agentId.flatMap { ws.agentIdentities[$0] }
+        if profile?.runsOn != nil || profile?.machine != nil || card.pullRequest != nil {
+            HStack(spacing: 12) {
+                if let provider = profile?.runsOn {
+                    HStack(spacing: 5) {
+                        AgentProviderLogo(provider: provider, size: 13)
+                        Text(profile?.modelTitle ?? provider.title)
+                    }
+                    .help([provider.title, profile?.model, profile?.effortTitle.map { "\($0) reasoning" }].compactMap { $0 }.joined(separator: ", "))
+                }
+                if let machine = profile?.machine {
+                    HStack(spacing: 5) { Glyph(name: "monitor", size: 12).foregroundStyle(Color.cText3); Text(machine) }.help("Machine: \(machine)")
+                }
+                if card.pullRequest != nil {
+                    HStack(spacing: 5) { Glyph(name: "git-pull-request", size: 12).foregroundStyle(Color.cText3); Text("Pull request") }
                 }
             }
-        }.padding(22).frame(width: 550)
+            .font(.inter(12)).foregroundStyle(Color.cText2).lineLimit(1)
+            .accessibilityElement(children: .combine)
+        }
     }
 }

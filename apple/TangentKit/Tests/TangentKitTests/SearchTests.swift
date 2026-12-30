@@ -218,6 +218,23 @@ private func searchFixture(store: LocalStore? = nil) throws -> Workspace {
 }
 
 @MainActor
+@Test func recentlyViewedNamesWhatIsStillThere() throws {
+    #expect(RecentPlace(text: "cycle:c1") == RecentPlace(.cycle, "c1"))
+    #expect(RecentPlace(text: "cycle:") == nil && RecentPlace(text: "planet:x") == nil)
+    let ws = try searchFixture()
+    let team = try #require(ws.sortedTeams.first), issue = try #require(ws.issues["lab"])
+    ws.recents.recordView("lab")
+    ws.recents.record(RecentPlace(.team, team.id))
+    ws.recents.record(RecentPlace(.project, "gone"))
+    ws.recents.record(RecentPlace(.team, team.id))
+    #expect(ws.recentRows().map(\.tag) == ["Team", ws.identifier(issue)], "newest first, once each, nothing deleted")
+    #expect(ws.recentRows().map(\.title) == [team.name, issue.title])
+    #expect(ws.recentRows(limit: 1).count == 1)
+    for i in 0..<60 { ws.recents.record(RecentPlace(.document, "d\(i)")) }
+    #expect(ws.recents.places.count == SearchRecents.maxPlaces)
+}
+
+@MainActor
 @Test func quickSwitcherListsRecentsThenMatchesPartialTitleWords() throws {
     let ws = try searchFixture()
     ws.recents.recordView("lab")

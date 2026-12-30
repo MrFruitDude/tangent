@@ -21,7 +21,7 @@ extension Automation {
         "notifications": .notifications, "automations": .automations, "agents": .agents,
         "projects": .projects, "releases": .releases, "security": .security,
         "workspaceSecurity": .workspaceSecurity, "identity": .identity, "asks": .asks,
-        "codeReviews": .codeReviews, "mcpConnectors": .mcpConnectors,
+        "codeReviews": .codeReviews, "mcpConnectors": .mcpConnectors, "services": .services, "advanced": .advanced,
     ]
 
     func lookSettingsVerb(_ command: String, _ arg: String) async -> String? {

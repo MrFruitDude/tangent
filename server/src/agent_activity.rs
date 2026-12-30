@@ -1,5 +1,6 @@
 //! Agent activity: what agents did in the workspace, newest first
-//! (`GET /api/agent-activity?before=<cursor>&agent=<id>&limit=<n>`).
+//! (`GET /api/agent-activity?before=<cursor>&limit=<n>`, with the filter of agent_filter.rs and a
+//! period: `last=24h`, or `from=` and `to=`).
 //!
 //! - Read from the op log, so it goes back as far as the log does. It lists what an agent wrote
 //!   or changed: issues, comments, documents, projects, initiatives and their updates, teams, and
@@ -18,13 +19,14 @@
 //! How much agents did over time, for the graph above the list: agent_activity/graph.rs.
 
 use crate::access::Access;
+use crate::agent_filter::{self, Clause, Filter, Pairs};
 use crate::targets::{COMMENT_TARGETS, Target, target_of};
 use axum::Router;
 use axum::extract::{Query, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::Response;
 use axum::routing::get;
-use rusqlite::{Connection, OptionalExtension, params};
+use rusqlite::{Connection, OptionalExtension, ToSql, params};
 use serde_json::{Value as Json, json};
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -54,8 +56,14 @@ const LISTED: &[(&str, &[&str])] = &[
 const TEXT: &[&str] = &["description", "body"];
 
 pub fn migrate(c: &Connection) -> rusqlite::Result<()> {
-    // Finds agents' ops, all of them or one agent's, without reading everyone else's.
-    c.execute_batch("CREATE INDEX IF NOT EXISTS ops_by_agents ON ops(seq, agent_id) WHERE agent_id IS NOT NULL;")?;
+    // The first finds agents' ops without reading everyone else's, and holds all that the filter
+    // asks about, so that the few that match are found without opening the others. The second
+    // finds what one agent did last.
+    c.execute_batch(
+        "DROP INDEX IF EXISTS ops_by_agents;
+         CREATE INDEX IF NOT EXISTS ops_of_agents ON ops(seq, agent_id, entity, entity_id, created_at) WHERE agent_id IS NOT NULL;
+         CREATE INDEX IF NOT EXISTS ops_of_agent ON ops(agent_id, seq) WHERE agent_id IS NOT NULL;",
+    )?;
     graph::migrate(c)
 }
 
@@ -63,22 +71,21 @@ pub fn router(store: Arc<crate::Store>) -> Router {
     Router::new().route("/api/agent-activity", get(get_activity)).route("/api/agent-activity/graph", get(graph::get_graph)).with_state(store)
 }
 
-#[derive(serde::Deserialize, Default)]
-struct Ask {
-    before: Option<i64>,
-    /// One agent: its profile's id, or an installed agent's user id.
-    agent: Option<String>,
-    limit: Option<usize>,
-}
-
-async fn get_activity(State(store): State<Arc<crate::Store>>, headers: HeaderMap, Query(q): Query<Ask>) -> Response {
+async fn get_activity(State(store): State<Arc<crate::Store>>, headers: HeaderMap, Query(q): Query<Pairs>) -> Response {
     let user = match crate::auth::signed_in(&store, &headers) {
         Ok(u) => u,
         Err(r) => return r,
     };
-    match store.with_conn(|c| page(c, &user, q.before, q.agent.as_deref(), q.limit.unwrap_or(PAGE).clamp(1, MOST))) {
-        Ok(Some(p)) => crate::auth::reply(StatusCode::OK, p),
-        Ok(None) => crate::auth::error(StatusCode::FORBIDDEN, "guests don't get agent activity"),
+    let (filter, period) = match Filter::read(&q).and_then(|f| Ok((f, agent_filter::period(&q, store.now_ms())?))) {
+        Ok(read) => read,
+        Err(why) => return crate::auth::error(StatusCode::BAD_REQUEST, &why),
+    };
+    let limit = agent_filter::number(&q, "limit").map_or(PAGE, |n| n.clamp(1, MOST as i64) as usize);
+    let before = agent_filter::number(&q, "before");
+    match tokio::task::spawn_blocking(move || page(&store, &user, &filter, period, before, limit)).await {
+        Ok(Ok(Some(p))) => crate::auth::reply(StatusCode::OK, p),
+        Ok(Ok(None)) => crate::auth::error(StatusCode::FORBIDDEN, "guests don't get agent activity"),
+        Ok(Err(e)) => crate::auth::internal(e),
         Err(e) => crate::auth::internal(e),
     }
 }
@@ -94,56 +101,113 @@ struct Change {
 }
 
 /// `{"entries": [...], "next": cursor}` for `viewer`; `None` for guests.
-pub fn page(c: &Connection, viewer: &str, before: Option<i64>, agent: Option<&str>, limit: usize) -> rusqlite::Result<Option<Json>> {
-    let access = Access::for_user(c, viewer)?;
-    if access.guest {
-        return Ok(None);
-    }
-    let installed: Vec<String> = c.prepare_cached("SELECT id FROM users WHERE agent IS NOT NULL ORDER BY id")?.query_map([], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?;
-    let mut reader = Reader { c, access, viewer, seen: HashMap::new() };
-    let (mut cursor, mut scanned, mut out) = (before.unwrap_or(i64::MAX), 0, vec![]);
-    loop {
-        let found = ops(c, viewer, cursor, agent, &installed)?;
-        let last = found.len() < BATCH;
-        for op in &found {
-            cursor = op.seq;
-            scanned += 1;
-            if let Some(entry) = reader.entry(op)? {
-                out.push(entry);
-                if out.len() == limit {
-                    return Ok(Some(json!({ "entries": out, "next": cursor })));
+pub fn page(store: &crate::Store, viewer: &str, filter: &Filter, (from, to): (Option<i64>, Option<i64>), before: Option<i64>, limit: usize) -> rusqlite::Result<Option<Json>> {
+    store.with_conn(|c| {
+        let access = Access::for_user(c, viewer)?;
+        if access.guest {
+            return Ok(None);
+        }
+        let clause = filter.clause(c, &access, || crate::agent_board::states(store, c, &access))?;
+        let time = |ms: Option<i64>, or: &str| ms.map_or(or.to_string(), crate::time::format_ts);
+        let found = matching(c, viewer, &clause, before.unwrap_or(i64::MAX), &time(from, ""), &time(to, "9999"))?;
+        let mut reader = Reader { c, access, viewer, seen: HashMap::new() };
+        let mut out = vec![];
+        for seqs in found.chunks(BATCH) {
+            for op in load(c, seqs)? {
+                if let Some(entry) = reader.entry(&op)? {
+                    out.push(entry);
+                    if out.len() == limit {
+                        return Ok(Some(json!({ "entries": out, "next": op.seq })));
+                    }
                 }
             }
         }
-        if last || scanned >= SCAN {
-            return Ok(Some(json!({ "entries": out, "next": if last { Json::Null } else { json!(cursor) } })));
-        }
-    }
+        // More than one request looks at: the next one goes on after the last of these.
+        Ok(Some(json!({ "entries": out, "next": if found.len() == SCAN { found.last() } else { None } })))
+    })
 }
 
-/// The next ops by agents before `cursor`, newest first.
-fn ops(c: &Connection, viewer: &str, cursor: i64, agent: Option<&str>, installed: &[String]) -> rusqlite::Result<Vec<Change>> {
-    let names = LISTED.iter().map(|(e, _)| format!("'{e}'")).collect::<Vec<_>>().join(",");
-    let columns = "seq, entity, entity_id, data, actor_id, agent_id, created_at";
+fn listed() -> String {
+    LISTED.iter().map(|(e, _)| format!("'{e}'")).collect::<Vec<_>>().join(",")
+}
+
+/// The ops by agents that the filter takes, before `cursor` and in the period: up to `SCAN` of
+/// them, newest first.
+fn matching(c: &Connection, viewer: &str, clause: &Clause, cursor: i64, from: &str, to: &str) -> rusqlite::Result<Vec<i64>> {
     // Per-person access ops (a move into a private team) are nobody's work.
-    let rest = format!("AND entity IN ({names}) AND (audience IS NULL OR audience = ?2) AND client_id IS NOT 'access' ORDER BY seq DESC LIMIT {BATCH}");
-    let read = |r: &rusqlite::Row<'_>| {
-        let data: Option<String> = r.get(3)?;
-        Ok(Change { seq: r.get(0)?, entity: r.get(1)?, id: r.get(2)?, data: data.and_then(|d| serde_json::from_str(&d).ok()), actor: r.get(4)?, agent: r.get(5)?, at: r.get(6)? })
-    };
-    let mut out: Vec<Change> = c
-        .prepare_cached(&format!("SELECT {columns} FROM ops INDEXED BY ops_by_agents WHERE seq < ?1 AND agent_id IS NOT NULL AND (?3 IS NULL OR agent_id = ?3) {rest}"))?
-        .query_map(params![cursor, viewer, agent], read)?
+    let rest = format!(
+        "seq < :cursor AND entity IN ({}) AND created_at >= :from AND created_at < :to{} AND (audience IS NULL OR audience = :viewer) AND client_id IS NOT 'access' ORDER BY seq DESC LIMIT {SCAN}",
+        listed(),
+        clause.sql
+    );
+    let mut values: Vec<(&str, &dyn ToSql)> = vec![(":cursor", &cursor), (":from", &from), (":to", &to), (":viewer", &viewer)];
+    values.extend(clause.values());
+    let mut out: Vec<i64> = c
+        .prepare_cached(&format!("SELECT seq FROM ops INDEXED BY ops_of_agents WHERE agent_id IS NOT NULL AND {rest}"))?
+        .query_map(values.as_slice(), |r| r.get(0))?
         .collect::<rusqlite::Result<_>>()?;
-    for user in installed.iter().filter(|u| agent.is_none_or(|a| a == u.as_str())) {
-        let mut q = c.prepare_cached(&format!("SELECT {columns} FROM ops WHERE seq < ?1 AND actor_id = ?3 AND agent_id IS NULL {rest}"))?;
-        for op in q.query_map(params![cursor, viewer, user], read)? {
-            out.push(op?);
+    for user in &clause.installed {
+        let mut values = values.clone();
+        values.push((":user", user));
+        let mut q = c.prepare_cached(&format!("SELECT seq FROM ops WHERE actor_id = :user AND agent_id IS NULL AND {rest}"))?;
+        for seq in q.query_map(values.as_slice(), |r| r.get(0))? {
+            out.push(seq?);
         }
     }
-    out.sort_by_key(|o| std::cmp::Reverse(o.seq));
-    out.truncate(BATCH);
+    out.sort_unstable_by_key(|seq| std::cmp::Reverse(*seq));
+    out.truncate(SCAN);
     Ok(out)
+}
+
+/// These ops, in this order. One that is gone since is left out.
+fn load(c: &Connection, seqs: &[i64]) -> rusqlite::Result<Vec<Change>> {
+    let mut q = c.prepare_cached("SELECT seq, entity, entity_id, data, actor_id, agent_id, created_at FROM ops WHERE seq = ?1")?;
+    let mut out = Vec::with_capacity(seqs.len());
+    for seq in seqs {
+        out.extend(q.query_row([seq], change).optional()?);
+    }
+    Ok(out)
+}
+
+fn change(r: &rusqlite::Row<'_>) -> rusqlite::Result<Change> {
+    let data: Option<String> = r.get(3)?;
+    Ok(Change { seq: r.get(0)?, entity: r.get(1)?, id: r.get(2)?, data: data.and_then(|d| serde_json::from_str(&d).ok()), actor: r.get(4)?, agent: r.get(5)?, at: r.get(6)? })
+}
+
+/// What an agent wrote last, without looking at what it is about.
+pub(crate) struct Wrote {
+    pub entity: String,
+    pub id: String,
+    pub at_ms: i64,
+}
+
+/// `who` is a profile's id, or an installed agent's user id.
+pub(crate) fn last_wrote(c: &Connection, who: &str) -> rusqlite::Result<Option<Wrote>> {
+    let read = |r: &rusqlite::Row<'_>| Ok(Wrote { entity: r.get(0)?, id: r.get(1)?, at_ms: crate::time::parse_ts(&r.get::<_, String>(2)?).unwrap_or(0) });
+    let one = |column: &str, more: &str| -> rusqlite::Result<Option<Wrote>> {
+        c.prepare_cached(&format!("SELECT entity, entity_id, created_at FROM ops WHERE {column} = ?1 AND {more} entity IN ({}) AND kind != 'delete' ORDER BY seq DESC LIMIT 1", listed()))?
+            .query_row([who], read)
+            .optional()
+    };
+    Ok(match one("agent_id", "")? {
+        None => one("actor_id", "agent_id IS NULL AND")?,
+        found => found,
+    })
+}
+
+/// The latest thing an agent did that `viewer` may see, as the feed lists it.
+pub(crate) fn last_entry(c: &Connection, access: &Access, viewer: &str, agent: &str) -> rusqlite::Result<Option<Json>> {
+    let seqs: Vec<i64> = c
+        .prepare_cached(&format!("SELECT seq FROM ops WHERE agent_id = ?1 AND entity IN ({}) AND (audience IS NULL OR audience = ?2) AND client_id IS NOT 'access' ORDER BY seq DESC LIMIT 5", listed()))?
+        .query_map([agent, viewer], |r| r.get(0))?
+        .collect::<rusqlite::Result<_>>()?;
+    let mut reader = Reader { c, access: access.clone(), viewer, seen: HashMap::new() };
+    for op in load(c, &seqs)? {
+        if let Some(entry) = reader.entry(&op)? {
+            return Ok(Some(entry));
+        }
+    }
+    Ok(None)
 }
 
 /// A record as it is now, when the viewer sees it: what it is on, and its text.

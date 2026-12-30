@@ -348,6 +348,7 @@ private struct DocumentCard: View {
             }
         }
         .frame(width: 176, height: 220).contentShape(Rectangle()).onHover { hovered = $0 }
+        .holdsDetail(.document(doc.id))
     }
 
     private var updated: String {
@@ -363,6 +364,7 @@ private struct DocumentCard: View {
         // Bound preview work even for a long design spec. Render inert text only.
         let lines = doc.body.prefix(1000).split(separator: "\n").prefix(12)
         return VStack(alignment: .leading, spacing: 7) {
+            if doc.isTextMissing { DetailPlaceholder(ref: .document(doc.id), lines: 4) }
             ForEach(Array(lines.enumerated()), id: \.offset) { i, line in
                 let heading = line.hasPrefix("#")
                 let bullet = line.hasPrefix("- ") || line.hasPrefix("* ")

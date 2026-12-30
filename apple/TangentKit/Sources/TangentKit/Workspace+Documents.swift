@@ -357,7 +357,13 @@ extension Workspace {
 
     /// Pages matching a query: exact title, title prefix, title contains, body contains, then fuzzy.
     public func searchDocuments(_ query: String, limit: Int = 50) -> [Document] {
-        Self.rank(query, documents.values, name: \.title, detail: \.body).prefix(limit).map { $0 }
+        let titled = Self.rank(query, documents.values, name: \.title, detail: \.body)
+        let q = SearchQuery(query)
+        guard !q.isEmpty, let found = matches(TextQuery(q))?.documents else { return Array(titled.prefix(limit)) }
+        let shown = Set(titled.map(\.id))
+        let inText = found.filter { $0.value.terms.count == q.terms.count && $0.value.phrases.count == q.phrases.count && !shown.contains($0.key) }
+            .compactMap { documents[$0.key] }.sorted { ($0.updatedAt, $0.id) > ($1.updatedAt, $1.id) }
+        return Array((titled + inText).prefix(limit))
     }
 
     nonisolated public static let documentLinkPrefix = "tangent://document/"
@@ -374,6 +380,13 @@ extension Workspace {
     public func references(toDocument id: String) -> [DocumentReference] {
         let needle = Self.documentLink(id)
         var out: [DocumentReference] = []
+        if isLean {
+            // The server looks; a comment that links here is listed as the issue or page it is on.
+            guard let found = matches(TextQuery(containing: needle)) else { return [] }
+            for i in found.issues.keys.sorted() where issues[i] != nil { out.append(.issue(i)) }
+            for d in found.documents.keys.sorted() where d != id && documents[d] != nil { out.append(.document(d)) }
+            return out
+        }
         for i in issues.values where i.description.contains(needle) { out.append(.issue(i.id)) }
         for d in documents.values where d.id != id && d.body.contains(needle) { out.append(.document(d.id)) }
         for c in comments.values where c.body.contains(needle) { out.append(.comment(c.id)) }

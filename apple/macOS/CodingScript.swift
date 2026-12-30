@@ -81,7 +81,14 @@ final class CodingScript {
         guard let id = app.targetIssueIds.first else { return "error no issue" }
         guard enabled else { return "error turn on Custom script in Settings › Code & reviews" }
         guard let config = load() else { return "error \(problem ?? "no config")" }
-        guard let launch = app.workspace.scriptLaunch(id, config: config, server: app.sync.config?.url, skipStart: skipStart ?? AppModel.skipStartHeld) else {
+        let skip = skipStart ?? AppModel.skipStartHeld
+        guard app.workspace.isAtHand(.issue(id)) else {
+            // The script gets the issue's text: run once that is here.
+            app.sync.whenReady([.issue(id)]) { if app.workspace.issues[id]?.isTextMissing == false { _ = self.run(app, skipStart: skip) } }
+            return "ok waiting for the text"
+        }
+        app.workspace.summon(.issue(id))
+        guard let launch = app.workspace.scriptLaunch(id, config: config, server: app.sync.config?.url, skipStart: skip) else {
             return "error no issue"
         }
         let p = Process()

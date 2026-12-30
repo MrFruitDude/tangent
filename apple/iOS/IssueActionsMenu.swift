@@ -31,14 +31,14 @@ struct IssueActionsMenu: View {
                 }
             }
             Section {
-                Button { if let copy = ws.duplicateIssue(issueId, includeChildren: false) { path.append(.issue(copy)) } } label: {
+                Button { app.withFullText(issueId) { if let copy = ws.duplicateIssue(issueId, includeChildren: false) { path.append(.issue(copy)) } } } label: {
                     Label("Duplicate issue", systemImage: "plus.square.on.square")
                 }
                 if hasChildren {
-                    Button { if let copy = ws.duplicateIssue(issueId, includeChildren: true) { path.append(.issue(copy)) } } label: {
+                    Button { app.withFullText(issueId, children: true) { if let copy = ws.duplicateIssue(issueId, includeChildren: true) { path.append(.issue(copy)) } } } label: {
                         Label("Duplicate issue with sub-issues", systemImage: "plus.square.on.square.fill")
                     }
-                    Button { if let p = ws.promoteToProject(issueId) { path.append(.list(.project(p))) } } label: {
+                    Button { app.withFullText(issueId) { if let p = ws.promoteToProject(issueId) { path.append(.list(.project(p))) } } } label: {
                         Label("Convert to project", systemImage: "shippingbox")
                     }
                 }

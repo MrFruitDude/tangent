@@ -66,19 +66,26 @@ extension AppModel {
     @discardableResult
     func copyIssuePrompt(skipStart: Bool? = nil) -> String? {
         guard let id = targetIssueIds.first else { return nil }
-        let prompt = workspace.copyPrompt(id, to: pasteboard, server: sync.config?.url, skipStart: skipStart ?? Self.skipStartHeld)
-        if prompt != nil { DevPrefsUI.shared.lastTool = "prompt"; DevPrefsUI.shared.notice = (id, "Copied the issue as a prompt") }
-        return prompt
+        let skip = skipStart ?? Self.skipStartHeld
+        return withText(of: id) { [self] in
+            let prompt = workspace.copyPrompt(id, to: pasteboard, server: sync.config?.url, skipStart: skip)
+            if prompt != nil { DevPrefsUI.shared.lastTool = "prompt"; DevPrefsUI.shared.notice = (id, "Copied the issue as a prompt") }
+            return prompt
+        }
     }
 
     /// A custom tool link (REV-28) for the focused or open issue.
     @discardableResult
     func openIssue(in link: CodingToolLink, skipStart: Bool? = nil) -> URL? {
-        guard let id = targetIssueIds.first, let url = workspace.openInTool(id, link: link, server: sync.config?.url, skipStart: skipStart ?? Self.skipStartHeld) else { return nil }
-        DevPrefsUI.shared.lastTool = "link:\(link.id)"
-        DevPrefsUI.shared.notice = (id, "Opened in \(link.name)")
-        DevPrefsUI.shared.openExternal(url)
-        return url
+        guard let id = targetIssueIds.first else { return nil }
+        let skip = skipStart ?? Self.skipStartHeld
+        return withText(of: id) { [self] in
+            guard let url = workspace.openInTool(id, link: link, server: sync.config?.url, skipStart: skip) else { return nil }
+            DevPrefsUI.shared.lastTool = "link:\(link.id)"
+            DevPrefsUI.shared.notice = (id, "Opened in \(link.name)")
+            DevPrefsUI.shared.openExternal(url)
+            return url
+        }
     }
 
     /// Where a click on a pull request attachment goes (REV-31): nil opens Tangent's own view.

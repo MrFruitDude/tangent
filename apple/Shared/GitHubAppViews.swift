@@ -170,14 +170,7 @@ struct GitHubAppSection: View {
         let state = ui.state ?? GitHubAppState()
         let editable = state.editable
         let legacy = ws.githubInstallations.values.filter { inst in !state.installations.contains { $0.installationId == inst.installationId } }.sorted { $0.accountLogin < $1.accountLogin }
-        SettingsSection(title: "GitHub", detail: "Pull requests whose branch, title or description names an issue (\"\(ws.sortedTeams.first?.key ?? "TNG")-12\") link to it and show their live state. Set what each stage does under each team's settings.") {
-            if let identity = AccountUI.shared.identities.first(where: { $0.provider == "github" }) {
-                SettingsRow(label: "GitHub account", detail: "@" + identity.login) {
-                    BarButton(title: "Disconnect") { Task { await AccountUI.shared.unlink(app, identity.id) } }
-                }
-            } else {
-                GitHubConnectButton()
-            }
+        SettingsSection(title: "GitHub app", detail: "Pull requests whose branch, title or description names an issue (\"\(ws.sortedTeams.first?.key ?? "TNG")-12\") link to it and show their live state. Set what each stage does under each team's settings.") {
             if editable && state.hosts.contains(where: { $0.kind == .github }) {
                 SettingsRow(label: "Repository access", detail: "Refresh after installing the app or changing its repository access.") {
                     BarButton(title: "Refresh") {
@@ -389,7 +382,7 @@ private struct LinkbackSection: View {
             SettingsRow(label: "Include issues from private teams", detail: "The comment links the issue by its key only: titles and descriptions stay out.") {
                 toggle("Include issues from private teams", s.linkbacksPrivate, "linkbacks_private").disabled(!s.linkbacks || !state.editable)
             }
-            SettingsRow(label: "Draft issues with AI", detail: "\(keys)-NEW in a pull request's description files a started issue for its author. With this on, the workspace's AI model writes its title, description, labels, project and milestone from the pull request. Needs a provider in Settings › AI.", last: true) {
+            SettingsRow(label: "Draft issues with AI", detail: "\(keys)-NEW in a pull request's description files a started issue for its author. With this on, the workspace's AI model writes its title, description, labels, project and milestone from the pull request. Needs a provider in Settings › Tangent Agent.", last: true) {
                 toggle("Draft issues with AI", s.aiDrafts, "ai_drafts")
             }
         }

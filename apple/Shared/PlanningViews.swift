@@ -466,7 +466,7 @@ struct DayChip: View {
             }
         }
         .buttonStyle(.plain)
-        .popover(isPresented: $open) {
+        .panelPopover(isPresented: $open) {
             VStack(alignment: .leading, spacing: 8) {
                 DatePicker("", selection: Binding(
                     get: { day.flatMap { RelativeDate.dayFormatter.date(from: $0) } ?? Date() },
@@ -550,8 +550,6 @@ struct ProjectsPage: View {
         let ui = app.projectUI
         // The completed window and ordering of the view (ProjectViewsUI.swift).
         let list = ui.arranged(ui.filtered(all, in: ws, tabs: true), in: ws)
-        let open = list.filter { !$0.status.isClosed }
-        let closed = list.filter { $0.status.isClosed }
         VStack(spacing: 0) {
             // Saved project views as tabs, and the filter menu (ProjectPageViews.swift).
             let controls = HStack(spacing: 6) {
@@ -588,18 +586,38 @@ struct ProjectsPage: View {
                 PageEmpty(glyph: "box", title: "Projects",
                           detail: "Projects group issues toward an outcome, across teams, with a lead, dates and a status. Plan one to see its progress here.",
                           art: .projects, actionTitle: "New project") { creating = true }
-            } else if app.projectLayout == .board {
-                ProjectBoard(projects: list)
-            } else if app.projectLayout == .timeline {
-                ProjectTimeline(projects: list)
-            } else if ui.grouping != .none {
-                ProjectGroupedList(projects: list)
             } else {
+                ProjectResults(projects: list)
+            }
+        }
+        .onChange(of: list.map(\.id), initial: true) { _, ids in
+            if !ui.selection.isEmpty { ui.selection.formIntersection(ids) }
+        }
+        .sheet(isPresented: Binding(get: { creating }, set: { if !$0 { creating = false } })) { NewProjectSheet(teamId: teamId) { creating = false } }
+    }
+}
+
+/// Projects in the layout the page or view picked: board, timeline or list.
+struct ProjectResults: View {
+    @Environment(AppModel.self) private var app
+    let projects: [Project]
+
+    var body: some View {
+        let ui = app.projectUI
+        Group {
+            if app.projectLayout == .board {
+                ProjectBoard(projects: projects)
+            } else if app.projectLayout == .timeline {
+                ProjectTimeline(projects: projects)
+            } else if ui.grouping != .none {
+                ProjectGroupedList(projects: projects)
+            } else {
+                let closed = projects.filter { $0.status.isClosed }
                 ScrollView {
                     LazyVStack(spacing: 0) {
                         if !ui.selection.isEmpty { ProjectSelectionBar() }
-                        header
-                        ForEach(open) { row($0) }
+                        ProjectListHeader()
+                        ForEach(projects.filter { !$0.status.isClosed }) { row($0) }
                         if !closed.isEmpty {
                             PageSectionHeader(title: "Completed and canceled", count: closed.count, band: true)
                             ForEach(closed) { row($0) }
@@ -608,27 +626,23 @@ struct ProjectsPage: View {
                 }
             }
         }
-        .onChange(of: list.map(\.id), initial: true) { _, ids in
-            if !ui.selection.isEmpty { ui.selection.formIntersection(ids) }
-        }
-        .sheet(isPresented: Binding(get: { creating }, set: { if !$0 { creating = false } })) { NewProjectSheet(teamId: teamId) { creating = false } }
+        .environment(\.projectFields, Set(ProjectFieldsUI.shared.fields))
     }
 
     private func row(_ p: Project) -> some View { ProjectListRow(project: p, selected: app.projectUI.selection.contains(p.id)) }
-
-    private var header: some View { ProjectListHeader() }
 }
 
 /// Column titles for `ProjectListRow`.
 struct ProjectListHeader: View {
+    @Environment(\.projectFields) private var fields
     var body: some View {
         HStack(spacing: 12) {
             Text("Name").frame(maxWidth: .infinity, alignment: .leading)
-            Text("Lead").frame(width: 120, alignment: .leading)
-            Text("Target").frame(width: 70, alignment: .leading)
-            Text("Status").frame(width: 120, alignment: .leading)
-            Text("Progress").frame(width: 70, alignment: .leading)
-            Text("Health").frame(width: 84, alignment: .leading)
+            if fields.contains(.lead) { Text("Lead").frame(width: 120, alignment: .leading) }
+            if fields.contains(.targetDate) { Text("Target").frame(width: 70, alignment: .leading) }
+            if fields.contains(.status) { Text("Status").frame(width: 120, alignment: .leading) }
+            if fields.contains(.progress) { Text("Progress").frame(width: 70, alignment: .leading) }
+            if fields.contains(.health) { Text("Health").frame(width: 84, alignment: .leading) }
             ProjectLabelGroupHeaders()
         }
         .font(.inter(12)).foregroundStyle(Color.cText3)
@@ -641,6 +655,7 @@ struct ProjectListHeader: View {
 /// One project in a list: name, lead, target date, status and progress.
 struct ProjectListRow: View {
     @Environment(AppModel.self) private var app
+    @Environment(\.projectFields) private var fields
     let project: Project
     var selected = false
 
@@ -650,31 +665,39 @@ struct ProjectListRow: View {
         let fraction = ws.progress(of: p.id)
         return PageRow(selected: selected, height: Tokens.rowHeight, action: { open(p) }) {
             HStack(spacing: 10) {
-                PriorityIcon(priority: p.priority, size: 14)
+                if fields.contains(.priority) { PriorityIcon(priority: p.priority, size: 14) }
                 ProjectIcon(project: p, size: 14)
                 Text(p.name).font(.inter(13.5, .medium)).foregroundStyle(Color.cText).lineLimit(1)
-                if let ident = p.identifier { Text(ident).font(.inter(12.5)).foregroundStyle(Color.cText3).lineLimit(1) }
+                if fields.contains(.identifier), let ident = p.identifier { Text(ident).font(.inter(12.5)).foregroundStyle(Color.cText3).lineLimit(1) }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            HStack(spacing: 6) {
-                Avatar(user: p.leadId.flatMap { ws.users[$0] }, size: 16)
-                Text(p.leadId.flatMap { ws.users[$0]?.name } ?? "No lead").font(.inter(12.5)).foregroundStyle(Color.cText2).lineLimit(1)
+            if fields.contains(.lead) {
+                HStack(spacing: 6) {
+                    Avatar(user: p.leadId.flatMap { ws.users[$0] }, size: 16)
+                    Text(p.leadId.flatMap { ws.users[$0]?.name } ?? "No lead").font(.inter(12.5)).foregroundStyle(Color.cText2).lineLimit(1)
+                }
+                .frame(width: 120, alignment: .leading)
             }
-            .frame(width: 120, alignment: .leading)
-            Text(FuzzyDateChip.text(p.targetDate, p.targetResolution) ?? "—")
-                .font(.inter(12.5)).foregroundStyle(Color.cText2).lineLimit(1).frame(width: 70, alignment: .leading)
-            ProjectStatusLabel(project: p).frame(width: 120, alignment: .leading)
-            HStack(spacing: 6) {
-                ProgressRing(fraction: fraction, color: Color(hexString: p.color))
-                Text("\(Int((fraction * 100).rounded()))%").font(.inter(12.5)).foregroundStyle(Color.cText2).monospacedDigit()
+            if fields.contains(.targetDate) {
+                Text(FuzzyDateChip.text(p.targetDate, p.targetResolution) ?? "—")
+                    .font(.inter(12.5)).foregroundStyle(Color.cText2).lineLimit(1).frame(width: 70, alignment: .leading)
             }
-            .frame(width: 70, alignment: .leading)
-            let health = ProjectHealthState(p)
-            HStack(spacing: 6) {
-                HealthIcon(state: health)
-                Text(health.short).font(.inter(12.5)).foregroundStyle(health.staleness == .missing || health.health == nil ? Color.cText3 : Color.cText2).lineLimit(1)
+            if fields.contains(.status) { ProjectStatusLabel(project: p).frame(width: 120, alignment: .leading) }
+            if fields.contains(.progress) {
+                HStack(spacing: 6) {
+                    ProgressRing(fraction: fraction, color: Color(hexString: p.color))
+                    Text("\(Int((fraction * 100).rounded()))%").font(.inter(12.5)).foregroundStyle(Color.cText2).monospacedDigit()
+                }
+                .frame(width: 70, alignment: .leading)
             }
-            .frame(width: 84, alignment: .leading)
+            if fields.contains(.health) {
+                let health = ProjectHealthState(p)
+                HStack(spacing: 6) {
+                    HealthIcon(state: health)
+                    Text(health.short).font(.inter(12.5)).foregroundStyle(health.staleness == .missing || health.health == nil ? Color.cText3 : Color.cText2).lineLimit(1)
+                }
+                .frame(width: 84, alignment: .leading)
+            }
             ProjectLabelGroupCells(project: p)
         }
         .contextMenu {
@@ -716,106 +739,7 @@ struct ProjectListRow: View {
 
 // NewProjectSheet, with its template picker, lives in ProjectTemplateViews.swift.
 
-/// A project's home: name, properties, progress and description.
-struct ProjectOverview: View {
-    @Environment(AppModel.self) private var app
-    let projectId: String
-    @State private var name = ""
-    @State private var description = ""
-    @State private var editingDescription = false
-
-    var body: some View {
-        let ws = app.workspace
-        if let p = ws.projects[projectId] {
-            let issues = ws.issues(inProject: p.id)
-            let (done, total) = ws.completion(issues)
-            ScrollView {
-                VStack(alignment: .leading, spacing: 0) {
-                    @Bindable var model = app
-                    if p.deletedAt != nil { DeletedProjectBanner(project: p).padding(.bottom, 18) }
-                    else if p.archivedAt != nil { ArchivedProjectBanner(project: p).padding(.bottom, 18) }
-                    ReminderBanner(target: .project(p.id))
-                    JiraSyncBanner(kind: "projects", id: p.id, revision: "\(p.updatedAt)")  // JiraViews.swift (INT-37)
-                    HStack(spacing: 10) {
-                        Button { app.projectIconPickerOpen = true } label: { ProjectIcon(project: p, size: 30) }
-                            .disabled(!p.isLive)
-                            .buttonStyle(.plain).help("Change icon").accessibilityLabel("Project icon")
-                            .popover(isPresented: $model.projectIconPickerOpen, arrowEdge: .bottom) { ProjectIconPicker(project: p).padding(14) }
-                        if let ident = p.identifier {
-                            Text(ident).font(.inter(12.5, .medium)).foregroundStyle(Color.cText3).textSelection(.enabled)
-                                .accessibilityLabel("Project identifier \(ident)")
-                        }
-                    }
-                    Group {
-                        if p.isLive {
-                            TextField("Project name", text: $name).textFieldStyle(.plain).onSubmit { saveName(p) }
-                        } else {
-                            Text(p.name).textSelection(.enabled)
-                        }
-                    }
-                    .font(.inter(26, .semibold)).foregroundStyle(Color.cText).padding(.top, 14)
-                    FlowLayout(spacing: 6) {
-                        ProjectStatusPicker(project: p)
-                        ProjectPriorityMenu(priority: p.priority) { ws.setProjectPriority([p.id], $0) }
-                        PersonMenu(userId: p.leadId, pendingEmail: p.pendingLeadEmail, inviteTarget: .projectLead(p.id)) { ws.updateProject(p.id, ["lead_id": .from($0)]) }
-                        ProjectMembersMenu(project: p)
-                        FuzzyDateChip(placeholder: "Start date", day: p.startDate, resolution: p.startResolution) { ws.setProjectDate(p.id, target: false, day: $0, resolution: $1) }
-                        FuzzyDateChip(placeholder: "Target date", day: p.targetDate, resolution: p.targetResolution) { ws.setProjectDate(p.id, target: true, day: $0, resolution: $1) }
-                        ProjectTeamsMenu(project: p)
-                        if ws.reminder(on: .project(p.id)) == nil { Chip { RemindMeMenu(target: .project(p.id)) } }
-                        ProjectLabelPicker(project: p)
-                    }
-                    .padding(.top, 14)
-                    .disabled(!p.isLive)
-                    ProjectDependenciesSection(projectId: p.id).disabled(!p.isLive).padding(.top, 12)  // PROJ-29
-
-                    HStack(spacing: 10) {
-                        ProgressRing(fraction: total == 0 ? 0 : Double(done) / Double(total), color: Color(hexString: p.color), size: 16)
-                        Text(total == 0 ? "No issues yet" : "\(done) of \(total) issues done" + (ws.pointProgress(issues).map { " · \($0.done) of \($0.total) points" } ?? ""))
-                            .font(.inter(13)).foregroundStyle(Color.cText2)
-                        Button { app.projectTab = .issues } label: {
-                            Text("View issues").font(.inter(13, .medium)).foregroundStyle(Color.cAccent)
-                        }.buttonStyle(.plain)
-                    }
-                    .padding(.top, 20)
-
-                    ProjectResources(projectId: p.id).padding(.top, 26)
-                    DocumentsSection(place: .project(p.id)).padding(.top, 18)  // PROJ-12, DocumentViews.swift
-                    ProjectMilestones(projectId: p.id).disabled(!p.isLive).padding(.top, 22)
-
-                    Rectangle().fill(Color.cSeparator).frame(height: Tokens.hairline).padding(.vertical, 22)
-                    if p.isLive {
-                        MarkdownEditor(text: $description, placeholder: "Add a description: the goal, scope and what done means…", size: 14.5,
-                                       onBeginEditing: { editingDescription = true },
-                                       onEndEditing: { editingDescription = false; saveDescription(p) }, name: "project-description")
-                    } else {
-                        Text(p.description).font(.inter(14.5)).foregroundStyle(Color.cText).textSelection(.enabled)
-                    }
-                }
-                .padding(.horizontal, 56).padding(.vertical, 36)
-                .frame(maxWidth: 820, alignment: .leading)
-                .frame(maxWidth: .infinity)
-            }
-            .onAppear { name = p.name; description = p.description }
-            .onChange(of: projectId) { name = ws.projects[projectId]?.name ?? ""; description = ws.projects[projectId]?.description ?? "" }
-            .onChange(of: p.name) { name = p.name }
-            .onChange(of: p.description) { if !editingDescription { description = p.description } }
-            .onDisappear { saveName(p); saveDescription(p) }
-        } else {
-            PageEmpty(glyph: "box", title: "This project was deleted", detail: "Someone removed it, or it never synced.")
-        }
-    }
-
-    private func saveName(_ p: Project) {
-        let n = name.trimmingCharacters(in: .whitespacesAndNewlines)
-        if n.isEmpty { name = p.name } else if n != app.workspace.projects[p.id]?.name { app.workspace.updateProject(p.id, ["name": .string(n)]) }
-    }
-
-    private func saveDescription(_ p: Project) {
-        guard let current = app.workspace.projects[p.id], description != current.description else { return }
-        app.workspace.updateProject(p.id, ["description": .string(description)])
-    }
-}
+// ProjectOverview, a project's home, lives in ProjectOverview.swift.
 
 // MARK: Saved views
 
@@ -826,7 +750,7 @@ struct ViewsPage: View {
     var body: some View { ViewsPageTabs(teamId: teamId) }
 }
 
-/// On a saved view: save or discard changed filters, rename, share, delete.
+/// On a saved view: Reset and Save once its filters or display differ, and its menu.
 struct SavedViewControls: View {
     @Environment(AppModel.self) private var app
     let viewId: String
@@ -835,23 +759,33 @@ struct SavedViewControls: View {
 
     var body: some View {
         let ws = app.workspace
-        if let v = ws.views[viewId] {
+        // While its details are being edited, the editor's own buttons save and cancel.
+        if let v = ws.views[viewId], !app.viewEditorOpen {
             HStack(spacing: 6) {
-                if app.viewHasChanges {
-                    BarButton(title: "Discard") { app.discardViewChanges() }
-                    BarButton(title: "Save view", prominent: true) { app.saveViewChanges() }
+                if app.openViewHasChanges {
+                    BarButton(title: "Reset") { app.resetOpenView() }.help("Go back to the view as it was saved")
+                    if ws.mayEditView(v) {
+                        BarButton(title: "Save") { app.saveOpenView() }.help(v.shared ? "Save for everyone who sees this view" : "Save this view")
+                    } else if canCopy {
+                        BarButton(title: "Save as new view") { app.saveOpenViewAsNew() }
+                    }
                 }
-                if case .view = app.destination {
+                if case .view = app.destination, v.kind == .issues {
                     // The summary sidebar (VIEW-15), also on ⌘I.
                     Button { app.viewSummaryOpen.toggle() } label: { RoundFace(glyph: "panel-right", on: app.viewSummaryOpen) }
                         .buttonStyle(.plain).help("Summary (⌘I)")
                 }
                 Menu {
-                    Button("Rename…") { newName = v.name; renaming = true }
-                    // Link, duplicate, follow, tab, sharing, scope, owner, delete (`SavedViewsUI.swift`).
+                    if case .view = app.destination {} else {
+                        // A tab on a project's page is renamed there.
+                        Button("Rename…") { newName = v.name; renaming = true }
+                    }
+                    if app.openViewHasChanges, canCopy { Button("Save as new view…") { app.saveOpenViewAsNew() } }
+                    // Edit, link, duplicate, favorite, follow, tab, scope, owner, delete (`SavedViewsUI.swift`).
                     SavedViewMenuItems(view: v)
                 } label: { RoundFace(glyph: "ellipsis") }
                     .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
+                    .accessibilityLabel("View options")
             }
             .alert("Rename view", isPresented: $renaming) {
                 TextField("Name", text: $newName)
@@ -860,16 +794,33 @@ struct SavedViewControls: View {
             }
         }
     }
+
+    /// The editor is a Mac page.
+    private var canCopy: Bool {
+        #if os(macOS)
+        if case .view = app.destination { return true }
+        #endif
+        return false
+    }
 }
 
-/// "Save view" next to the filter chips of an ordinary list.
+/// "Save view" next to the filter chips of an ordinary list. On the Mac it opens the view editor
+/// with this list's filters and display; a project's page keeps the view as one of its tabs.
 struct SaveViewButton: View {
     @Environment(AppModel.self) private var app
     @State private var naming = false
     @State private var name = ""
 
     var body: some View {
-        Button { name = ""; naming = true } label: {
+        Button {
+            #if os(macOS)
+            if case .project = app.destination {} else {
+                app.newView(team: app.filter.teamId.flatMap { app.workspace.teams[$0]?.id }, filter: app.effectiveViewFilter, display: app.display)
+                return
+            }
+            #endif
+            name = ""; naming = true
+        } label: {
             Text("Save view").font(.inter(12.5, .medium)).foregroundStyle(Color.cAccent)
         }
         .buttonStyle(.plain)
@@ -1091,6 +1042,7 @@ struct LayoutSwitch: View {
 /// Projects in a column per status; drag a card to another column to change its status.
 struct ProjectBoard: View {
     @Environment(AppModel.self) private var app
+    @Environment(\.projectFields) private var fields
     let projects: [Project]
     @State private var target: ProjectStatus?
     @State private var scroll = ScrollPosition(edge: .leading)
@@ -1104,7 +1056,7 @@ struct ProjectBoard: View {
         let hidden = BoardScroll.hidden(offset: geo.offset, content: geo.content, container: geo.container)
         ScrollView(.horizontal) {
             HStack(alignment: .top, spacing: 10) {
-                ForEach(ProjectStatus.allCases, id: \.self) { status in
+                ForEach(ProjectStatus.allCases.filter { s in ProjectFieldsUI.shared.showEmptyColumns || projects.contains { $0.status == s } }, id: \.self) { status in
                     let items = projects.filter { $0.status == status }
                     VStack(alignment: .leading, spacing: 8) {
                         HStack(spacing: 7) {
@@ -1180,15 +1132,20 @@ struct ProjectBoard: View {
                     ProjectIcon(project: p, size: 16)
                     Text(p.name).font(.inter(13.5, .medium)).foregroundStyle(Color.cText).lineLimit(2).multilineTextAlignment(.leading)
                     Spacer(minLength: 0)
+                    if fields.contains(.priority), p.priority != .none { PriorityIcon(priority: p.priority, size: 14) }
                 }
                 HStack(spacing: 8) {
-                    Avatar(user: p.leadId.flatMap { ws.users[$0] }, size: 16)
-                    if let t = p.targetDate.flatMap({ RelativeDate.dayFormatter.date(from: $0) }) {
+                    if fields.contains(.lead) { Avatar(user: p.leadId.flatMap { ws.users[$0] }, size: 16) }
+                    if fields.contains(.identifier), let ident = p.identifier { Text(ident).font(.inter(12)).foregroundStyle(Color.cText3) }
+                    if fields.contains(.health), p.health != nil { HealthIcon(state: ProjectHealthState(p)) }
+                    if fields.contains(.targetDate), let t = p.targetDate.flatMap({ RelativeDate.dayFormatter.date(from: $0) }) {
                         Label(DateText.short(t), systemImage: "calendar").font(.inter(12)).foregroundStyle(Color.cText2).labelStyle(.titleAndIcon)
                     }
                     Spacer(minLength: 0)
-                    ProgressRing(fraction: fraction, color: Color(hexString: p.color))
-                    Text("\(Int((fraction * 100).rounded()))%").font(.inter(12)).foregroundStyle(Color.cText2).monospacedDigit()
+                    if fields.contains(.progress) {
+                        ProgressRing(fraction: fraction, color: Color(hexString: p.color))
+                        Text("\(Int((fraction * 100).rounded()))%").font(.inter(12)).foregroundStyle(Color.cText2).monospacedDigit()
+                    }
                 }
             }
             .padding(12)

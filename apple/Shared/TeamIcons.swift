@@ -103,7 +103,7 @@ struct TeamIconButton: View {
         }
         .buttonStyle(.plain)
         .accessibilityLabel("Change the team's icon and color")
-        .popover(isPresented: $open, arrowEdge: .bottom) {
+        .panelPopover(isPresented: $open) {
             IconPicker(icon: team.icon, color: team.color) { icon in
                 app.workspace.updateTeam(team.id, ["icon": icon.map { .string($0) } ?? .null])
             } setColor: { color in

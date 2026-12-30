@@ -364,7 +364,7 @@ extension CommandPalette {
                 app.startRelatedIssue(of: id); return true
             },
             Item(id: "duplicate-issue", title: "Duplicate issue", icon: sym("plus.square.on.square")) {
-                if let copy = ws.duplicateIssue(id, includeChildren: false) { app.open(copy) }
+                app.withFullText(id) { if let copy = ws.duplicateIssue(id, includeChildren: false) { app.open(copy) } }
                 return true
             },
             Item(id: "add-existing-sub-issues", title: "Add existing issues as sub-issues…", icon: sym("arrow.turn.down.right")) {
@@ -373,11 +373,11 @@ extension CommandPalette {
         ]
         if !ws.subIssues(of: id).isEmpty {
             items.append(Item(id: "duplicate-with-children", title: "Duplicate issue with sub-issues", icon: sym("plus.square.on.square.fill")) {
-                if let copy = ws.duplicateIssue(id, includeChildren: true) { app.open(copy) }
+                app.withFullText(id, children: true) { if let copy = ws.duplicateIssue(id, includeChildren: true) { app.open(copy) } }
                 return true
             })
             items.append(Item(id: "promote-project", title: "Convert to project", icon: sym("shippingbox")) {
-                if let p = ws.promoteToProject(id) { app.openIssueId = nil; app.go(.project(p)) }
+                app.withFullText(id) { if let p = ws.promoteToProject(id) { app.openIssueId = nil; app.go(.project(p)) } }
                 return true
             })
         }

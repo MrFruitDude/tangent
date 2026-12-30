@@ -30,6 +30,7 @@ pub(crate) mod code;
 pub mod composer;
 mod document_import;
 pub mod connectors;
+pub mod local;
 pub mod mcp_client;
 pub mod skills;
 pub mod tools;
@@ -396,6 +397,9 @@ fn system_prompt(store: &Store, user: &str, ctx: &Context, read_only: bool, extr
             if !g.trim().is_empty() {
                 s.push_str(&format!("\n## Team guidance\nThis team's guidance wins where it differs from the workspace's:\n{}\n", g.trim()));
             }
+        }
+        if let Some(i) = crate::agent_instructions::on_screen(c, user, ctx.kind.as_deref(), ctx.id.as_deref()) {
+            s.push_str(&format!("\n## Project instructions\nInstructions from the workspace for agents working here. The later one wins where two differ:\n{i}\n"));
         }
         if let Some(g) = extra_guidance.filter(|g| !g.trim().is_empty()) {
             s.push_str(&format!("\n## Channel guidance\n{}\n", g.trim()));
@@ -1061,6 +1065,7 @@ pub fn router(store: Arc<Store>, public_url: &str) -> Router {
         .merge(skills::routes())
         .merge(connectors::routes())
         .merge(composer::routes())
+        .merge(local::routes())
         .with_state(St { store, public_url: Arc::from(public_url) })
 }
 
@@ -1094,6 +1099,8 @@ fn settings_json(c: &Connection, user: &str) -> rusqlite::Result<Json_> {
         "can_manage": crate::access::is_admin_role(&role),
         "can_edit_workspace_guidance": crate::members::allowed(c, "edit_agent_guidance", user)?,
         "available": refusal.is_none(),
+        // The server can answer by itself. Without this, only a person's own agent can.
+        "model_ready": crate::ai::gateway::ready(c)?,
         "unavailable_reason": refusal.map(|(_, m)| m),
     }))
 }

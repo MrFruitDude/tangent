@@ -126,7 +126,7 @@ struct AddReactionButton: View {
         }
         .buttonStyle(.plain)
         .help("Add reaction").accessibilityLabel("Add reaction")
-        .popover(isPresented: $open, arrowEdge: .bottom) {
+        .panelPopover(isPresented: $open) {
             EmojiPicker { e in app.workspace.toggleReaction(e, on: target); open = false }
         }
     }
@@ -144,7 +144,7 @@ struct InsertEmojiButton: View {
         }
         .buttonStyle(.plain)
         .help("Insert emoji (or type : and a name)").accessibilityLabel("Insert emoji")
-        .popover(isPresented: $open, arrowEdge: .bottom) {
+        .panelPopover(isPresented: $open) {
             EmojiPicker { e in MarkdownEditorController.named(editor)?.insertEmoji(e); open = false }
         }
     }
@@ -307,15 +307,15 @@ extension AppModel {
     /// Opens the issue a comment is on with the comment in view (a `tangent://comment/<id>` link).
     func openComment(_ id: String) {
         // A comment on a page opens the page with its thread in view (DocumentViews.swift).
-        if let c = workspace.comments[id], let doc = c.documentId {
+        if let c = workspace.comment(id), let doc = c.documentId {
             let rid = c.parentId ?? c.id
-            if workspace.comments[rid]?.isResolved == true { DocumentsUI.shared.showResolved.insert(doc); expandedResolved.insert(rid) }
+            if workspace.comment(rid)?.isResolved == true { DocumentsUI.shared.showResolved.insert(doc); expandedResolved.insert(rid) }
             go(.document(doc)); focusedCommentId = id
             return
         }
-        guard let c = workspace.comments[id], let issueId = c.issueId else { return }
+        guard let c = workspace.comment(id), let issueId = c.issueId else { return }
         let rid = c.parentId ?? c.id
-        if workspace.comments[rid]?.isResolved == true { expandedResolved.insert(rid) }
+        if workspace.comment(rid)?.isResolved == true { expandedResolved.insert(rid) }
         open(issueId)
         focusedCommentId = id
     }

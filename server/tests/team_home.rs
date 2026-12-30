@@ -194,18 +194,18 @@ fn a_home_holds_only_pages_that_belong_to_it() {
     w.one(&w.owner, "projects", "p1", "create", json!({"name": "Sync", "team_ids": [w.tng]})).unwrap();
     w.one(&w.mia, "documents", "pdoc", "create", json!({"title": "Sync spec", "project_id": "p1"})).unwrap();
 
-    // Team home: the team's pages and its projects' pages; never a private page or another team's.
+    // Team home: what everyone in the team can open; never someone's own page or a private team's.
     w.one(&w.mia, "home_resources", "a", "create", json!({"team_id": w.tng, "document_id": "tngdoc"})).unwrap();
     w.one(&w.mia, "home_resources", "b", "create", json!({"team_id": w.tng, "document_id": "pdoc"})).unwrap();
-    for doc in ["private", "wsdoc"] {
-        let e = w.one(&w.mia, "home_resources", &format!("x-{doc}"), "create", json!({"team_id": w.tng, "document_id": doc})).unwrap_err();
-        assert!(e.contains("page"), "{doc}: {e}");
-    }
+    w.one(&w.mia, "home_resources", "handbook", "create", json!({"team_id": w.tng, "document_id": "wsdoc"})).unwrap();
+    let e = w.one(&w.mia, "home_resources", "x-private", "create", json!({"team_id": w.tng, "document_id": "private"})).unwrap_err();
+    assert!(e.contains("page"), "{e}");
     let e = w.one(&w.owner, "home_resources", "x-sec", "create", json!({"team_id": w.tng, "document_id": "secdoc"})).unwrap_err();
     assert!(e.contains("page"), "{e}");
-    // Workspace home: workspace pages only.
+    // Workspace home: what every member can open.
     w.one(&w.mia, "home_resources", "c", "create", json!({"document_id": "wsdoc"})).unwrap();
-    assert!(w.one(&w.mia, "home_resources", "x-ws", "create", json!({"document_id": "tngdoc"})).is_err());
+    w.one(&w.mia, "home_resources", "ws-tng", "create", json!({"document_id": "tngdoc"})).unwrap();
+    assert!(w.one(&w.owner, "home_resources", "x-ws", "create", json!({"document_id": "secdoc"})).is_err());
     // A page shows once per home; a resource is a page or a link, not both.
     let e = w.one(&w.mia, "home_resources", "dup", "create", json!({"team_id": w.tng, "document_id": "tngdoc"})).unwrap_err();
     assert!(e.contains("already"), "{e}");
@@ -213,10 +213,10 @@ fn a_home_holds_only_pages_that_belong_to_it() {
     assert!(w.one(&w.mia, "home_resources", "none", "create", json!({"team_id": w.tng})).is_err());
     assert!(w.one(&w.mia, "home_resources", "bad", "create", json!({"team_id": w.tng, "url": "not a url"})).is_err());
 
-    // A page that leaves the team leaves its home; a deleted page leaves every home.
+    // A page made private leaves the homes; a deleted page leaves every home.
     let ops = w.one(&w.mia, "documents", "tngdoc", "update", json!({"team_id": null})).unwrap();
     assert!(ops.iter().any(|o| o.entity == "home_resources" && o.id == "a" && o.kind == "delete"), "{ops:?}");
-    assert!(w.row("home_resources", "a").is_null());
+    assert!(w.row("home_resources", "a").is_null() && w.row("home_resources", "ws-tng").is_null());
     w.one(&w.owner, "documents", "wsdoc", "delete", json!({})).unwrap();
     assert!(w.row("home_resources", "c").is_null());
     assert!(!w.row("home_resources", "b").is_null());

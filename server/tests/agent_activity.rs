@@ -318,8 +318,11 @@ async fn the_graph_names_the_most_active_agents_and_says_when_it_stopped_countin
     assert_eq!((v["others"]["agents"].clone(), v["others"]["total"].clone(), v["total"].clone()), (json!(2), json!(3), json!(28)));
 
     // Looking at 8 ops gets through the last agent's seven and one of the agent before.
-    let ask = |agent: Option<&str>| tangent_server::agent_activity::graph::Ask { last: Some("24h".into()), agent: agent.map(str::to_string), ..Default::default() };
-    let graph = |agent: Option<&str>, most: usize| tangent_server::agent_activity::graph::graph(&w.store, &w.ada, &ask(agent), most).unwrap().unwrap();
+    let ask = tangent_server::agent_activity::graph::Ask { last: Some("24h".into()), ..Default::default() };
+    let graph = |agent: Option<&str>, most: usize| {
+        let filter = tangent_server::agent_filter::Filter { agents: agent.map(str::to_string).into_iter().collect(), ..Default::default() };
+        tangent_server::agent_activity::graph::graph(&w.store, &w.ada, &ask, &filter, most).unwrap().unwrap()
+    };
     let v = graph(None, 8);
     assert_eq!((v["total"].clone(), v["counted_from"].clone()), (json!(8), json!("2031-05-06T15:25:00.000Z")));
     let (starts, counts) = (v["starts"].as_array().unwrap(), v["agents"][0]["counts"].as_array().unwrap());

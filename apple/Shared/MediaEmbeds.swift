@@ -1,4 +1,5 @@
 import Foundation
+import ImageIO
 import TangentKit
 #if os(macOS)
 import AppKit
@@ -50,7 +51,14 @@ final class MediaCache {
 
     /// An authorized request for a server file (`/api/files/…`); set by the app.
     var request: (String) -> URLRequest? = { _ in nil }
-    private var images: [String: PlatformImage] = [:]
+    /// Decoded images, up to 48 MB of pixels; the least useful go first and load again when
+    /// drawn. Sizes stay, so text doesn't move when one does.
+    private let images: NSCache<NSString, PlatformImage> = {
+        let c = NSCache<NSString, PlatformImage>()
+        c.totalCostLimit = 48 << 20
+        return c
+    }()
+    private var sizes: [String: CGSize] = [:]
     private var files: [String: URL] = [:]
     private var pending: Set<String> = []
     private var failed: Set<String> = []
@@ -83,9 +91,33 @@ final class MediaCache {
     }
 
     func image(_ url: String) -> PlatformImage? {
-        if let image = images[url] { return image }
+        if let image = images.object(forKey: url as NSString) { return image }
         load(url)
         return nil
+    }
+
+    /// Lets go of every decoded image (Tangent went to the background). One that failed may
+    /// have been offline: it gets another try.
+    func releaseMemory() {
+        images.removeAllObjects()
+        failed = []
+    }
+
+    /// An image at most as many pixels as the widest place that draws it needs, at the size its
+    /// file says. A screenshot of 6000 pixels would otherwise hold 100 MB. Animations stay whole.
+    private static func decode(_ data: Data) -> (image: PlatformImage, cost: Int)? {
+        guard let source = CGImageSourceCreateWithData(data as CFData, [kCGImageSourceShouldCache: false] as CFDictionary),
+              CGImageSourceGetCount(source) == 1, let whole = PlatformImage(data: data),
+              let small = CGImageSourceCreateThumbnailAtIndex(source, 0, [kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceCreateThumbnailWithTransform: true,
+                                                                          kCGImageSourceThumbnailMaxPixelSize: 1800, kCGImageSourceShouldCacheImmediately: true] as CFDictionary)
+        else { return PlatformImage(data: data).map { ($0, Int($0.size.width * $0.size.height) * 4) } }
+        let cost = small.bytesPerRow * small.height
+        #if os(macOS)
+        return (PlatformImage(cgImage: small, size: whole.size), cost)
+        #else
+        let scale = whole.size.width > 0 ? CGFloat(small.width) / whole.size.width : 1
+        return (PlatformImage(cgImage: small, scale: scale, orientation: .up), cost)
+        #endif
     }
 
     private func load(_ url: String) {
@@ -96,8 +128,9 @@ final class MediaCache {
             let result = try? await URLSession.shared.data(for: req)
             pending.remove(url)
             if let (data, response) = result, (response as? HTTPURLResponse).map({ (200..<300).contains($0.statusCode) }) ?? true,
-               let image = PlatformImage(data: data) {
-                images[url] = image
+               let image = Self.decode(data) {
+                images.setObject(image.image, forKey: url as NSString, cost: image.cost)
+                sizes[url] = image.image.size
             } else {
                 failed.insert(url)
             }
@@ -124,8 +157,7 @@ final class MediaCache {
             #endif
         case .image:
             if failed.contains(e.url) { return .zero }
-            guard let image = image(e.url) else { return CGSize(width: min(w, 240), height: 140) }
-            let s = image.size
+            guard let s = sizes[e.url] ?? image(e.url)?.size else { return CGSize(width: min(w, 240), height: 140) }
             guard s.width > 0, s.height > 0 else { return .zero }
             let scale = min(1, w / s.width, 440 / s.height)
             return CGSize(width: (s.width * scale).rounded(), height: (s.height * scale).rounded())

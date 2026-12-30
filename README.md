@@ -4,19 +4,25 @@
 
 **An open-source workspace where people and coding agents track and ship work together. Native on Mac and iPhone, on your own server.**
 
-![Agent work in Tangent: tasks for Codex and Claude Code in queued, working, questions and review columns](docs/images/mac-agent-work.png)
+![Agent work in Tangent: what every agent is doing, in Working, Waiting, Idle and Closed columns, with those that need an answer first](docs/images/mac-agent-work.png)
 
 - **Agents work next to people.** Give an issue to Codex, Claude Code or your own worker, or
   [split one task between any number of agents](docs/agent-work.md). They can run on different computers
   and share one document.
-- **See what they are doing.** One board shows what is queued, running, waiting on a question or
-  ready for review, with the pull request, screenshots and recordings to check.
+- **See what they are doing.** One board shows who is working, on what, with which model and on
+  which machine. Agents that need you come first.
+- **An agent on your own plan.** The Mac app runs Claude Code or Codex with the subscription you
+  already have. It gets Tangent's tools and nothing else.
+- **Instructions per project.** Every project and initiative has one `AGENTS.md` that agents read
+  before they take an issue there.
+- **Your pull requests in one place.** Connect GitHub in one step and review, approve and merge
+  from the app.
 - **A full issue tracker.** Issues, boards, cycles, projects, initiatives, documents, triage,
   views, customer requests and releases.
 - **Native and fast.** The issue list is an AppKit `NSTableView` on the Mac and a UIKit
   `UICollectionView` on iPhone, with rows drawn directly in Core Graphics. The rest is SwiftUI.
-- **Local-first.** Each device keeps a full copy of the workspace in SQLite. Edits show up
-  instantly, queue while offline and sync through an ordered op log
+- **One source of truth, no waiting.** The server has everything. A device keeps its lists and what
+  you used recently. Edits show up instantly, queue while offline and sync through an ordered op log
   ([protocol](docs/sync-protocol.md)).
 - **Yours to host.** One Rust binary with a single SQLite file. No accounts with us and no
   telemetry.
@@ -25,9 +31,9 @@
 
 Tangent is young. Expect rough edges, and back up your server before you update.
 
-| Board | Issue | iPhone |
+| Home | Board | iPhone |
 |---|---|---|
-| ![Board view on the Mac](docs/images/mac-board.png) | ![Issue detail on the Mac](docs/images/mac-issue-detail.png) | ![Issue list on iPhone](docs/images/ios-issue-list.png) |
+| ![Home on the Mac: numbers, activity, contributions, agents and projects](docs/images/mac-home.png) | ![Board view on the Mac](docs/images/mac-board.png) | ![Issue list on iPhone](docs/images/ios-issue-list.png) |
 
 ## Put two agents on one issue
 

@@ -247,7 +247,7 @@ struct PRGuideView: View {
         if let g = ui.guide, !g.enabled {
             VStack(spacing: 8) {
                 Text("Guides are off").font(.inter(14, .semibold)).foregroundStyle(Color.cText)
-                Text("An admin can turn on pull request guides in Settings › Integrations › GitHub.").font(.inter(12.5)).foregroundStyle(Color.cText3)
+                Text("An admin can turn on pull request guides in Settings › Advanced › Other services.").font(.inter(12.5)).foregroundStyle(Color.cText3)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         } else if let g = ui.guide {
@@ -531,7 +531,7 @@ struct PullRequestReviewSettingsSection: View {
             SettingsRow(label: "Generate pull request guides", detail: "A Guide tab beside the diff splits each pull request into explained sections, core changes first.") {
                 toggle("Generate pull request guides", s.guidesEnabled, enabled: admin) { await ui.updateSettings(app, CodeReviewSettingsChange(guidesEnabled: $0)) }
             }
-            SettingsRow(label: "Guide model", detail: "Guides use the workspace's AI provider (Settings › AI).", last: true) {
+            SettingsRow(label: "Guide model", detail: "Guides use the workspace's AI provider (Settings › Tangent Agent).", last: true) {
                 Picker("", selection: Binding(get: { s.guideModel ?? "" }, set: { v in Task { await ui.updateSettings(app, CodeReviewSettingsChange(guideModel: .some(v.isEmpty ? nil : v))) } })) {
                     Text("Workspace coding model").tag("")
                     ForEach(ui.models) { m in Text(m.label).tag(m.id) }
@@ -542,7 +542,7 @@ struct PullRequestReviewSettingsSection: View {
         }
         .id("github-pull-requests")
         SettingsSection(title: "Coding sessions", detail: ui.settingsStatus) {
-            SettingsRow(label: "Require signed commits", detail: "Commits coding sessions make must be signed with the key of the person they work for (Settings › Code & reviews › Commit signing). Without a key, a session can't commit for that person.", last: true) {
+            SettingsRow(label: "Require signed commits", detail: "Commits coding sessions make must be signed with the key of the person they work for (Signing settings in the session). Without a key, a session can't commit for that person.", last: true) {
                 toggle("Require signed commits", s.requireSignedCommits, enabled: admin) { await ui.updateSettings(app, CodeReviewSettingsChange(requireSignedCommits: $0)) }
             }
         }

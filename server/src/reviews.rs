@@ -1,9 +1,10 @@
 //! Reviews: the pull requests a person wrote, was asked to review or joined, inside the app
 //! (REV-01 … REV-07, REV-21, REV-23, REV-24, REV-39, REV-40).
 //!
-//! - **Personal reviews** (`review_settings`, private to its owner): a per-person switch. It
-//!   needs a connected GitHub account (account.rs `user_identities`); rows come only from
-//!   repositories the workspace opened to code access (github_app.rs). The same row holds the
+//! - **Personal reviews** (`review_settings`, private to its owner): on once a person connects
+//!   GitHub. With their own sign-in, rows come from every repository they can see, without
+//!   webhooks (`reviews/personal.rs`); without one, from repositories the workspace opened to code
+//!   access (github_app.rs). The same row holds the
 //!   tab order, whether GitHub team requests show (and count toward the sidebar badge), the
 //!   auto-ready switch for one's own drafts and the review notification settings.
 //! - **What GitHub says** about each pull request is kept once, server-side, in
@@ -47,6 +48,8 @@ use std::time::Duration;
 
 use Kind::*;
 
+pub(crate) mod personal;
+
 /// One person's view of one pull request. Private to `user_id`.
 pub static PULL_REQUESTS: Entity = Entity {
     name: "pull_requests",
@@ -89,6 +92,10 @@ pub static PULL_REQUESTS: Entity = Entity {
         ro("participant", Bool),
         ro("my_review", Text),
         ro("queued", Bool),
+        // clean, conflicts, behind, blocked or unstable; null while GitHub works it out.
+        ro("merge_state", Text),
+        // approved, changes_requested or review_required, as the repository's rules count it.
+        ro("review_decision", Text),
         ro("branch", Text),
         ro("base", Text),
         ro("created_at", Text),
@@ -143,6 +150,8 @@ pub const ACCESS_DENIED_MS: i64 = 10 * 60_000;
 /// Allowed entries are checked again this long before they expire, so people who still have
 /// access keep their rows without a gap.
 const ACCESS_REFRESH_MS: i64 = 50 * 60_000;
+/// Asking again sooner than this answers from what was just read.
+const REFRESH_MIN_MS: i64 = 10_000;
 /// Webhook events that can change who reads a repository: they drop the cached answers they
 /// touch at once.
 pub const ACCESS_EVENTS: &[&str] = &["member", "membership", "organization", "team", "repository"];
@@ -211,7 +220,20 @@ CREATE TABLE IF NOT EXISTS review_jobs (
 "#;
 
 pub(crate) fn migrate(conn: &Connection) -> rusqlite::Result<()> {
-    conn.execute_batch(TABLES)
+    conn.execute_batch(TABLES)?;
+    personal::migrate(conn)
+}
+
+/// GitHub's merge state (REST or GraphQL) in the list's words.
+fn merge_word(raw: &str) -> Option<&'static str> {
+    match raw.to_ascii_lowercase().as_str() {
+        "clean" | "has_hooks" => Some("clean"),
+        "dirty" => Some("conflicts"),
+        "behind" => Some("behind"),
+        "blocked" => Some("blocked"),
+        "unstable" => Some("unstable"),
+        _ => None,
+    }
 }
 
 fn s<'a>(v: &'a Json, k: &str) -> &'a str {
@@ -260,6 +282,7 @@ fn new_head(data: &mut Map<String, Json>, sha: &Json) {
     if sha.is_string() && data.get("head_sha") != Some(sha) {
         data.remove("checks");
         data.remove("checks_incomplete");
+        data.remove("merge_state");
         data.insert("head_sha".into(), sha.clone());
         let early = data.remove("early");
         let runs = early.as_ref().and_then(Json::as_array).into_iter().flatten().find(|e| e["sha"] == *sha);
@@ -306,6 +329,9 @@ fn merge_pr(data: &mut Map<String, Json>, pr: &Json) {
     set("head_sha", pr["head"]["sha"].clone());
     set("branch", pr["head"]["ref"].clone());
     set("base", pr["base"]["ref"].clone());
+    if let Some(word) = pr["mergeable_state"].as_str().and_then(merge_word) {
+        set("merge_state", json!(word));
+    }
     for k in ["created_at", "updated_at", "merged_at", "closed_at"] {
         set(k, pr[k].clone());
     }
@@ -448,7 +474,7 @@ pub(crate) fn known(conn: &Connection, link: &str, user: &str, now_ms: i64) -> r
     if private {
         let mut q = conn.prepare_cached("SELECT login FROM user_identities WHERE user_id = ?1 AND provider = 'github'")?;
         let Some(login) = q.query_row([user], |r| r.get::<_, String>(0)).optional()? else { return Ok(None) };
-        if repo_access(conn, &host, &repo, &login, now_ms)? != Some(true) {
+        if personal::mine(conn, user, &pr_key(&host, &repo, number))?.is_none() && repo_access(conn, &host, &repo, &login, now_ms)? != Some(true) {
             return Ok(None);
         }
     }
@@ -486,7 +512,8 @@ fn user_of_login(conn: &Connection, login: &str) -> Option<String> {
 #[allow(clippy::too_many_arguments)]
 fn build_row(conn: &Connection, v: &Viewer, key: &str, host: &str, repo: &str, number: i64, private: bool, d: &Map<String, Json>, now_ms: i64) -> rusqlite::Result<Option<Map<String, Json>>> {
     let author = d.get("author").cloned().unwrap_or(Json::Null);
-    let authored = author["login"].as_str().is_some_and(|l| same(l, &v.login));
+    let own = personal::mine(conn, &v.user, key)?;
+    let authored = author["login"].as_str().is_some_and(|l| same(l, &v.login)) || own.is_some_and(|o| o.authored);
     let requested_people = logins(d.get("requested"));
     let requested = requested_people.iter().any(|l| same(l, &v.login));
     let org = repo.split('/').next().unwrap_or_default();
@@ -498,6 +525,13 @@ fn build_row(conn: &Connection, v: &Viewer, key: &str, host: &str, repo: &str, n
         team_requested |= mine;
         teams.push(json!({ "slug": slug, "name": t["name"].as_str().unwrap_or(slug), "mine": mine }));
     }
+    // GitHub listed it as waiting on me without naming me: one of my teams was asked.
+    if own.is_some_and(|o| o.requested) && !requested && !team_requested && !teams.is_empty() {
+        team_requested = true;
+        for t in &mut teams {
+            t["mine"] = json!(true);
+        }
+    }
     // My own pull request is never waiting on me, whoever was asked.
     let (requested, team_requested) = (requested && !authored, team_requested && !authored);
     let reviews = d.get("reviews").and_then(Json::as_object).cloned().unwrap_or_default();
@@ -507,7 +541,7 @@ fn build_row(conn: &Connection, v: &Viewer, key: &str, host: &str, repo: &str, n
         return Ok(None);
     }
     // A private repository only for people whose GitHub account can read it.
-    if private && repo_access(conn, host, repo, &v.login, now_ms)? != Some(true) {
+    if private && own.is_none() && repo_access(conn, host, repo, &v.login, now_ms)? != Some(true) {
         return Ok(None);
     }
     let mut reviewers: Vec<Json> = vec![];
@@ -534,6 +568,18 @@ fn build_row(conn: &Connection, v: &Viewer, key: &str, host: &str, repo: &str, n
         }
     }
     let body = d.get("body").and_then(Json::as_str).unwrap_or_default();
+    // Without webhooks nothing attaches it to an issue: the ones its title, branch or description
+    // names, for me alone.
+    if own.is_some() {
+        let text = |k: &str| d.get(k).and_then(Json::as_str).unwrap_or_default();
+        let named = crate::codehost::linked_issues(conn, &crate::codehost::references(text("title"), text("branch"), body)).map(|(l, _)| l).unwrap_or_default();
+        for (issue, _) in named {
+            let id = s(&issue, "id").to_string();
+            if issue["trashed_at"].is_null() && !issue_ids.contains(&id) && crate::access::user_sees_issue(conn, &v.user, &id)? {
+                issue_ids.push(id);
+            }
+        }
+    }
     let preview: String = body.trim().chars().take(280).collect();
     let checks = d.get("checks").map(|c| json!({ "state": c["state"], "failing": c["failing"], "total": c["total"] })).unwrap_or(Json::Null);
     let author_login = author["login"].as_str().unwrap_or_default();
@@ -570,7 +616,7 @@ fn build_row(conn: &Connection, v: &Viewer, key: &str, host: &str, repo: &str, n
     put("participant", json!(participant));
     put("my_review", json!(my_review));
     put("queued", json!(d.get("queue").and_then(Json::as_str) == Some("queued")));
-    for k in ["branch", "base", "created_at", "updated_at", "merged_at", "closed_at", "last_comment_at"] {
+    for k in ["merge_state", "review_decision", "branch", "base", "created_at", "updated_at", "merged_at", "closed_at", "last_comment_at"] {
         put(k, d.get(k).cloned().unwrap_or(Json::Null));
     }
     Ok(Some(m))
@@ -630,14 +676,16 @@ fn project(tx: &Transaction<'_>, ctx: &mut Ctx<'_>, key: &str, viewers: &[Viewer
         tx.prepare_cached("SELECT id, user_id FROM pull_requests WHERE pr_key = ?1")?.query_map([key], |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<Result<_, _>>()?;
     let mut keep: Vec<String> = vec![];
     if let Some((host, repo, private, data)) = load(tx, key)? {
-        let settings = crate::github_app::Settings::read(tx)?;
-        if settings.code_access_for(&host, &repo) {
-            let number = key.rsplit('#').next().and_then(|n| n.parse().ok()).unwrap_or_default();
-            for v in viewers {
-                if let Some(row) = build_row(tx, v, key, &host, &repo, number, private, &data, ctx.now_ms)? {
-                    upsert_row(tx, ctx, &row)?;
-                    keep.push(row_id(&v.user, key));
-                }
+        let shared = crate::github_app::Settings::read(tx)?.code_access_for(&host, &repo);
+        let number = key.rsplit('#').next().and_then(|n| n.parse().ok()).unwrap_or_default();
+        for v in viewers {
+            // From a repository opened to everyone here, or found with their own sign-in.
+            if !shared && personal::mine(tx, &v.user, key)?.is_none() {
+                continue;
+            }
+            if let Some(row) = build_row(tx, v, key, &host, &repo, number, private, &data, ctx.now_ms)? {
+                upsert_row(tx, ctx, &row)?;
+                keep.push(row_id(&v.user, key));
             }
         }
     }
@@ -911,8 +959,18 @@ async fn mark_ready(store: &Store, data: &Json) -> Result<(), String> {
     if !still_draft || node.is_empty() {
         return Ok(());
     }
-    let (h, inst) = target(store, &host, &repo)?;
-    let token = crate::github_app::installation_token(store, &h, inst).await?;
+    let own = match (data["user"].as_str(), crate::pr_detail::person_host(store, &host)) {
+        (Some(user), Some(h)) => crate::pr_detail::user_token(store, &h, user).await.map(|(token, _)| (h, token)),
+        _ => None,
+    };
+    let (h, token) = match own {
+        Some(own) => own,
+        None => {
+            let (h, inst) = target(store, &host, &repo)?;
+            let token = crate::github_app::installation_token(store, &h, inst).await?;
+            (h, token)
+        }
+    };
     let url = graphql_url(&h.api_url);
     let addr = crate::outbound::guard(store, &url).await.map_err(|e| e.0)?;
     let client = crate::outbound::pinned_client(&addr.0, addr.1, Duration::from_secs(20));
@@ -920,7 +978,7 @@ async fn mark_ready(store: &Store, data: &Json) -> Result<(), String> {
         "query": "mutation($id: ID!) { markPullRequestReadyForReview(input: {pullRequestId: $id}) { pullRequest { isDraft } } }",
         "variables": { "id": node },
     });
-    let res = crate::outbound::send(store, Some(&h.id), &[Duration::from_millis(300)], || {
+    let res = crate::outbound::send(store, Some(h.id.as_str()).filter(|_| data["user"].is_null()), &[Duration::from_millis(300)], || {
         client.post(&url).bearer_auth(&token).header("accept", "application/vnd.github+json").header("user-agent", "tangent").header("content-type", "application/json").body(body.to_string())
     })
     .await
@@ -944,8 +1002,8 @@ async fn mark_ready(store: &Store, data: &Json) -> Result<(), String> {
         .map_err(|e| e.to_string())
 }
 
-/// Background work: due jobs after every write and every minute; a fresh backfill every 15
-/// minutes while anyone has personal reviews on.
+/// Background work: due jobs after every write and every minute; each person's own lists every
+/// five minutes; a fresh backfill every 15 minutes while anyone has personal reviews on.
 pub fn spawn(store: Arc<Store>) -> tokio::task::JoinHandle<()> {
     let mut rx = store.events.subscribe();
     tokio::spawn(async move {
@@ -963,6 +1021,7 @@ pub fn spawn(store: Arc<Store>) -> tokio::task::JoinHandle<()> {
                 });
             }
             run_pending(&store).await;
+            personal::poll(&store).await;
             tokio::select! {
                 r = rx.recv() => {
                     if matches!(r, Err(tokio::sync::broadcast::error::RecvError::Closed)) {
@@ -1107,6 +1166,8 @@ pub fn on_event(store: &Store, origin: &crate::github_app::Origin, event: &str, 
                         ("submitted", Some(st)) if matches!(st.as_str(), "approved" | "changes_requested" | "commented") => Some(st),
                         _ => None,
                     };
+                    // Only GitHub knows what the rules make of it: the next read says.
+                    d.remove("review_decision");
                     if let Some(st) = state.filter(|_| !actor_login.is_empty()) {
                         record_review(&mut d, &actor_login, &st);
                         add_participant(&mut d, &actor_login);
@@ -1348,7 +1409,7 @@ fn check_settings(tx: &Transaction<'_>, ctx: &Ctx<'_>, m: &Mutation, data: &mut 
     if data.get("enabled").and_then(Json::as_bool) == Some(true) {
         let linked: i64 = tx.query_row("SELECT COUNT(*) FROM user_identities WHERE user_id = ?1 AND provider = 'github'", [ctx.actor_id], |r| r.get(0)).unwrap_or(0);
         if linked == 0 {
-            return fail(m, "Connect your GitHub account in Settings › Account › Connected accounts before turning on personal reviews");
+            return fail(m, "Connect GitHub before turning on Reviews.");
         }
     }
     if let Some(c) = data.get("notify_comments").and_then(Json::as_str)
@@ -1497,41 +1558,60 @@ fn member(store: &Store, headers: &HeaderMap) -> Result<String, Response> {
     }
 }
 
-/// `GET /api/reviews/setup`: what personal reviews need and whether each is there (REV-02).
+/// `GET /api/reviews/setup`: whether my GitHub is connected and still accepted, how the last read
+/// went, and what is missing (REV-02).
 async fn setup(State(st): State<CompatState>, headers: HeaderMap) -> Response {
     let user = match member(&st.store, &headers) {
         Ok(u) => u,
         Err(r) => return r,
     };
-    let out = st.store.with_conn(|c| -> rusqlite::Result<Json> {
-        let login: Option<String> = c.query_row("SELECT login FROM user_identities WHERE user_id = ?1 AND provider = 'github'", [&user], |r| r.get(0)).optional()?;
-        let settings = crate::github_app::Settings::read(c)?;
-        let repos: Vec<Json> = settings.code_access.iter().map(|r| json!({ "host": r.host, "repo": r.repo })).collect();
-        let enabled = settings_of(c, &user)?["enabled"].as_bool() == Some(true);
-        let mut missing = vec![];
-        if login.is_none() {
-            missing.push("github_account");
-        }
-        if repos.is_empty() {
-            missing.push("code_access");
-        }
-        Ok(json!({ "enabled": enabled, "github_login": login, "code_access": repos, "missing": missing, "ready": missing.is_empty() }))
-    });
-    match out {
+    match st.store.with_conn(|c| setup_json(c, &user)) {
         Ok(v) => reply(StatusCode::OK, v),
         Err(e) => internal(e),
     }
 }
 
-/// `POST /api/reviews/refresh`: backfill now (the Reviews page's refresh).
-async fn refresh(State(st): State<CompatState>, headers: HeaderMap) -> Response {
-    if let Err(r) = member(&st.store, &headers) {
-        return r;
+fn setup_json(c: &Connection, user: &str) -> rusqlite::Result<Json> {
+    let linked: Option<(String, Option<String>)> = c.query_row("SELECT login, via FROM user_identities WHERE user_id = ?1 AND provider = 'github'", [user], |r| Ok((r.get(0)?, r.get(1)?))).optional()?;
+    let status = crate::pr_detail::sign_in(c, user, "github.com")?;
+    let settings = crate::github_app::Settings::read(c)?;
+    let repos: Vec<Json> = settings.code_access.iter().map(|r| json!({ "host": r.host, "repo": r.repo })).collect();
+    let mut missing = vec![];
+    if linked.is_none() {
+        missing.push("github_account");
+    } else if status.as_deref() == Some("error") || (status.is_none() && repos.is_empty()) {
+        missing.push("sign_in");
     }
-    let now = st.store.now_ms();
-    let queued = st.store.with_conn(|c| queue_backfill(c, now)).unwrap_or(0);
-    let ran = run_pending(&st.store).await;
-    reply(StatusCode::OK, json!({ "repositories": queued, "jobs": ran }))
+    let (login, via) = linked.unzip();
+    Ok(json!({
+        "enabled": settings_of(c, user)?["enabled"], "github_login": login, "via": via.flatten(), "signed_in": status.as_deref() == Some("active"),
+        "code_access": repos, "missing": missing, "ready": missing.is_empty(), "sync": personal::state(c, user)?,
+    }))
+}
+
+/// `POST /api/reviews/refresh[?mine=1]`: read my pull requests now, and (without `mine`) backfill
+/// the repositories opened to code access. Answers with `setup`'s state: a read that failed says
+/// why there, and the list stays as it was.
+async fn refresh(State(st): State<CompatState>, headers: HeaderMap, axum::extract::Query(q): axum::extract::Query<std::collections::HashMap<String, String>>) -> Response {
+    let user = match member(&st.store, &headers) {
+        Ok(u) => u,
+        Err(r) => return r,
+    };
+    let _ = personal::sync(&st.store, &user, REFRESH_MIN_MS).await;
+    let (mut queued, mut ran) = (0, 0);
+    if !q.contains_key("mine") {
+        let now = st.store.now_ms();
+        queued = st.store.with_conn(|c| queue_backfill(c, now)).unwrap_or(0);
+        ran = run_pending(&st.store).await;
+    }
+    match st.store.with_conn(|c| setup_json(c, &user)) {
+        Ok(mut v) => {
+            v["repositories"] = json!(queued);
+            v["jobs"] = json!(ran);
+            reply(StatusCode::OK, v)
+        }
+        Err(e) => internal(e),
+    }
 }
 
 fn own_row(store: &Store, user: &str, id: &str) -> Result<Json, Response> {
@@ -1653,10 +1733,8 @@ async fn request_reviewers(State(st): State<CompatState>, headers: HeaderMap, Pa
         return error(StatusCode::BAD_REQUEST, "send {\"logins\": [\"github-login\"]}");
     }
     let (host, repo, number, key) = (s(&row, "host").to_string(), s(&row, "repo").to_string(), row["number"].as_i64().unwrap_or_default(), s(&row, "pr_key").to_string());
-    let h = match crate::github_app::host_by_domain(&st.store, &host) {
-        Ok(Some(h)) => h,
-        Ok(None) => return error(StatusCode::BAD_REQUEST, format!("no GitHub App registered for {host}")),
-        Err(e) => return internal(e),
+    let Some(h) = crate::pr_detail::person_host(&st.store, &host) else {
+        return error(StatusCode::BAD_REQUEST, format!("Tangent isn’t connected to {host}. Ask for the review on GitHub."));
     };
     let Some((token, token_login)) = crate::pr_detail::user_token(&st.store, &h, &user).await else {
         return error(StatusCode::FORBIDDEN, format!("{} to request reviewers.", crate::pr_detail::CONNECT_GITHUB));
@@ -1671,7 +1749,8 @@ async fn request_reviewers(State(st): State<CompatState>, headers: HeaderMap, Pa
     // GitHub's rule: the author may ask for reviews on their own pull request; anyone else needs
     // triage, write, maintain or admin on the repository.
     let authored = row["authored"].as_bool() == Some(true) && same(s(&row, "author_login"), &login);
-    if !authored {
+    // Without the workspace's app only GitHub can tell, and it does when asked.
+    if !authored && target(&st.store, &host, &repo).is_ok() {
         match permission_of(&st.store, &host, &repo, &login).await {
             Ok(Some(p)) if matches!(p.as_str(), "admin" | "maintain" | "write" | "triage") => {}
             Ok(_) => return error(StatusCode::FORBIDDEN, format!("Only the author or people with write access to {repo} can request reviewers.")),
@@ -1681,7 +1760,7 @@ async fn request_reviewers(State(st): State<CompatState>, headers: HeaderMap, Pa
     let url = format!("{}/repos/{repo}/pulls/{number}/requested_reviewers", h.api_url);
     let answer = match crate::pr_detail::call_as(&st.store, None, &token, reqwest::Method::POST, &url, Some(json!({ "reviewers": wanted }))).await {
         Ok((a, _)) => a,
-        Err(e) => return e.response(),
+        Err(e) => return e.explain(Some(&login), &repo),
     };
     let result = st.store.write_internal(crate::github::GITHUB_USER_ID, |tx, ctx| {
         if let Some((host, repo, private, mut d)) = load(tx, &key)? {

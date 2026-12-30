@@ -300,6 +300,7 @@ extension Workspace {
             case "lead_team_id":
                 return to.flatMap { teams[$0]?.name }.map { "made \($0) the lead team" } ?? "removed the lead team"
             case "name": return to.map { "renamed the initiative to \($0)" }
+            case "member_ids", "agent_ids": return membershipChange(field: a.field, from: a.from, to: a.to, agent: a.agentId)
             case "parent_id":
                 return to.flatMap { initiatives[$0]?.name }.map { "moved it under \($0)" } ?? "removed the parent"
             default: return nil

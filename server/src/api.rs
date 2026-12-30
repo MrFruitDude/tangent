@@ -112,6 +112,8 @@ pub fn router_full(store: AppState, mut compat: crate::compat::Config, auth: cra
         .route("/api/me", get(me))
         .route("/api/bootstrap", get(bootstrap))
         .route("/api/archive/issues", post(archive::read))
+        .route("/api/details", post(crate::details::read))  // Lean sync (details.rs)
+        .route("/api/lookup", post(crate::details::lookup))
         .route("/api/teams/{team}/deleted-documents", get(deleted_documents))
         .route("/api/teams/{team}/deleted-documents/{ticket}/restore", post(restore_document))
         .route("/api/ops", get(ops))
@@ -163,9 +165,11 @@ pub fn router_full(store: AppState, mut compat: crate::compat::Config, auth: cra
         .merge(crate::pulse::router(store_admin.clone()))
         .merge(crate::agent_activity::router(store_admin.clone()))
         .merge(crate::agent_live::router(store_admin.clone()))
+        .merge(crate::agent_board::router(store_admin.clone()))
         .merge(crate::customers::router(store_admin.clone()))
         .merge(crate::releases::router(store_admin.clone()))
         .merge(crate::project_page::router(store_admin.clone()))
+        .merge(crate::agent_instructions::router(store_admin.clone()))
         .merge(crate::insights::router(store_admin.clone()))
         .merge(crate::dashboards::router(store_admin.clone()))
         .merge(crate::analytics_feed::router(store_admin.clone(), auth_config.clone()))
@@ -234,18 +238,32 @@ impl FromRequestParts<AppState> for Actor {
     }
 }
 
-async fn me(State(store): State<AppState>, Actor(id): Actor) -> Result<Json<Value>, ApiError> {
-    store.user(&id).map(Json).ok_or_else(|| internal("user missing"))
+/// A fingerprint of every field a synced row can have. It changes when an update adds one: no op
+/// carries that to rows a client already has, so the client bootstraps again (docs/sync-protocol.md).
+fn row_fields() -> &'static str {
+    static FIELDS: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| {
+        let names: Vec<String> = crate::schema::ENTITIES.iter().flat_map(|e| e.fields.iter().map(move |f| format!("{}.{}", e.name, f.name))).collect();
+        crate::store::hash_token(&names.join("\n")).chars().take(16).collect()
+    });
+    &FIELDS
+}
+
+async fn me(State(store): State<AppState>, Actor(id): Actor) -> Result<impl IntoResponse, ApiError> {
+    let user = store.user(&id).ok_or_else(|| internal("user missing"))?;
+    Ok(([("x-tangent-rows", row_fields())], Json(user)))
 }
 
 #[derive(Deserialize)]
 struct ReplicaOptions {
     #[serde(default)]
     archive_index: bool,
+    /// Bootstrap only: leave out what `/api/details` reads (details.rs).
+    #[serde(default)]
+    lean: bool,
 }
 
 async fn bootstrap(State(store): State<AppState>, Actor(actor): Actor, Query(q): Query<ReplicaOptions>) -> Result<Json<Value>, ApiError> {
-    store.bootstrap_inner(Some(&actor), q.archive_index).map(Json).map_err(internal)
+    tokio::task::spawn_blocking(move || store.bootstrap_inner(Some(&actor), q.archive_index, q.lean)).await.map_err(internal)?.map(Json).map_err(internal)
 }
 
 #[derive(Deserialize)]
@@ -300,6 +318,9 @@ pub struct SyncQuery {
     since: i64,
     #[serde(default)]
     archive_index: bool,
+    /// Also hear when the board of agents may look different: `{"type": "agents"}` (agent_board.rs).
+    #[serde(default)]
+    agents: bool,
 }
 
 async fn sync(State(store): State<AppState>, Actor(actor): Actor, Query(q): Query<SyncQuery>, headers: axum::http::HeaderMap, uri: axum::http::Uri, ws: WebSocketUpgrade) -> Response {
@@ -307,7 +328,7 @@ async fn sync(State(store): State<AppState>, Actor(actor): Actor, Query(q): Quer
     let token = crate::security::sessions::request_token_hash(&headers, uri.query());
     // Its address, for re-checking the IP allowlist when it changes.
     let ip = crate::security::sessions::seen().ip;
-    ws.on_upgrade(move |socket| stream_ops(socket, store, q.since, actor, token, ip, q.archive_index))
+    ws.on_upgrade(move |socket| stream_ops(socket, store, q.since, actor, token, ip, q.archive_index, q.agents))
 }
 
 async fn send_ops(socket: &mut futures_util::stream::SplitSink<WebSocket, Message>, ops: &[Op]) -> bool {
@@ -319,10 +340,12 @@ async fn send_ops(socket: &mut futures_util::stream::SplitSink<WebSocket, Messag
 }
 
 /// Every read of the log is filtered to what `viewer` may see (`Store::ops_for`, `Op::visible_to`).
-async fn stream_ops(socket: WebSocket, store: AppState, since: i64, viewer: String, token: Option<String>, ip: Option<String>, archive_index: bool) {
+#[allow(clippy::too_many_arguments)]
+async fn stream_ops(socket: WebSocket, store: AppState, since: i64, viewer: String, token: Option<String>, ip: Option<String>, archive_index: bool, agents: bool) {
     // Subscribe before catching up so nothing committed in between is missed.
     let mut rx = store.events.subscribe();
     let mut ended = crate::security::sessions::ENDED.subscribe();
+    let mut board = crate::agent_board::Changes::new(&store, agents);
     let (mut tx, mut incoming) = socket.split();
     let mut last = since;
 
@@ -348,6 +371,7 @@ async fn stream_ops(socket: WebSocket, store: AppState, since: i64, viewer: Stri
                         let _ = tx.send(Message::Close(None)).await;
                         return;
                     }
+                    board.wrote(&ops);
                     let mut fresh: Vec<Op> = ops.iter().filter(|o| o.seq > last && access.sees_op(o)).map(|o| access.redact_op(o.clone())).collect();
                     if let Some(end) = fresh.last().map(|o| o.seq) {
                         if archive_index { archive::project(&mut fresh); }
@@ -366,6 +390,9 @@ async fn stream_ops(socket: WebSocket, store: AppState, since: i64, viewer: Stri
                 }
                 Err(_) => return,
             },
+            _ = board.next() => {
+                if tx.send(Message::Text(json!({ "type": "agents" }).to_string().into())).await.is_err() { return; }
+            }
             _ = ended.recv() => {
                 // A session ended or lapsed, or the IP allowlist changed: is this one still allowed?
                 let now = store.now_ms();

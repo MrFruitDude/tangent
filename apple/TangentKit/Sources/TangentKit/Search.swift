@@ -221,8 +221,9 @@ public struct SearchResults: Sendable {
     public static let empty = SearchResults(hits: [], total: 0)
 }
 
-/// Words of every issue's title, description, comments and labels, kept up to date as the
-/// replica changes: only issues whose text changed are indexed again.
+/// Words of every issue's title and labels, kept up to date as they change: only issues whose
+/// text changed are indexed again. Descriptions, comments and captions are indexed too when they
+/// are all here; with lean sync the server searches those (`TextMatches`).
 @MainActor
 final class SearchIndex {
     struct Doc {
@@ -245,6 +246,10 @@ final class SearchIndex {
     private var byStem: [String: Set<String>] = [:]
     private var stems: [String: String] = [:]
     private var revision = -1
+    private var titlesOnly = false
+
+    /// Forgets everything; the next search builds it again.
+    func clear() { docs = [:]; postings = [:]; byStem = [:]; stems = [:]; revision = -1 }
 
     func stem(_ word: String) -> String {
         if let s = stems[word] { return s }
@@ -256,16 +261,19 @@ final class SearchIndex {
     func refresh(_ ws: Workspace) {
         guard ws.revision != revision else { return }
         revision = ws.revision
+        let titlesOnly = ws.isLean
+        if titlesOnly != self.titlesOnly { clear(); self.titlesOnly = titlesOnly; revision = ws.revision }
         var commentsByIssue: [String: [Comment]] = [:]
-        for c in ws.comments.values { if let id = c.issueId { commentsByIssue[id, default: []].append(c) } }
+        if !titlesOnly { for c in ws.comments.values { if let id = c.issueId { commentsByIssue[id, default: []].append(c) } } }
         var captionsByIssue: [String: [MediaCaption]] = [:]
-        for c in ws.mediaCaptions.values { captionsByIssue[c.issueId, default: []].append(c) }
+        if !titlesOnly { for c in ws.mediaCaptions.values { captionsByIssue[c.issueId, default: []].append(c) } }
         for id in docs.keys where ws.issues[id] == nil { remove(id) }
         for issue in ws.issues.values {
             let comments = commentsByIssue[issue.id] ?? []
+            let description = titlesOnly ? "" : issue.description
             let labelNames = issue.labelIds.compactMap { ws.labels[$0]?.name }
             var h = Hasher()
-            h.combine(issue.title); h.combine(issue.description); h.combine(labelNames)
+            h.combine(issue.title); h.combine(description); h.combine(labelNames)
             var commentHash = 0
             for c in comments { var ch = Hasher(); ch.combine(c.id); ch.combine(c.body); commentHash ^= ch.finalize() }
             h.combine(commentHash)
@@ -275,7 +283,7 @@ final class SearchIndex {
             if docs[issue.id]?.fingerprint == fp { continue }
             remove(issue.id)
             let ordered = comments.sorted { $0.createdAt < $1.createdAt }.map(\.body).joined(separator: "\n")
-            let t = SearchText.words(issue.title), b = SearchText.words(issue.description)
+            let t = SearchText.words(issue.title), b = SearchText.words(description)
             let c = SearchText.words(ordered), l = SearchText.words(labelNames.joined(separator: " "))
             let v = SearchText.words(captionText)
             let doc = Doc(fingerprint: fp, title: Set(t.map(\.word)), other: Set((b + c + l + v).map(\.word)),

@@ -128,7 +128,7 @@ extension Workspace {
 
     // MARK: Rules
 
-    var allRules: [String: TeamRule] { indexed("rules") { rawRows(TeamRule.entity).compactMapValues(TeamRule.init(row:)) } }
+    var allRules: [String: TeamRule] { indexed("rules", on: [TeamRule.entity]) { rawRows(TeamRule.entity).compactMapValues(TeamRule.init(row:)) } }
 
     /// A team's rules of one kind, in the order they run.
     public func rules(team teamId: String, kind: RuleKind) -> [TeamRule] {
@@ -246,7 +246,7 @@ extension Workspace {
 
     /// The team's custom triage schedule (set through the API), in time order.
     public func triageShifts(team teamId: String) -> [TriageShift] {
-        indexed("triageShifts") { rawRows(TriageShift.entity).compactMapValues(TriageShift.init(row:)) }.values
+        indexed("triageShifts", on: [TriageShift.entity]) { rawRows(TriageShift.entity).compactMapValues(TriageShift.init(row:)) }.values
             .filter { $0.teamId == teamId }.sorted { ($0.startsAt, $0.id) < ($1.startsAt, $1.id) }
     }
 

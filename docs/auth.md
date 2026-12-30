@@ -272,7 +272,10 @@ Errors: `400` for an unknown role, `404` for an unknown user, `409` when it woul
     log records `account.email_changed`. Five wrong codes end the change; codes last an hour.
   - `GET /api/account/email` shows `{email, pending}`; `DELETE` drops a pending change.
   A server holds one workspace, so the new address applies everywhere you sign in to it.
-- **Connected accounts.** `GET /api/account/identities` lists your accounts and providers.
+- **Connected accounts.** `GET /api/account/identities` lists your accounts (`via`, and `status`:
+  `connected` or `reconnect`) and providers. `POST /api/account/identities/github/token` connects
+  GitHub with a [sign-in you already have](integrations/github.md#connect-your-own-github); the rest
+  of this point is the browser way.
   To [set up GitHub](integrations/github.md#server-setup), a workspace admin can register
   a private GitHub App in the browser. Existing servers can use
   `TANGENT_GITHUB_CLIENT_ID` and `TANGENT_GITHUB_CLIENT_SECRET` with the callback

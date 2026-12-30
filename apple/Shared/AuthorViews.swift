@@ -63,7 +63,7 @@ struct AuthorName: View {
             .buttonStyle(.plain)
             .accessibilityLabel("\(author.signature). \(page == nil ? "Show profile" : "Show its activity")")
             .agentHoverCard(author)
-            .popover(isPresented: $open, arrowEdge: .bottom) { AgentProfileCard(author: author).environment(app) }
+            .panelPopover(isPresented: $open) { AgentProfileCard(author: author).environment(app) }
         } else {
             Text(APIAccessRules.byline(author?.name, outside)).font(.inter(size, weight)).foregroundStyle(color)
         }
@@ -92,6 +92,7 @@ struct AgentProfileCard: View {
     @Environment(AppModel.self) private var app
     let author: Author
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.closePanel) private var closePanel
     @State private var overName = false
 
     var body: some View {
@@ -185,7 +186,7 @@ struct AgentProfileCard: View {
         #if os(macOS)
         AgentHoverCard.shared.close()
         #endif
-        dismiss()
+        if let closePanel { closePanel() } else { dismiss() }
         app.go(page)
     }
 

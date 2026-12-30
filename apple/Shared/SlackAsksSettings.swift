@@ -80,7 +80,7 @@ struct AsksSlackSection: View {
                     }
                     toggleRow("Previews of Ask links", "Show rich previews with quick actions for Ask links posted in Slack. Asks in private teams never preview.", c.options.unfurls, key: "unfurls", manage: manage, last: true)
                 }
-                SettingsSection(title: "Slack workspaces", detail: "Each connected Slack workspace, including an Enterprise Grid organization. Connect more in Settings › Integrations › Slack.") {
+                SettingsSection(title: "Slack workspaces", detail: "Each connected Slack workspace, including an Enterprise Grid organization. Connect more in Settings › Advanced › Other services.") {
                     if c.workspaces.isEmpty {
                         SettingsRow(label: "No Slack workspace connected", last: true) { EmptyView() }
                     }

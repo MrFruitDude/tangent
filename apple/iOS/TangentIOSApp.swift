@@ -126,24 +126,20 @@ struct HomeView: View {
                     }
                 }
             }
-            Section("Settings") {
-                NavigationLink(value: Route.settings(.notifications)) { row("Notifications", icon: "bell") }
-                NavigationLink(value: Route.settings(.security)) { row("Security & access", icon: "lock.shield") }
-                if ws.me?.isAdmin == true { NavigationLink(value: Route.settings(.workspaceSecurity)) { row("Workspace security", icon: "network.badge.shield.half.filled") } }
-                NavigationLink(value: Route.settings(.members)) { row("Members", icon: "person.crop.circle") }
-                NavigationLink(value: Route.settings(.teams)) { row("Teams", icon: "person.2") }
-                NavigationLink(value: Route.settings(.labels)) { row("Labels", icon: "tag") }
-                NavigationLink(value: Route.settings(.templates)) { row("Templates", icon: "doc.on.doc") }
-                if MemberRules.seesWorkspaceWide(ws.me) { NavigationLink(value: Route.settings(.asks)) { row("Asks", icon: "bubble.left.and.text.bubble.right") } }
-                NavigationLink(value: Route.settings(.emoji)) { row("Emoji", icon: "face.smiling") }
-                NavigationLink(value: Route.settings(.imports)) { row("Import / Export", icon: "square.and.arrow.down") }
-                if MemberRules.seesWorkspaceWide(ws.me) { NavigationLink(value: Route.settings(.integrations)) { row("Integrations", icon: "link") } }
-                if MemberRules.seesWorkspaceWide(ws.me) { NavigationLink(value: Route.settings(.api)) { row("API", icon: "key") } }
-                if app.workspace.me?.isOwner == true { NavigationLink(value: Route.settings(.auditLog)) { row("Audit log", icon: "list.bullet.rectangle") } }
-                if app.workspace.me?.isAdmin == true { NavigationLink(value: Route.settings(.ai)) { row("AI", icon: "cpu") } }
-                if MemberRules.holdsBilling(app.workspace.me) { NavigationLink(value: Route.settings(.usage)) { row("Usage", icon: "chart.bar") } }
-                NavigationLink(value: Route.settings(.agent)) { row("Agent", icon: "sparkle") }
-                NavigationLink(value: Route.settings(.agentPersonal)) { row("Agent personalization", icon: "slider.horizontal.3") }
+            // The Mac's settings list (TangentKit `SettingsLayout`), in the same two groups.
+            ForEach(SettingsLayout.groups(me: ws.me)) { group in
+                Section(group.title == "You" ? "Your settings" : "Workspace settings") {
+                    ForEach(group.entries) { entry in
+                        if let page = SettingsPage.named(entry.page) {
+                            NavigationLink(value: Route.settings(page)) {
+                                HStack(spacing: 12) {
+                                    Glyph(name: entry.glyph, size: 18).foregroundStyle(Color.cText2).frame(width: 22)
+                                    Text(entry.title).font(.inter(15, .medium))
+                                }
+                            }
+                        }
+                    }
+                }
             }
             Section {
                 SyncStatusLine()
@@ -193,7 +189,9 @@ struct IssueListScreen: View {
         @Bindable var app = app
         let sections = app.sections
         Group {
-            if app.display.layout == .board {
+            if app.showsProjectView {
+                ProjectViewPage()
+            } else if app.display.layout == .board {
                 BoardView(sections: sections, compact: true)
             } else {
                 IssueCollectionView(sections: sections, fields: RowFields(app.display)) { id in path.append(.issue(id)) }
@@ -229,11 +227,11 @@ struct IssueListScreen: View {
                 .background(.bar)
             }
             .toolbar {
-                ToolbarItemGroup(placement: .secondaryAction) {
+                if !app.showsProjectView { ToolbarItemGroup(placement: .secondaryAction) {
                     Button { app.filterPanelOpen = true } label: { Label("Filter", systemImage: "line.3.horizontal.decrease.circle") }
                     Button { app.filterBuilderOpen = true } label: { Label("Advanced filter", systemImage: "square.stack.3d.up") }
                     Button { app.displayPanelOpen = true } label: { Label("Display options", systemImage: "slider.horizontal.3") }
-                }
+                } }
                 if case .project(let id) = destination {
                     ToolbarItem(placement: .primaryAction) {
                         Button { path.append(.projectUpdates(id)) } label: { Label("Updates", systemImage: "waveform.path.ecg") }

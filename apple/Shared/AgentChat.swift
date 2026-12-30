@@ -4,10 +4,11 @@ import TangentKit
 import AppKit
 #endif
 
-/// The built-in agent on the client (server: `server/src/agent/`): the ⌘J chat panel with live
-/// progress and queued follow-ups (AI-02, AI-60), sending a selection as context (AI-62), the
-/// inline `@Tangent` answer in comments and descriptions (AI-05), and Settings › Agent and
-/// Settings › Agent personalization (AI-01 off-switch, MEM-16, AI-11..13).
+/// The Tangent agent on the client: the ⌘J chat with live progress and queued follow-ups (AI-02,
+/// AI-60). On a Mac it runs on the person's own subscription (macOS/LocalAgentCenter.swift); with
+/// an API key it also runs on the server (`server/src/agent/`). Also here: sending a selection as context (AI-62), the
+/// inline `@Tangent` answer in comments and descriptions (AI-05), and what holds for the whole
+/// workspace in Settings › Tangent Agent (AI-01 off-switch, MEM-16, AI-11..13).
 ///
 /// One model drives every surface, so the keyboard, menus, buttons and automation run the same
 /// calls.
@@ -42,6 +43,15 @@ final class AgentChatModel {
     var draftSaving = false
     /// A skill being written or edited by hand (Settings, AgentChatTabs.swift).
     var skillForm: AgentSkillForm?
+    /// The page on screen goes along with questions (the composer's page button).
+    var attachPage = false
+    /// This new chat needs the server's agent: only that one can import documents.
+    var needsServer = false
+    #if os(macOS)
+    /// Files that go along with the next question, and the panel's open menu (AgentPanel.swift).
+    var files: [AgentPanelFile] = []
+    var menu: AgentPanelMenu?
+    #endif
 
     @ObservationIgnored private var stream: Task<Void, Never>?
     @ObservationIgnored private var streamKey: String?
@@ -58,6 +68,13 @@ final class AgentChatModel {
         state.resetForAccount()
         inlineBusy = []
         skillForm = nil
+        attachPage = false
+        needsServer = false
+        #if os(macOS)
+        files = []
+        menu = nil
+        LocalAgentCenter.shared.reset()
+        #endif
     }
 
     var working: Bool { chat?.working ?? false }
@@ -80,13 +97,27 @@ final class AgentChatModel {
         }
     }
 
-    func close() { open = false; maximized = false }
+    /// Out of the way, with the chat kept.
+    func close() {
+        open = false
+        maximized = false
+        #if os(macOS)
+        menu = nil
+        #endif
+    }
+
+    /// The panel's ✕: done with this chat. It stays in the history.
+    func dismiss() {
+        close()
+        if chat != nil { newChat() }
+    }
 
     var importingStep: Int?
 
     func startImport(_ app: AppModel, source: DocumentImportSource? = nil) {
         open = true
         newChat()
+        needsServer = true
         selection = nil
         draft = source.map { "Import into My documents from \($0.title): " } ?? "Import into My documents from "
         Task { await prepare(app) }
@@ -160,6 +191,9 @@ final class AgentChatModel {
             let drafts = (try? await AgentAPI.projectDrafts(c)) ?? []
             return { $0.chats = list; $0.projectDrafts = drafts; $0.unreadBaseline = baseline; $0.refreshTabTitles() }
         }
+        #if os(macOS)
+        addLocalChats(app)
+        #endif
         await markPreUpgradeChatsRead(app, baseline: baseline)
     }
 
@@ -167,7 +201,7 @@ final class AgentChatModel {
     /// other devices agree.
     private func markPreUpgradeChatsRead(_ app: AppModel, baseline: Date) async {
         guard let c = app.sync.config else { return }
-        for id in AgentUnreadBaseline.staleUnread(chats, baseline: baseline) {
+        for id in AgentUnreadBaseline.staleUnread(chats, baseline: baseline) where !LocalAgentChat.isLocal(id) {
             if (try? await AgentAPI.markRead(c, chat: id)) != nil, let i = chats.firstIndex(where: { $0.id == id }) { chats[i].unread = false }
         }
     }
@@ -182,10 +216,19 @@ final class AgentChatModel {
         savedDraft = nil
         showHistory = false
         error = nil
+        attachPage = false
+        needsServer = false
+        #if os(macOS)
+        files = []
+        menu = nil
+        #endif
         focusRequest += 1
     }
 
     func openChat(_ id: String, _ app: AppModel) async {
+        #if os(macOS)
+        if LocalAgentChat.isLocal(id) { openLocalChat(id, app); return }
+        #endif
         _ = await run(app, "Couldn't open the chat") { c in
             let full = try await AgentAPI.chat(c, id: id)
             let listed = state.chats.first { $0.id == id }
@@ -201,7 +244,7 @@ final class AgentChatModel {
     }
 
     private func reload(_ app: AppModel) async {
-        guard let id = chat?.id else { return }
+        guard let id = chat?.id, !LocalAgentChat.isLocal(id) else { return }
         _ = await run(app, "Couldn't refresh the chat") { c in
             let full = try await AgentAPI.chat(c, id: id)
             return { s in if s.chat?.id == full.id { s.chat = full; s.messages = full.messages ?? [] } }
@@ -210,7 +253,7 @@ final class AgentChatModel {
 
     // MARK: Sending
 
-    /// The page on screen, sent as the message's context.
+    /// What the server's agent can be pointed at: the page on screen, when it is one thing.
     func context(_ app: AppModel) -> (kind: String, id: String)? {
         if let d = state.currentTab?.projectDraftId { return ("project_draft", d) }
         if let i = app.openIssueId { return ("issue", i) }
@@ -227,8 +270,14 @@ final class AgentChatModel {
     func send(_ app: AppModel, text: String? = nil) async -> Bool {
         let message = (text ?? draft).trimmingCharacters(in: .whitespacesAndNewlines)
         guard !message.isEmpty, !sending else { return false }
-        var body: [String: Any] = ["message": message]
-        if let ctx = context(app), let c = AgentRules.contextBody(kind: ctx.kind, id: ctx.id) { body["context"] = c }
+        #if os(macOS)
+        if case .local(let kind)? = engine { return sendLocal(message, kind, app) }
+        guard let outgoing = withFiles(message) else { return false }
+        #else
+        let outgoing = message
+        #endif
+        var body: [String: Any] = ["message": outgoing]
+        if let ctx = context(app), attachPage || ctx.kind == "project_draft", let c = AgentRules.contextBody(kind: ctx.kind, id: ctx.id) { body["context"] = c }
         if let s = selection { body["selection"] = s }
         sending = true; defer { sending = false }
         connectStream(app)
@@ -247,6 +296,9 @@ final class AgentChatModel {
         if ok {
             draft = ""
             selection = nil
+            #if os(macOS)
+            files = []
+            #endif
             await loadChats(app)
         }
         return ok
@@ -254,10 +306,21 @@ final class AgentChatModel {
 
     func stop(_ app: AppModel) async {
         guard let id = chat?.id else { return }
+        #if os(macOS)
+        if LocalAgentChat.isLocal(id) { LocalAgentCenter.shared.stop(id, app); return }
+        #endif
         _ = await run(app, "Couldn't stop") { c in try await AgentAPI.stop(c, chat: id); return nil }
     }
 
     func delete(_ id: String, _ app: AppModel) async {
+        #if os(macOS)
+        if LocalAgentChat.isLocal(id) {
+            LocalAgentCenter.shared.delete(id)
+            if chat?.id == id { newChat() }
+            await loadChats(app)
+            return
+        }
+        #endif
         _ = await run(app, "Couldn't delete the chat") { c in try await AgentAPI.delete(c, chat: id); return nil }
         if chat?.id == id { newChat() }
         await loadChats(app)
@@ -350,221 +413,7 @@ final class AgentChatModel {
     }
 }
 
-// MARK: - Chat panel
-
-#if os(macOS)
-/// The ⌘J panel: a floating column on the right of the window, or the whole content area when
-/// maximized.
-struct AgentChatPanel: View {
-    @Environment(AppModel.self) private var app
-    @FocusState private var composerFocused: Bool
-
-    var body: some View {
-        let model = AgentChatModel.shared
-        VStack(spacing: 0) {
-            header(model)
-            Rectangle().fill(Color.cSeparator).frame(height: Tokens.hairline)
-            if model.showHistory {
-                AgentHistoryList()
-            } else if !model.settings.available, model.settingsLoaded {
-                unavailable(model.settings.unavailableReason ?? "The agent isn't available.")
-            } else if model.state.currentTab?.projectDraftId != nil {
-                // The project composer (AI-59): the chat beside the draft it shapes.
-                HStack(spacing: 0) {
-                    VStack(spacing: 0) {
-                        transcript(model)
-                        composer(model)
-                    }
-                    .frame(width: 400)
-                    Rectangle().fill(Color.cSeparator).frame(width: Tokens.hairline)
-                    AgentProjectComposerPane()
-                }
-            } else {
-                transcript(model)
-                composer(model)
-            }
-        }
-        .background(Color.cPanel, in: RoundedRectangle(cornerRadius: 12))
-        .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(Color.cBorder, lineWidth: 1))
-        .clipShape(RoundedRectangle(cornerRadius: 12))
-        .shadow(color: .black.opacity(0.16), radius: 24, y: 8)
-        .onChange(of: model.focusRequest, initial: true) { _, _ in
-            DispatchQueue.main.async { composerFocused = true }
-        }
-    }
-
-    private func header(_ model: AgentChatModel) -> some View {
-        HStack(spacing: 6) {
-            Image(systemName: "sparkle").font(.system(size: 12, weight: .semibold)).foregroundStyle(Color.cAccent)
-            if model.showHistory {
-                Text("Chats").font(.inter(13, .medium)).foregroundStyle(Color.cText).lineLimit(1)
-                Spacer(minLength: 8)
-            } else {
-                // Open chats as tabs, each marked while unread or busy (AI-03).
-                AgentTabStrip()
-            }
-            StripButton(glyph: "history", help: "Chat history") {
-                model.showHistory.toggle()
-                if model.showHistory { Task { await model.loadChats(app) } }
-            }
-            StripButton(glyph: "square-pen", help: "New chat") { model.newChat() }
-            AgentChatMoreMenu()
-            Button { model.maximized.toggle() } label: {
-                Image(systemName: model.maximized ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right")
-                    .font(.system(size: 11.5, weight: .medium)).foregroundStyle(Color.cText2).frame(width: 28, height: 28).contentShape(Rectangle())
-            }
-            .buttonStyle(.plain).help(model.maximized ? "Restore" : "Maximize")
-            StripButton(glyph: "x", help: "Close (⌘J)") { model.close() }
-        }
-        .padding(.leading, 14).padding(.trailing, 8)
-        .frame(height: 44)
-    }
-
-    private func unavailable(_ reason: String) -> some View {
-        VStack(spacing: 8) {
-            Spacer()
-            Image(systemName: "sparkle").font(.system(size: 22)).foregroundStyle(Color.cText3)
-            Text(reason).font(.inter(13)).foregroundStyle(Color.cText2).multilineTextAlignment(.center).frame(maxWidth: 300)
-            Spacer()
-        }
-        .frame(maxWidth: .infinity)
-    }
-
-    private func transcript(_ model: AgentChatModel) -> some View {
-        ScrollViewReader { proxy in
-            ScrollView {
-                VStack(alignment: .leading, spacing: 18) {
-                    if model.messages.isEmpty {
-                        AgentWelcome()
-                    }
-                    ForEach(AgentRules.turns(model.messages)) { turn in
-                        AgentTurnView(turn: turn, live: model.working)
-                    }
-                    if let e = model.error {
-                        Text(e).font(.inter(12)).foregroundStyle(Color.red)
-                    }
-                    Color.clear.frame(height: 1).id("end")
-                }
-                .padding(.horizontal, 18).padding(.vertical, 16)
-                .frame(maxWidth: model.maximized ? 760 : .infinity, alignment: .leading)
-                .frame(maxWidth: .infinity)
-            }
-            .onChange(of: model.messages) { _, _ in withAnimation(.easeOut(duration: 0.15)) { proxy.scrollTo("end", anchor: .bottom) } }
-            .onAppear { proxy.scrollTo("end", anchor: .bottom) }
-        }
-    }
-
-    private func composer(_ model: AgentChatModel) -> some View {
-        @Bindable var model = model
-        return VStack(alignment: .leading, spacing: 6) {
-            if let note = AgentRules.queueNote(model.messages) {
-                HStack(spacing: 6) {
-                    Image(systemName: "clock").font(.system(size: 10.5)).foregroundStyle(Color.cText3)
-                    Text(note).font(.inter(11.5)).foregroundStyle(Color.cText3)
-                }
-                .padding(.horizontal, 4)
-            }
-            AgentSlashMenu()
-            VStack(alignment: .leading, spacing: 8) {
-                if let sel = model.selection {
-                    HStack(alignment: .top, spacing: 8) {
-                        Rectangle().fill(Color.cAccent.opacity(0.7)).frame(width: 2)
-                        Text(sel).font(.inter(12)).foregroundStyle(Color.cText2).lineLimit(3)
-                        Spacer(minLength: 4)
-                        Button { model.selection = nil } label: { Glyph(name: "x", size: 11).foregroundStyle(Color.cText3) }
-                            .buttonStyle(.plain).help("Remove the selection")
-                    }
-                    .fixedSize(horizontal: false, vertical: true)
-                    .padding(8)
-                    .background(Color.cHover, in: RoundedRectangle(cornerRadius: 7))
-                }
-                TextField(model.working ? "Add a follow-up…" : model.state.currentTab?.projectDraftId != nil ? "Describe the project you have in mind…" : "Ask Tangent anything, or type / for skills…", text: $model.draft, axis: .vertical)
-                    .textFieldStyle(.plain).font(.inter(13.5)).foregroundStyle(Color.cText)
-                    .lineLimit(1...8)
-                    .focused($composerFocused)
-                    // The `/` menu's keys (AI-10): ↑/↓ highlight, Return picks, Esc closes; otherwise as usual.
-                    .onKeyPress(.upArrow) { model.state.slashKey(.up) == .handled ? .handled : .ignored }
-                    .onKeyPress(.downArrow) { model.state.slashKey(.down) == .handled ? .handled : .ignored }
-                    .onKeyPress(.escape) { model.state.slashKey(.escape) == .handled ? .handled : .ignored }
-                    .onKeyPress(.return, phases: .down) { press in
-                        guard press.modifiers.isEmpty, model.state.slashKey(.returnKey) == .handled else { return .ignored }
-                        model.focusRequest += 1
-                        return .handled
-                    }
-                    .onSubmit { Task { await model.send(app) } }
-                HStack(spacing: 8) {
-                    if let ctx = model.context(app) {
-                        HStack(spacing: 4) {
-                            Glyph(name: ctx.kind == "issue" ? "copy" : ctx.kind == "project" || ctx.kind == "project_draft" ? "box" : ctx.kind == "initiative" ? "target" : "file-text", size: 11)
-                            Text(contextTitle(ctx)).font(.inter(11.5)).lineLimit(1)
-                        }
-                        .foregroundStyle(Color.cText3)
-                        .padding(.horizontal, 7).frame(height: 22)
-                        .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(Color.cBorder, lineWidth: 1))
-                        .help("Tangent sees the page you're on")
-                    }
-                    Spacer()
-                    if model.working {
-                        Button { Task { await model.stop(app) } } label: {
-                            Image(systemName: "stop.fill").font(.system(size: 9)).foregroundStyle(Color.cText)
-                                .frame(width: 26, height: 26).background(Color.cHover, in: Circle())
-                        }
-                        .buttonStyle(.plain).help("Stop")
-                    }
-                    let empty = model.draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-                    Button { Task { await model.send(app) } } label: {
-                        Image(systemName: "arrow.up").font(.system(size: 11.5, weight: .bold)).foregroundStyle(.white)
-                            .frame(width: 26, height: 26).background(empty ? Color.cText3.opacity(0.5) : Color.cAccent, in: Circle())
-                    }
-                    .buttonStyle(.plain).disabled(empty).help(model.working ? "Queue (Return)" : "Send (Return)")
-                }
-            }
-            .padding(12)
-            .background(Color.cPanelRaised, in: RoundedRectangle(cornerRadius: 10))
-            .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(composerFocused ? Color.cBorderStrong : Color.cBorder, lineWidth: 1))
-        }
-        .padding(.horizontal, 12).padding(.bottom, 12).padding(.top, 4)
-        .frame(maxWidth: model.maximized ? 784 : .infinity)
-        .frame(maxWidth: .infinity)
-    }
-
-    private func contextTitle(_ ctx: (kind: String, id: String)) -> String {
-        let ws = app.workspace
-        switch ctx.kind {
-        case "issue": return ws.issues[ctx.id].map { ws.identifier($0) } ?? "Issue"
-        case "project": return ws.projects[ctx.id]?.name ?? "Project"
-        case "initiative": return ws.initiatives[ctx.id]?.name ?? "Initiative"
-        case "project_draft": return AgentChatModel.shared.state.projectDraft.map { $0.name.isEmpty ? "Project draft" : "Draft: \($0.name)" } ?? "Project draft"
-        default: return ws.documents[ctx.id]?.title ?? "Document"
-        }
-    }
-}
-#endif
-
-/// What a fresh chat shows: a short line and a few things to try.
-struct AgentWelcome: View {
-    @Environment(AppModel.self) private var app
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Text("How can I help?").font(.inter(17, .semibold)).foregroundStyle(Color.cText)
-            Text("I can find and summarize work, draft issues and updates, and make changes for you. I only see what you can see.")
-                .font(.inter(12.5)).foregroundStyle(Color.cText3).fixedSize(horizontal: false, vertical: true)
-            VStack(alignment: .leading, spacing: 4) {
-                ForEach(["What's blocking my issues this week?", "Summarize the risks on my projects", "File a bug for what I've selected"], id: \.self) { s in
-                    Button { AgentChatModel.shared.draft = s; AgentChatModel.shared.focusRequest += 1 } label: {
-                        Text(s).font(.inter(12.5)).foregroundStyle(Color.cText2)
-                            .padding(.horizontal, 10).frame(height: 28)
-                            .background(Color.cHover, in: RoundedRectangle(cornerRadius: 7))
-                    }
-                    .buttonStyle(.plain)
-                }
-            }
-            .padding(.top, 4)
-        }
-        .padding(.top, 8)
-    }
-}
+// MARK: - Transcript (the panel itself is macOS/AgentPanel.swift)
 
 /// One exchange: the question, the agent's steps as it works, then its answer.
 struct AgentTurnView: View {
@@ -599,7 +448,11 @@ struct AgentTurnView: View {
                         if let plan = step.meta?.documentImport {
                             AgentImportCard(message: step, plan: plan)
                         } else {
-                            AgentStepRow(step: step)
+                            switch step.meta?.tool {
+                            case "thinking": AgentThoughtRow(step: step)
+                            case "note": MarkdownEditor(text: .constant(step.content), placeholder: "", size: 13.5, editable: false).padding(.vertical, 4)
+                            default: AgentStepRow(step: step)
+                            }
                             if step.meta?.tool == "import_documents", step.meta?.state == "failed" {
                                 ImportConnectorButton()
                             }
@@ -622,6 +475,30 @@ struct AgentTurnView: View {
                     ProgressView().controlSize(.mini)
                     Text("Thinking…").font(.inter(12.5)).foregroundStyle(Color.cText3)
                 }
+            }
+        }
+    }
+}
+
+/// What the agent thought, folded away: it can be long, and the answer is what matters.
+struct AgentThoughtRow: View {
+    let step: AgentMessage
+    @State private var open = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Button { withAnimation(.easeOut(duration: 0.12)) { open.toggle() } } label: {
+                HStack(spacing: 5) {
+                    Text(step.meta?.state == "running" ? "Thinking…" : "Thought").font(.inter(12.5))
+                    Glyph(name: open ? "chevron-down" : "chevron-right", size: 11)
+                }
+                .foregroundStyle(Color.cText3).contentShape(Rectangle())
+            }
+            .buttonStyle(.plain).accessibilityHint(open ? "Hides what it thought" : "Shows what it thought")
+            if open {
+                Text(step.content).font(.inter(12.5)).foregroundStyle(Color.cText3).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
+                    .padding(.leading, 10)
+                    .overlay(alignment: .leading) { Rectangle().fill(Color.cBorder).frame(width: 2) }
             }
         }
     }
@@ -774,7 +651,7 @@ private struct CodeIntelligenceSection: View {
                     SettingsRow(label: "No repositories available", detail: "Connect GitHub and turn on repository code access.", last: true) {
                         BarButton(title: "GitHub settings") {
                             app.go(.settings(.integrations))
-                            app.settingsScrollTarget = "github"
+                            app.settingsScrollTarget = "integrations-github-code"
                         }
                     }
                 } else {
@@ -859,8 +736,9 @@ struct CodeChannelRow: View {
     }
 }
 
-/// Settings › Agent: the workspace switch, the guest toggle and workspace guidance.
-struct AgentSettingsPage: View {
+/// The agent for everyone here: the workspace switch, the guest toggle, Code Intelligence and
+/// workspace guidance (Settings › Tangent Agent).
+struct AgentWorkspaceSections: View {
     @Environment(AppModel.self) private var app
     @State private var guidance = ""
 
@@ -868,13 +746,8 @@ struct AgentSettingsPage: View {
         let model = AgentChatModel.shared
         let s = model.settings
         VStack(alignment: .leading, spacing: 0) {
-            Text("Agent").font(.inter(22, .semibold)).foregroundStyle(Color.cText).padding(.bottom, 6)
-            Text("Tangent's built-in agent answers questions, summarizes work and makes changes for people in this workspace. It only sees and changes what the person asking can. Open it with ⌘J.")
-                .font(.inter(13)).foregroundStyle(Color.cText2).fixedSize(horizontal: false, vertical: true).padding(.bottom, 24)
-            if let e = model.error { Text(e).font(.inter(12)).foregroundStyle(Color.red).padding(.bottom, 16) }
-
-            SettingsSection(title: "Access", detail: s.canManage ? nil : "Only admins change these.") {
-                SettingsRow(label: "Enable agent", detail: "When off, nobody in the workspace can chat with the agent or call it from comments and descriptions.") {
+            SettingsSection(title: "For everyone in this workspace", detail: s.canManage ? nil : "Only admins change these.") {
+                SettingsRow(label: "Agent", detail: "When off, nobody here can chat with the agent or call it from comments and descriptions.") {
                     Toggle("Enable agent", isOn: Binding(get: { s.enabled }, set: { on in Task { await model.setSwitch("enabled", on, app) } }))
                         .labelsHidden().toggleStyle(.tangentSwitch).controlSize(.small).disabled(!s.canManage)
                 }
@@ -900,34 +773,8 @@ struct AgentSettingsPage: View {
             }
             .id("workspace-guidance")
         }
-        .task { await model.loadSettings(app); guidance = model.settings.workspaceGuidance }
+        .onAppear { guidance = s.workspaceGuidance }
         .onChange(of: model.settings.workspaceGuidance) { _, v in guidance = v }
-    }
-}
-
-/// Settings › Agent personalization: the person's own tone and style for the agent.
-struct AgentPersonalizationPage: View {
-    @Environment(AppModel.self) private var app
-    @State private var guidance = ""
-
-    var body: some View {
-        let model = AgentChatModel.shared
-        VStack(alignment: .leading, spacing: 0) {
-            Text("Agent personalization").font(.inter(22, .semibold)).foregroundStyle(Color.cText).padding(.bottom, 6)
-            Text("Tell the agent how you like its answers. This applies to your chats, to answers it writes for you in comments and descriptions, and when you ask it from Slack.")
-                .font(.inter(13)).foregroundStyle(Color.cText2).fixedSize(horizontal: false, vertical: true).padding(.bottom, 24)
-            if let e = model.error { Text(e).font(.inter(12)).foregroundStyle(Color.red).padding(.bottom, 16) }
-            SettingsSection(title: "Your guidance", detail: "Only you see this. Workspace guidance still applies.") {
-                GuidanceEditor(name: "guidance-personal", text: $guidance, placeholder: "For example: Be brief. Use bullet points. Write in British English.", editable: true, saved: model.settings.personalGuidance) {
-                    Task { await model.saveGuidance(workspace: false, guidance, app) }
-                }
-            }
-            .id("personal-guidance")
-            AgentSkillsSection(teamId: nil).id("skills")  // AI-08 (AgentChatTabs.swift)
-            AgentConnectorsSection(teamId: nil).id("mcp-connectors")  // AI-53, AI-54, AI-55 (AgentConnectorsViews.swift)
-        }
-        .task { await model.loadSettings(app); guidance = model.settings.personalGuidance }
-        .onChange(of: model.settings.personalGuidance) { _, v in guidance = v }
     }
 }
 

@@ -77,7 +77,7 @@ extension AppModel {
         case .goArchive:
             guard let team else { return false }
             go(.archive(team))
-        case .goSettings: go(.settings(destination.teamId.map { .team($0) } ?? .teams))
+        case .goSettings: go(.settings(SettingsPage.home(ws.me)))
         case .goDrafts: go(.drafts)
         // G then Q, O then Q: customers (CustomerViews.swift), never for guests.
         case .goCustomers:
@@ -419,65 +419,6 @@ struct WelcomeCard: View {
     }
 }
 
-/// Settings › Preferences › New members: where new members land and what they read first.
-struct WorkspaceHomeSection: View {
-    @Environment(AppModel.self) private var app
-    @State private var home = ""
-    @State private var message = ""
-    @State private var status: String?
-
-    var body: some View {
-        let editable = KeyboardUI.shared.home?.editable ?? false
-        SettingsSection(title: "New members", detail: editable ? "Where people land the first time they open the workspace, and a note they read once." : "Set by workspace admins.") {
-            SettingsRow(label: "Default home", detail: "New members start on this page.") {
-                Picker("", selection: $home) {
-                    Text("Tangent's default").tag("")
-                    ForEach(choices, id: \.0) { Text($0.1).tag($0.0) }
-                }
-                .labelsHidden().fixedSize().disabled(!editable)
-            }
-            SettingsRow(label: "Welcome message", detail: "Markdown. Shown once to each new member.", last: true) {
-                // A field like the announcement body's: the hover tint alone vanished on a dark card.
-                TextEditor(text: $message).font(.inter(13)).frame(width: 260, height: 70).scrollContentBackground(.hidden)
-                    .padding(4).background(Color.cPanel, in: RoundedRectangle(cornerRadius: 6))
-                    .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(Color.cBorder, lineWidth: 1)).disabled(!editable)
-            }
-            if editable {
-                HStack {
-                    if let status { Text(status).font(.inter(12)).foregroundStyle(Color.cText3) }
-                    Spacer()
-                    BarButton(title: "Save") { Task { await save() } }.fixedSize()
-                }
-                .padding(.horizontal, 14).padding(.vertical, 10)
-            }
-        }
-        .task(id: app.workspace.meId) {
-            await app.loadHome(land: false)
-            home = KeyboardUI.shared.home?.defaultHome ?? ""
-            message = KeyboardUI.shared.home?.welcomeMessage ?? ""
-        }
-    }
-
-    /// Pages, open teams, and projects and shared views open to every member (TangentKit
-    /// `WorkspaceHome.choices`, the places the server accepts).
-    private var choices: [(String, String)] {
-        WorkspaceHome.choices(in: app.workspace).map { ($0.id, $0.title) }
-    }
-
-    func save() async {
-        guard let config = app.sync.config else { return }
-        do {
-            KeyboardUI.shared.home = try await WorkspaceHome.save(config, defaultHome: .some(home.isEmpty ? nil : home), welcomeMessage: .some(message.isEmpty ? nil : message))
-            status = "Saved"
-        } catch {
-            status = (error as? Membership.Failure)?.message ?? "Couldn't save."
-        }
-    }
-}
-
-// MARK: - Profile
-
-/// The top of a person's page: who they are and how many issues they hold (VIEW-19).
 struct UserProfileHeader: View {
     @Environment(AppModel.self) private var app
     let userId: String

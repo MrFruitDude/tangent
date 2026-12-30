@@ -177,9 +177,7 @@ struct BetterStackPanel: View {
     @ViewBuilder private func destination(_ finding: BetterStack.Finding) -> some View {
         let ws = app.workspace
         let team = app.integrationDirectory.adapter.team
-        let existing = ws.issues.values.first {
-            $0.teamId == team && $0.trashedAt == nil && $0.description.hasSuffix("\n\n" + finding.source)
-        }
+        let existing = ws.issues(containing: finding.source).first { $0.teamId == team && $0.trashedAt == nil }
         HStack {
             Menu {
                 ForEach(ws.sortedTeams) { t in
@@ -225,10 +223,9 @@ struct BetterStackPanel: View {
 
     @ViewBuilder private func linkPicker(_ team: String?) -> some View {
         let ws = app.workspace
-        let matches = ws.issues.values.filter { issue in
-            guard issue.teamId == team, issue.source == "inbound", issue.trashedAt == nil,
-                  issue.description.hasSuffix("Filed from a Better Stack incident.") ||
-                  issue.description.hasSuffix("Filed from Better Stack error tracking.") else { return false }
+        let filed = ws.issues(containing: "Filed from a Better Stack incident.") + ws.issues(containing: "Filed from Better Stack error tracking.")
+        let matches = filed.filter { issue in
+            guard issue.teamId == team, issue.source == "inbound", issue.trashedAt == nil else { return false }
             return query.isEmpty || issue.title.localizedCaseInsensitiveContains(query) ||
                 ws.identifier(issue).localizedCaseInsensitiveContains(query)
         }.sorted { $0.updatedAt > $1.updatedAt }

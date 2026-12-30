@@ -255,12 +255,12 @@ public enum AgentSessionRules {
 extension Workspace {
     /// Every session I can see.
     public var agentSessions: [AgentSession] {
-        indexed("agent_sessions") { rawRows(AgentSession.entity).values.compactMap(AgentSession.init(row:)) }
+        indexed("agent_sessions", on: [AgentSession.entity]) { rawRows(AgentSession.entity).values.compactMap(AgentSession.init(row:)) }
     }
 
     /// Activities by session, oldest first.
     public var agentActivitiesBySession: [String: [AgentActivity]] {
-        indexed("agent_activities") {
+        indexed("agent_activities", on: [AgentActivity.entity]) {
             Dictionary(grouping: rawRows(AgentActivity.entity).values.compactMap(AgentActivity.init(row:)), by: \.sessionId)
                 .mapValues { $0.sorted { ($0.createdAt, $0.id) < ($1.createdAt, $1.id) } }
         }

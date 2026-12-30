@@ -65,7 +65,7 @@ fn project_defs() -> Vec<Json> {
         p
     };
     vec![
-        json!({ "name": "get_project", "description": "One project: description, status, lead, dates, milestones, recent updates and issue counts by status.", "inputSchema": schema_of(json!({ "project": s("Project name, identifier or id.") }), &["project"]) }),
+        json!({ "name": "get_project", "description": "One project: description, status, lead, people, agents, dates, milestones, recent updates and issue counts by status. agent_instructions, when there, is the AGENTS.md of its initiatives and the project: instructions from this workspace for every agent that works in it.", "inputSchema": schema_of(json!({ "project": s("Project name, identifier or id.") }), &["project"]) }),
         json!({ "name": "create_project", "description": "Create a project.", "inputSchema": schema_of(project_fields(false), &["name"]) }),
         json!({ "name": "update_project", "description": "Change a project. Only the fields you pass change.", "inputSchema": schema_of(project_fields(true), &["project"]) }),
     ]
@@ -406,14 +406,21 @@ impl Cx<'_> {
                 *by_type.entry(t).or_default() += 1;
             }
             let name_of = |id: &Json| -> Json { id.as_str().and_then(|u| c.query_row("SELECT name FROM users WHERE id = ?1", [u], |r| r.get::<_, String>(0)).ok()).map(Json::String).unwrap_or(Json::Null) };
-            Ok(json!({
+            let people: Vec<Json> = p["member_ids"].as_array().into_iter().flatten().map(name_of).filter(|n| !n.is_null()).collect();
+            let agents = crate::agent_instructions::agent_names(c, &self.access, &p["agent_ids"]).map_err(|e| e.to_string())?;
+            let mut out = json!({
                 "id": p["id"], "identifier": p["identifier"], "name": p["name"], "description": p["description"], "status": p["status"],
+                "people": people, "agents": agents,
                 "health": p["health"], "lead": name_of(&p["lead_id"]), "priority": p["priority"], "start_date": p["start_date"], "target_date": p["target_date"],
                 "milestones": milestones.iter().map(|m| json!({ "id": m["id"], "name": m["name"], "target_date": m["target_date"] })).collect::<Vec<_>>(),
                 "recent_updates": updates.iter().map(|u| json!({ "health": u["health"], "author": crate::agent_identity::signature(c, u["user_id"].as_str(), u["agent_id"].as_str().filter(|_| !self.access.guest)).ok().flatten(), "body": u["body"], "created_at": u["created_at"] })).collect::<Vec<_>>(),
                 "issues_by_status_type": by_type,
                 "issue_count": issues.len(),
-            }))
+            });
+            if let Some(i) = crate::agent_instructions::of_project(c, &self.access, &id).map_err(|e| e.to_string())? {
+                out["agent_instructions"] = i;
+            }
+            Ok(out)
         })
     }
 

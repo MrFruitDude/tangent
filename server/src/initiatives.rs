@@ -15,8 +15,8 @@
 //! - **Discussions** (PROJ-60): top-level comments on a project or an initiative (`comments.project_id`,
 //!   `comments.initiative_id`) are threads in its activity feed, separate from updates. Anyone who
 //!   can see a thread resolves it (`resolved_at`, with the server's `resolved_by`) or reopens it.
-//! - **Workspace switch** (`GET`/`PUT /api/workspace/initiatives`): admins turn initiatives on
-//!   (off by default) and choose whether everyone may post updates. While off, nobody creates
+//! - **Workspace switch** (`GET`/`PUT /api/workspace/initiatives`): admins turn initiatives off
+//!   (on by default) and choose whether everyone may post updates. While off, nobody creates
 //!   initiatives or posts updates; existing ones stay readable.
 //! - **Reminders**: active initiatives follow the workspace update schedule
 //!   (`project_updates::workspace_schedule`); `Store::tick` reminds the owner once per due time.
@@ -38,6 +38,7 @@ pub static INITIATIVES: Entity = Entity {
     fields: &[
         schema::req("name", Text),
         w("description", Text),
+        w("summary", Text),
         w("icon", Text),
         w("color", Text),
         ro("number", Int),
@@ -64,6 +65,10 @@ pub static INITIATIVES: Entity = Entity {
         ro("update_reminded_at", Text),
         // Initiative labels (initiative_tree.rs, INIT-07).
         w("label_ids", Json),
+        // agent_instructions.rs: people and agents on it, and the AGENTS.md its agents get.
+        w("member_ids", Json),
+        w("agent_ids", Json),
+        w("agent_instructions", Text),
     ],
 };
 
@@ -177,13 +182,14 @@ CREATE UNIQUE INDEX IF NOT EXISTS reactions_initiative_update ON reactions(initi
 /// notification columns the indexes use.
 pub(crate) fn migrate(conn: &Connection) -> rusqlite::Result<()> {
     conn.execute_batch(MIGRATIONS)?;
+    crate::agent_instructions::migrate_initiatives(conn)?;
     crate::initiative_tree::migrate(conn)
 }
 
 // ---- workspace switch ----------------------------------------------------------------------
 
 /// Whether initiatives are on, and whether anyone (not only the owner) may post updates.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Settings {
     pub enabled: bool,
     pub updates_by_anyone: bool,
@@ -197,7 +203,7 @@ impl Settings {
 
 pub fn settings(conn: &Connection) -> rusqlite::Result<Settings> {
     let v = crate::audit::setting(conn, SETTING)?.and_then(|s| serde_json::from_str::<Json>(&s).ok()).unwrap_or(Json::Null);
-    Ok(Settings { enabled: v["enabled"].as_bool().unwrap_or(false), updates_by_anyone: v["updates_by_anyone"].as_bool().unwrap_or(false) })
+    Ok(Settings { enabled: v["enabled"].as_bool().unwrap_or(true), updates_by_anyone: v["updates_by_anyone"].as_bool().unwrap_or(false) })
 }
 
 pub fn set_settings(conn: &Connection, s: Settings) -> rusqlite::Result<()> {
@@ -247,6 +253,8 @@ pub(crate) fn before_create(tx: &Transaction<'_>, ctx: &mut Ctx<'_>, m: &Mutatio
                 data.insert("owner_id".into(), json!(ctx.actor_id));
             }
             check_initiative(tx, ctx, m, data, None)?;
+            crate::agent_instructions::check(tx, ctx, m, "initiative", data, None)?;
+            crate::agent_instructions::check_people(tx, m, data)?;
             crate::initiative_tree::check_labels(tx, m, data)?;
             if data.get("label_ids").is_none_or(Json::is_null) {
                 data.insert("label_ids".into(), json!([]));
@@ -352,6 +360,8 @@ pub(crate) fn before_update(tx: &Transaction<'_>, ctx: &mut Ctx<'_>, m: &Mutatio
                 return fail(m, "Restore the archived initiative first.");
             }
             check_initiative(tx, ctx, m, data, Some(before))?;
+            crate::agent_instructions::check(tx, ctx, m, "initiative", data, Some(before))?;
+            crate::agent_instructions::check_people(tx, m, data)?;
             crate::initiative_tree::check_labels(tx, m, data)?;
             if data.get("description").is_some_and(Json::is_null) {
                 data.insert("description".into(), json!(""));
@@ -692,7 +702,7 @@ use axum::routing::get;
 use std::sync::Arc;
 
 /// Initiative fields the activity feed lists.
-pub const FEED_FIELDS: &[&str] = &["status", "owner_id", "target_date", "priority", "lead_team_id", "name", "parent_id"];
+pub const FEED_FIELDS: &[&str] = &["status", "owner_id", "target_date", "priority", "lead_team_id", "name", "parent_id", "member_ids", "agent_ids"];
 
 pub fn router(store: Arc<crate::Store>) -> Router {
     Router::new()

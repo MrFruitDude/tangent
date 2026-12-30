@@ -346,7 +346,7 @@ struct AutomationSlackSettingsSection: View {
     var body: some View {
         let ui = AutomationsUI.shared
         let s = ui.slack
-        SettingsSection(title: "Slack", detail: s.workspaces.isEmpty ? "Connect Slack in Settings › Integrations › Slack first." : (s.canManage ? "Automations can be started by Slack messages and reactions, and post, react and send direct messages through the Slack app." : "Only admins change these.")) {
+        SettingsSection(title: "Slack", detail: s.workspaces.isEmpty ? "Connect Slack in Settings › Advanced › Other services first." : (s.canManage ? "Automations can be started by Slack messages and reactions, and post, react and send direct messages through the Slack app." : "Only admins change these.")) {
             if s.workspaces.isEmpty {
                 SettingsRow(label: "No Slack workspace connected", last: true) { EmptyView() }
             }

@@ -274,11 +274,11 @@ fn pr_event(action: &str, pr: Value) -> Value {
 async fn rev02_personal_reviews_need_a_linked_account_and_code_access() {
     let a = app().await;
     let err = a.mutate(&a.sam, &[m("review_settings", "rs-sam", "create", json!({"user_id": a.sam, "enabled": true}))]).unwrap_err();
-    assert!(err.contains("Connect your GitHub account"), "{err}");
+    assert!(err.contains("Connect GitHub"), "{err}");
     let (s, setup, _) = a.http("GET", "/api/reviews/setup", None, &a.maya_token).await;
     assert_eq!(s, StatusCode::OK);
     assert_eq!(setup["github_login"], "maya");
-    assert_eq!(setup["missing"], json!(["code_access"]));
+    assert_eq!(setup["missing"], json!(["sign_in"]), "linked, but no sign-in kept and no repository opened");
     a.enable(&a.maya, json!({}));
     // Ada has not switched it on yet; no repository has code access.
     let opened = pr_event("opened", gh_pr(7, "maya", false, false, &["ada-gh"], &[]));
@@ -675,7 +675,7 @@ async fn requesting_reviewers_acts_as_the_person() {
     // No connected account: refused, pointing at where the link lives. GitHub is not asked.
     let (s, v, _) = ask(&maya41, &a.maya_token).await;
     assert_eq!(s, StatusCode::FORBIDDEN, "{v}");
-    assert!(v["error"]["message"].as_str().unwrap().contains("Settings › Account › Connected accounts"), "{v}");
+    assert!(v["error"]["message"].as_str().unwrap().contains("Connect GitHub in Settings"), "{v}");
     assert!(a.calls("POST", "/requested_reviewers").is_empty(), "the app never asks on someone's behalf");
     // The author, with her own token: asked as Maya.
     a.connect_user_token(&a.maya_token, "ghu_maya", "maya").await;
@@ -695,9 +695,9 @@ async fn requesting_reviewers_acts_as_the_person() {
     assert_eq!(s, StatusCode::OK, "{v}");
     assert_eq!(a.calls("POST", "/requested_reviewers").pop().unwrap().auth, "Bearer ghu_ada");
     assert!(a.calls("POST", "/requested_reviewers").iter().all(|c| !c.auth.contains("ghs_")), "never the app's token");
-    // The personal reviews switch names the same place.
+    // The Reviews switch asks for the same.
     let err = a.mutate(&a.sam, &[m("review_settings", "rs-sam", "create", json!({"user_id": a.sam, "enabled": true}))]).unwrap_err();
-    assert!(err.contains("Settings › Account › Connected accounts"), "{err}");
+    assert!(err.contains("Connect GitHub"), "{err}");
 }
 
 /// Reviewer suggestions on a private repository: everyone with a linked GitHub account who can

@@ -30,6 +30,10 @@ extension Automation {
         func settle() async { try? await Task.sleep(for: .milliseconds(250)) }
         func ok(_ done: Bool) -> String { done ? "ok" : "error \(model.error ?? "failed")" }
         switch command {
+        // agent-connect <kind>: Settings › Tangent Agent › Connect, for an agent installed on this Mac
+        case "agent-connect":
+            guard let kind = LocalAgentKind.named(arg) else { return "error kinds: \(LocalAgentKind.all.map(\.id).joined(separator: " "))" }
+            return ok(await LocalAgentCenter.shared.connect(kind))
         case "agent-key":
             _ = KeyMonitor.handle(key: "j", keyCode: 38, modifiers: .command, app)
             await settle()

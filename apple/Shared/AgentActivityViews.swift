@@ -2,63 +2,70 @@ import SwiftUI
 import TangentKit
 
 // What agents did in the workspace, newest first. One agent's page adds who it is and what it is
-// doing now (AgentPageViews.swift). The graph above the list: AgentActivityGraphViews.swift.
+// doing now (AgentPageViews.swift). The filter and the way to every agent:
+// AgentFilterViews.swift. The graph above the list: AgentActivityGraphViews.swift.
 // Wording and grouping: TangentKit/AgentActivity.swift, the list itself: server/src/agent_activity.rs.
 
 @MainActor @Observable
 final class AgentActivityUI {
     enum Trouble: Equatable { case oldServer, failed }
 
+    /// One agent's activity only (`AgentActivityEntry.who`), or what the filter takes.
+    struct Asked: Hashable { var agent: String?; var filter = AgentFilter() }
+
     static let shared = AgentActivityUI()
 
     private(set) var entries: [AgentActivityEntry] = []
-    /// Latest first, from everyone's activity: one agent's page leaves the others to choose from.
-    private(set) var agents: [AgentActivityEntry] = []
     private(set) var next: Int?
     private(set) var loaded = false
     private(set) var loadingMore = false
     private(set) var trouble: Trouble?
-    /// One agent's activity only (`AgentActivityEntry.who`).
-    private(set) var agent: String?
+    private(set) var asked = Asked()
+    /// What `entries` answer. They stay, dimmed, until those of a new filter are there.
+    private(set) var shown = Asked()
     /// The account and server the list came from.
     @ObservationIgnored private var source: String?
 
-    func choose(_ who: String?) {
-        guard who != agent else { return }
-        agent = who
-        (entries, next, loaded, trouble) = ([], nil, false, nil)
+    var agent: String? { asked.agent }
+    var isBehind: Bool { loaded && shown != asked }
+
+    func choose(_ who: String?, _ filter: AgentFilter = AgentFilter()) {
+        let new = Asked(agent: who, filter: who == nil ? filter : AgentFilter())
+        guard new != asked else { return }
+        // Another page starts empty; the same one with another filter doesn't.
+        if new.agent != asked.agent { (entries, next, loaded, trouble) = ([], nil, false, nil) }
+        asked = new
     }
 
     /// Reads the newest page and puts it over what is there.
     func refresh(_ app: AppModel) async {
         let from = Self.source(app)
-        if from != source { (source, entries, agents, next, loaded, trouble) = (from, [], [], nil, false, nil) }
-        let asked = agent
+        if from != source { (source, entries, next, loaded, trouble) = (from, [], nil, false, nil) }
+        let asked = asked
         do {
-            let page = try await app.sync.agentActivity(agent: asked)
-            guard asked == agent, from == Self.source(app) else { return }
-            if let merged = AgentActivityFeed.refreshed(entries, with: page) { entries = merged } else { (entries, next) = (page.entries, page.next) }
-            if asked == nil { agents = AgentActivityFeed.agents(entries) }
-            (loaded, trouble) = (true, nil)
-            // Opened straight at one agent: the others are still to be known.
-            if asked != nil, agents.isEmpty, let all = try? await app.sync.agentActivity(), from == source { agents = AgentActivityFeed.agents(all.entries) }
+            let page = try await app.sync.agentActivity(agent: asked.agent, filter: asked.filter)
+            guard asked == self.asked, from == Self.source(app) else { return }
+            if shown == asked, let merged = AgentActivityFeed.refreshed(entries, with: page) { entries = merged } else { (entries, next) = (page.entries, page.next) }
+            (loaded, trouble, shown) = (true, nil, asked)
         } catch is CancellationError {
         } catch let e as URLError where e.code == .cancelled {
         } catch {
-            guard asked == agent, from == Self.source(app) else { return }
+            guard asked == self.asked, from == Self.source(app) else { return }
             (loaded, trouble) = (true, error is AgentActivityUnsupported ? .oldServer : .failed)
+            // What is there answers another question.
+            if shown != asked { (entries, next, shown) = ([], nil, asked) }
         }
     }
 
     func more(_ app: AppModel) async {
-        guard let before = next, !loadingMore else { return }
+        guard let before = next, !loadingMore, !isBehind else { return }
         loadingMore = true
         defer { loadingMore = false }
-        let (asked, from) = (agent, source)
-        guard let page = try? await app.sync.agentActivity(before: before, agent: asked), asked == agent, from == source, before == next else { return }
-        entries += page.entries.filter { e in !entries.contains { $0.seq == e.seq } }
+        let (asked, from) = (asked, source)
+        guard let page = try? await app.sync.agentActivity(before: before, agent: asked.agent, filter: asked.filter), asked == self.asked, from == source, before == next else { return }
+        let known = Set(entries.map(\.seq))
+        entries += page.entries.filter { !known.contains($0.seq) }
         next = page.next
-        if asked == nil { agents = AgentActivityFeed.agents(entries) }
     }
 
     private static func source(_ app: AppModel) -> String { "\(app.accounts.activeId ?? "")|\(app.workspace.meId ?? "")" }
@@ -69,34 +76,49 @@ struct AgentActivityScreen: View {
     @Environment(AppModel.self) private var app
     var agent: String? = nil
 
-    private struct Reading: Hashable { var agent: String?; var revision: Int }
+    private struct Reading: Hashable { var agent: String?; var filter: AgentFilter; var revision: Int }
 
     var body: some View {
         let ui = AgentActivityUI.shared
+        let filters = AgentFilterUI.activity
+        // A server from before the filter would ignore it, and the list would not be what the bar says.
+        let filter = AgentRoster.shared.isOld ? AgentFilter() : filters.filter
+        let faces = AgentActivityFeed.agents(ui.entries).map(\.who)
         VStack(spacing: 0) {
-            #if os(macOS)
-            if !ui.agents.isEmpty { AgentActivityBar(agent: agent) }
-            #else
-            // On iPhone one agent's page is a step further in, and Back leads to the rest.
-            if agent == nil, !ui.agents.isEmpty { AgentActivityBar(agent: nil) }
-            #endif
+            if agent != nil {
+                #if os(macOS)
+                // On iPhone one agent's page is a step further in, and Back leads to the rest.
+                PageBar(tabs: true) {
+                    BarButton(title: "Everyone’s activity", glyph: "chevron-left") { app.go(.activity) }
+                } trailing: { AgentFaces(fallback: faces, current: agent) }
+                #endif
+            } else if AgentRoster.shared.isOld {
+                PageBar(tabs: true) { EmptyView() } trailing: { AgentFaces(fallback: faces) }
+            } else {
+                AgentFilterBar(ui: filters, prompt: "Search activity") { AgentFaces(fallback: faces) }
+            }
             if let agent {
                 AgentPage(agent: agent) { its(ui) }.id(agent)
             } else if ui.agent != nil {
-                ProgressView().controlSize(.small).frame(maxWidth: .infinity, maxHeight: .infinity)
+                Color.clear
             } else if ui.trouble == .oldServer {
                 PageEmpty(glyph: "history", title: "This server can't show agent activity yet", detail: "It needs an update first. The feed then includes what agents did before the update.")
             } else if ui.trouble == .failed, ui.entries.isEmpty {
                 PageEmpty(glyph: "history", title: "Couldn't load agent activity", detail: "Check your connection, then try again.", actionTitle: "Try again") { Task { await ui.refresh(app) } }
             } else if !ui.loaded {
-                ProgressView().controlSize(.small).frame(maxWidth: .infinity, maxHeight: .infinity)
+                Color.clear
             } else if ui.entries.isEmpty, ui.next == nil {
-                PageEmpty(glyph: "history", title: "No agent activity yet", detail: "When an agent creates, changes or comments on something in Tangent, it shows up here.")
+                if ui.shown.filter.isEmpty {
+                    PageEmpty(glyph: "history", title: "No agent activity yet", detail: "When an agent creates, changes or comments on something in Tangent, it shows up here.")
+                } else {
+                    PageEmpty(glyph: "list-filter", title: "No activity matches", detail: "No agent did anything that fits this search and these filters.", actionTitle: "Clear filters") { filters.clear() }
+                }
             } else {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 0) {
-                        AgentActivityGraphSection(agent: nil, latest: ui.entries.first?.date).padding(.top, 20)
+                        AgentActivityGraphSection(agent: nil, filter: filter, latest: ui.entries.first?.date).padding(.top, 20)
                         AgentActivityDays(groups: AgentActivityFeed.groups(ui.entries), showsAgent: true).padding(.top, 8)
+                            .opacity(ui.isBehind ? 0.4 : 1)
                     }
                     .frame(maxWidth: 720, alignment: .leading)
                     .padding(.horizontal, 24).padding(.bottom, 28)
@@ -105,10 +127,11 @@ struct AgentActivityScreen: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .onAppear { filters.recall(app) }
         // What an agent writes arrives here through sync like anyone's changes. A burst is one read.
-        .task(id: Reading(agent: agent, revision: app.workspace.revision)) {
-            ui.choose(agent)
-            if ui.loaded { try? await Task.sleep(for: .milliseconds(800)) }
+        .task(id: Reading(agent: agent, filter: agent == nil ? filter : AgentFilter(), revision: app.workspace.revision)) {
+            ui.choose(agent, filter)
+            if ui.loaded, !ui.isBehind { try? await Task.sleep(for: .milliseconds(800)) }
             guard !Task.isCancelled else { return }
             await ui.refresh(app)
         }
@@ -129,7 +152,7 @@ struct AgentActivityScreen: View {
             note("When it creates, changes or comments on something in Tangent, it shows up here.")
         } else {
             VStack(alignment: .leading, spacing: 0) {
-                AgentActivityGraphSection(agent: agent, latest: ui.entries.first?.date).padding(.top, 20)
+                AgentActivityGraphSection(agent: agent, filter: AgentFilter(), latest: ui.entries.first?.date).padding(.top, 20)
                 AgentActivityDays(groups: AgentActivityFeed.groups(ui.entries), showsAgent: false).padding(.top, 8)
             }
         }
@@ -137,47 +160,6 @@ struct AgentActivityScreen: View {
 
     private func note(_ text: String) -> some View {
         Text(text).font(.inter(13)).foregroundStyle(Color.cText2).fixedSize(horizontal: false, vertical: true).padding(.top, 20)
-    }
-}
-
-/// Which agents were active lately, and when. Choosing one opens its page.
-private struct AgentActivityBar: View {
-    @Environment(AppModel.self) private var app
-    let agent: String?
-
-    var body: some View {
-        let ui = AgentActivityUI.shared
-        TimelineView(.everyMinute) { _ in
-            ScrollView(.horizontal) {
-                HStack(spacing: 6) {
-                    InitiativePill(label: "All agents", on: agent == nil) { app.go(.activity) }
-                    ForEach(AgentActivityFeed.agents(ui.agents, showing: agent, its: ui.entries.first), id: \.who) { e in chip(e, on: agent == e.who) }
-                }
-                .padding(.horizontal, Tokens.panelInset)
-            }
-            .scrollIndicators(.never)
-        }
-        .frame(height: Tokens.headerHeight)
-        .overlay(alignment: .bottom) { Rectangle().fill(Color.cSeparator).frame(height: Tokens.hairline) }
-    }
-
-    private func chip(_ e: AgentActivityEntry, on: Bool) -> some View {
-        let author = app.workspace.author(e.actorId, agent: e.agentId)
-        return Button { app.go(on ? .activity : .agentActivity(e.who)) } label: {
-            HStack(spacing: 6) {
-                AuthorAvatar(userId: e.actorId, agentId: e.agentId, size: 16)
-                Text(author?.name ?? "An agent").font(.inter(13)).foregroundStyle(on ? Color.cText : Color.cText2)
-                Text(DateText.relative(e.date)).font(.inter(12)).foregroundStyle(Color.cText3).monospacedDigit()
-            }
-            .lineLimit(1)
-            .padding(.leading, 7).padding(.trailing, 10).frame(height: 28)
-            .background(on ? Color.cSidebarSelected : Color.cPanelRaised, in: Capsule())
-            .overlay(Capsule().strokeBorder(on ? Color.clear : Color.cBorder, lineWidth: 1))
-            .contentShape(Capsule())
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel("\(author?.signature ?? "An agent"), active \(DateText.relative(e.date))")
-        .accessibilityAddTraits(on ? .isSelected : [])
     }
 }
 

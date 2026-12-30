@@ -21,7 +21,8 @@
 //! **Display.** `views.display` of these kinds: `layout` (list, board, timeline; initiatives
 //! list or timeline), `grouping`, `ordering` (manual, status, priority, updated, created) with
 //! `reverse`, `completed` (all, pastWeek, pastMonth, pastYear, none: which finished projects an
-//! active view still lists), and the timeline's `timelineZoom` (week, month, quarter, year),
+//! active view still lists), `properties` (what rows and cards show) and `showEmptyGroups`
+//! (columns and groups without projects), and the timeline's `timelineZoom` (week, month, quarter, year),
 //! `timelineProperties` and `cycleTeamId` (the team whose cycles show behind the bars). Unknown
 //! keys are kept for newer clients.
 //!
@@ -96,6 +97,8 @@ pub const ORDERINGS: &[&str] = &["manual", "status", "priority", "updated", "cre
 pub const COMPLETED: &[&str] = &["all", "pastWeek", "pastMonth", "pastYear", "none"];
 pub const ZOOMS: &[&str] = &["week", "month", "quarter", "year"];
 pub const TIMELINE_PROPERTIES: &[&str] = &["lead", "health", "status", "priority", "members", "milestones", "dependencies", "progress"];
+/// What a list row or board card shows besides the project's name (`display.properties`).
+pub const PROPERTIES: &[&str] = &["priority", "identifier", "lead", "targetDate", "status", "progress", "health"];
 
 /// One condition of a project or initiative filter.
 #[derive(Clone, Debug)]
@@ -287,7 +290,13 @@ fn check_display(tx: &Transaction<'_>, kind: Kind, d: &Map<String, Json>) -> rus
                 .find(|p| !p.as_str().is_some_and(|p| TIMELINE_PROPERTIES.contains(&p)))
                 .map(|p| format!("timeline property {p} is not one of {}", TIMELINE_PROPERTIES.join(", "))),
             Some(_) => Some("display timelineProperties must be a list".into()),
-        });
+        })
+        .or_else(|| match d.get("properties") {
+            None | Some(Json::Null) => None,
+            Some(Json::Array(a)) => a.iter().find(|p| !p.as_str().is_some_and(|p| PROPERTIES.contains(&p))).map(|p| format!("display property {p} is not one of {}", PROPERTIES.join(", "))),
+            Some(_) => Some("display properties must be a list".into()),
+        })
+        .or_else(|| d.get("showEmptyGroups").filter(|v| !v.is_null() && !v.is_boolean()).map(|_| "display showEmptyGroups must be true or false".to_string()));
     if found.is_some() {
         return Ok(found);
     }

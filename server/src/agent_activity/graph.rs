@@ -2,7 +2,7 @@
 //!
 //! - `?last=3h` (the default) or `?last=7d`: up to now, starting at the beginning of a bucket.
 //!   `?from=&to=` (RFC 3339): exactly that period; without `to` up to now. At most a year.
-//!   `time_zone` is an IANA name (UTC when missing or unknown), `agent` as for the feed.
+//!   `time_zone` is an IANA name (UTC when missing or unknown). The filter is the feed's.
 //! - One action is one entry of the feed: `Reader::entry` decides here too, so the graph and the
 //!   list agree on what counts and on what the caller may see now.
 //! - Buckets follow the clock and the calendar of the time zone, so they stay put while the
@@ -12,11 +12,12 @@
 //! - The most active agents have counts of their own, the rest are added up in `others`.
 //! - One request looks at a limited number of ops, newest first. When there are more,
 //!   `counted_from` is how far back it got, and the buckets before that are null, not 0.
-//! - The database is free for others between two batches.
+//! - The filter runs once, at the start. The database is free for others between two batches.
 
-use super::{BATCH, Change, LISTED, Now, Reader};
+use super::{BATCH, Now, Reader, listed, load};
 use crate::Store;
 use crate::access::Access;
+use crate::agent_filter::{Clause, Filter, Pairs};
 use crate::time::{format_ts, parse_ts};
 use axum::extract::{Query, State};
 use axum::http::{HeaderMap, StatusCode};
@@ -24,7 +25,7 @@ use axum::response::Response;
 use jiff::civil::Date;
 use jiff::tz::TimeZone;
 use jiff::{Timestamp, ToSpan};
-use rusqlite::{Connection, params};
+use rusqlite::{Connection, ToSql};
 use serde_json::{Value as Json, json};
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -54,16 +55,18 @@ pub struct Ask {
     pub from: Option<String>,
     pub to: Option<String>,
     pub time_zone: Option<String>,
-    /// One agent: its profile's id, or an installed agent's user id.
-    pub agent: Option<String>,
 }
 
-pub(super) async fn get_graph(State(store): State<Arc<Store>>, headers: HeaderMap, Query(ask): Query<Ask>) -> Response {
+pub(super) async fn get_graph(State(store): State<Arc<Store>>, headers: HeaderMap, Query(ask): Query<Ask>, Query(q): Query<Pairs>) -> Response {
     let user = match crate::auth::signed_in(&store, &headers) {
         Ok(u) => u,
         Err(r) => return r,
     };
-    match tokio::task::spawn_blocking(move || graph(&store, &user, &ask, MOST_OPS)).await {
+    let filter = match Filter::read(&q) {
+        Ok(f) => f,
+        Err(why) => return crate::auth::error(StatusCode::BAD_REQUEST, &why),
+    };
+    match tokio::task::spawn_blocking(move || graph(&store, &user, &ask, &filter, MOST_OPS)).await {
         Ok(Ok(Some(g))) => crate::auth::reply(StatusCode::OK, g),
         Ok(Ok(None)) => crate::auth::error(StatusCode::FORBIDDEN, "guests don't get agent activity"),
         Ok(Err(Refused::Ask(why))) => crate::auth::error(StatusCode::BAD_REQUEST, &why),
@@ -191,19 +194,19 @@ fn marks(from: i64, to: i64, step: i64, tz: &TimeZone) -> Result<Vec<i64>, jiff:
     Ok(out)
 }
 
-/// Agents' ops from `since` to before `cursor` (its time and seq), newest first.
-fn ops(c: &Connection, viewer: &str, since: &str, cursor: &(String, i64), agent: Option<&str>) -> rusqlite::Result<Vec<Change>> {
-    let names = LISTED.iter().map(|(e, _)| format!("'{e}'")).collect::<Vec<_>>().join(",");
+/// Agents' ops from `since` to before `end` that the filter takes, newest first, `most` of them.
+fn matching(c: &Connection, viewer: &str, clause: &Clause, since: &str, end: &str, most: usize) -> rusqlite::Result<Vec<i64>> {
+    let (most, installed) = (most as i64, json!(clause.installed).to_string());
+    let mut values: Vec<(&str, &dyn ToSql)> = vec![(":since", &since), (":end", &end), (":viewer", &viewer), (":most", &most), (":installed", &installed)];
+    values.extend(clause.values());
     c.prepare_cached(&format!(
-        "SELECT seq, entity, entity_id, data, actor_id, agent_id, created_at FROM ops INDEXED BY ops_by_time \
-         WHERE created_at >= ?1 AND (created_at, seq) < (?2, ?3) \
-         AND (agent_id IS NOT NULL OR actor_id IN (SELECT id FROM users WHERE agent IS NOT NULL)) AND (?4 IS NULL OR COALESCE(agent_id, actor_id) = ?4) \
-         AND entity IN ({names}) AND (audience IS NULL OR audience = ?5) AND client_id IS NOT 'access' ORDER BY created_at DESC, seq DESC LIMIT {BATCH}"
+        "SELECT seq FROM ops INDEXED BY ops_by_time WHERE created_at >= :since AND created_at < :end \
+         AND (agent_id IS NOT NULL OR actor_id IN (SELECT value FROM json_each(:installed))) \
+         AND entity IN ({}){} AND (audience IS NULL OR audience = :viewer) AND client_id IS NOT 'access' ORDER BY created_at DESC, seq DESC LIMIT :most",
+        listed(),
+        clause.sql
     ))?
-    .query_map(params![since, cursor.0, cursor.1, agent, viewer], |r| {
-        let data: Option<String> = r.get(3)?;
-        Ok(Change { seq: r.get(0)?, entity: r.get(1)?, id: r.get(2)?, data: data.and_then(|d| serde_json::from_str(&d).ok()), actor: r.get(4)?, agent: r.get(5)?, at: r.get(6)? })
-    })?
+    .query_map(values.as_slice(), |r| r.get(0))?
     .collect()
 }
 
@@ -215,7 +218,7 @@ struct Line {
 }
 
 /// The counts for `viewer`, looking at `most` ops at most; `None` for guests.
-pub fn graph(store: &Store, viewer: &str, ask: &Ask, most: usize) -> Result<Option<Json>, Refused> {
+pub fn graph(store: &Store, viewer: &str, ask: &Ask, filter: &Filter, most: usize) -> Result<Option<Json>, Refused> {
     if store.with_conn(|c| Access::for_user(c, viewer))?.guest {
         return Ok(None);
     }
@@ -225,30 +228,37 @@ pub fn graph(store: &Store, viewer: &str, ask: &Ask, most: usize) -> Result<Opti
     };
     let period = Period::new(ask, store.now_ms(), &tz)?;
     let since = format_ts(period.from);
-    let mut cursor = (format_ts(period.end), 0);
+    let found = store.with_conn(|c| -> rusqlite::Result<Option<Vec<i64>>> {
+        let access = Access::for_user(c, viewer)?;
+        if access.guest {
+            return Ok(None);
+        }
+        let clause = filter.clause(c, &access, || crate::agent_board::states(store, c, &access))?;
+        // One more than are counted, to know that there are more.
+        matching(c, viewer, &clause, &since, &format_ts(period.end), most + 1).map(Some)
+    })?;
+    let Some(mut found) = found else { return Ok(None) };
+    let too_many = found.len() > most;
+    found.truncate(most);
     let mut lines: HashMap<String, Line> = HashMap::new();
     let mut seen: HashMap<(String, String), Option<Now>> = HashMap::new();
     let mut sees: Option<Access> = None;
-    let (mut looked, mut counted_from) = (0, None);
-    loop {
-        let more = store.with_conn(|c| -> rusqlite::Result<Option<bool>> {
+    let mut counted_from = None;
+    for seqs in found.chunks(BATCH) {
+        let allowed = store.with_conn(|c| -> rusqlite::Result<bool> {
             let access = Access::for_user(c, viewer)?;
             if access.guest {
-                return Ok(None);
+                return Ok(false);
             }
             if sees.as_ref() != Some(&access) {
                 seen.clear();
                 sees = Some(access.clone());
             }
-            let found = ops(c, viewer, &since, &cursor, ask.agent.as_deref())?;
             let mut reader = Reader { c, access, viewer, seen: std::mem::take(&mut seen) };
-            for op in &found {
-                if looked == most {
-                    counted_from = Some(cursor.0.clone());
-                    return Ok(Some(false));
+            for op in &load(c, seqs)? {
+                if too_many {
+                    counted_from = Some(op.at.clone());
                 }
-                looked += 1;
-                cursor = (op.at.clone(), op.seq);
                 let (Some(who), Some(at)) = (op.agent.as_ref().or(op.actor.as_ref()), parse_ts(&op.at)) else { continue };
                 if reader.entry(op)?.is_none() {
                     continue;
@@ -258,14 +268,13 @@ pub fn graph(store: &Store, viewer: &str, ask: &Ask, most: usize) -> Result<Opti
                 line.counts[period.bucket(at)] += 1;
             }
             seen = reader.seen;
-            Ok(Some(found.len() == BATCH))
+            Ok(true)
         })?;
-        match more {
-            None => return Ok(None),
-            Some(false) => break,
-            // A thread that takes the lock again at once can keep everyone else waiting.
-            Some(true) => std::thread::sleep(std::time::Duration::from_millis(1)),
+        if !allowed {
+            return Ok(None);
         }
+        // A thread that takes the lock again at once can keep everyone else waiting.
+        std::thread::sleep(std::time::Duration::from_millis(1));
     }
     let reached = counted_from.as_deref().and_then(parse_ts);
     let shown = |counts: &[i64]| -> Vec<Option<i64>> {

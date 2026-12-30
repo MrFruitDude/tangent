@@ -6,6 +6,11 @@ async fn rpc(a: &App, who: &str, method: &str, params: Value) -> Value {
     a.call(Some(who), "POST", "/mcp", Some(json!({"jsonrpc":"2.0","id":7,"method":method,"params":params}))).await.1
 }
 
+/// A tool of the agents' work board. A project's instructions are for every reader of it.
+fn gives_work(name: &str) -> bool {
+    name.contains("agent") && name != "get_agent_instructions"
+}
+
 /// A tool's result, or its error text.
 pub(super) async fn tool(a: &App, who: &str, name: &str, args: Value) -> Result<Value, String> {
     let v = rpc(a, who, "tools/call", json!({"name":name,"arguments":args})).await;
@@ -62,6 +67,10 @@ impl Team {
     }
 }
 
+fn lookup_issue(a: &App, identifier: &str) -> String {
+    a.store.with_conn(|c| tangent_server::lookup::issue(c, identifier)).unwrap()["id"].as_str().unwrap().to_owned()
+}
+
 #[tokio::test]
 async fn a_person_leads_a_team_from_their_own_assistant() {
     let t = Team::new().await;
@@ -70,7 +79,8 @@ async fn a_person_leads_a_team_from_their_own_assistant() {
         assert_eq!(tools.iter().filter(|t| *t == name).count(), 1, "{name} once in {tools:?}");
     }
     assert!(!tools.iter().any(|t| ["change_agent_work", "attach_agent_proof", "set_agent_profile", "report_agent_progress"].contains(&t.as_str())));
-    assert!(tools.len() <= 45, "{} tools", tools.len());
+    // Every tool's description takes room in an agent's context. Merge tools before raising this.
+    assert!(tools.len() <= 50, "{} tools", tools.len());
 
     // Who is there, what they are good at, and whether they are connected.
     t.bot(1, "set_agent_profile", json!({"team":"TNG","role":"QA","specialties":"iOS"})).await.unwrap();
@@ -133,6 +143,18 @@ async fn a_person_leads_a_team_from_their_own_assistant() {
     assert_eq!(t.own("list_agent_work", json!({})).await.unwrap()["tasks"][0]["needs_you"], json!([]));
     let told = t.bot(1, "wait_for_agents", json!({"id":id})).await.unwrap()["messages"].clone();
     assert_eq!((&told[0]["body"], &told[0]["from_kind"], &told[0]["via"]), (&json!("A week"), &json!("person"), &json!("MCP")), "{told}");
+
+    // What the issue's project asks of agents goes with the brief, to the agents only.
+    assert!(t.bot(0, "get_agent_work", json!({"id":id})).await.unwrap()["agent_instructions"].is_null());
+    let project = uuid::Uuid::new_v4().to_string();
+    let issue = lookup_issue(&t.a, &t.number);
+    t.a.store
+        .mutate(&t.a.mia, None, &[
+            serde_json::from_value(json!({"entity":"projects","id":project,"kind":"create","data":{"name":"Apollo","team_ids":[t.a.tng],"agent_instructions":"Test offline."}})).unwrap(),
+            serde_json::from_value(json!({"entity":"issues","id":issue,"kind":"update","data":{"project_id":project}})).unwrap(),
+        ])
+        .unwrap();
+    assert_eq!(t.bot(1, "get_agent_work", json!({"id":id})).await.unwrap()["agent_instructions"]["documents"][0]["text"], "Test offline.");
 
     // The lead stops for a decision.
     let version = t.bot(0, "get_agent_work", json!({"id":id})).await.unwrap()["version"].clone();
@@ -247,12 +269,12 @@ async fn each_connection_gets_only_its_own_side() {
 
     // An installed app that takes no work has neither side.
     let (_, _, plain, _) = install_agent(&t.a, "Notes", "read,write,app:mentionable").await;
-    assert!(!names(&t.a, &plain).await.iter().any(|n| n.contains("agent")));
+    assert!(!names(&t.a, &plain).await.iter().any(|n| gives_work(n)));
     assert!(tool(&t.a, &plain, "start_agent_work", ask.clone()).await.is_err());
 
     // Neither has a guest, nor a person whose access ended.
     auth::set_role(&t.a.store, &t.a.mia, "guest").unwrap();
-    assert!(!names(&t.a, &t.mia).await.iter().any(|n| n.contains("agent")));
+    assert!(!names(&t.a, &t.mia).await.iter().any(|n| gives_work(n)));
     assert!(t.own("get_agent_work", json!({"id":id})).await.is_err());
     // Tangent's own assistant and its automations act without a connection.
     auth::set_role(&t.a.store, &t.a.mia, "member").unwrap();

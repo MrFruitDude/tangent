@@ -16,7 +16,7 @@ wand-sparkles messages-square message-square-text arrow-up-right undo-2 arrow-do
 package refresh-cw monitor-smartphone puzzle rocket bot server database cloud terminal
 hammer wrench bug badge-check gauge lock key-round life-buoy map trending-up
 megaphone send shopping-cart credit-card scale globe book-open graduation-cap paintbrush camera
-music gamepad-2 flame leaf"
+music gamepad-2 flame leaf chart-gantt"
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 OUT="$ROOT/apple/Shared/Resources/Icons.xcassets"
 mkdir -p "$OUT"

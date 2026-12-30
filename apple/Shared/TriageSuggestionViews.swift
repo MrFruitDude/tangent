@@ -492,7 +492,7 @@ struct TriageSuggestionsTeamSection: View {
         let hasParent = t.parentTeamId != nil
         let detail = t.effective.workspaceEnabled
             ? "Suggested team, project, assignee and labels for issues in triage, and likely duplicates. Sub-teams use these settings unless they set their own."
-            : "Off for the whole workspace. An admin can turn them on in Settings › AI."
+            : "Off for the whole workspace. An admin can turn them on in Settings › Advanced › Models and limits."
         return SettingsSection(title: "Triage suggestions", detail: detail) {
             SettingsRow(label: "Suggestions for this team", detail: TriageAIRules.optOutLine(t) ?? (t.own.enabled == nil && hasParent ? "Same as the parent team" : nil)) {
                 Menu {

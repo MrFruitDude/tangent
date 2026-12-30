@@ -1,14 +1,20 @@
 import SwiftUI
 import TangentKit
 
-/// Pages of the Settings destination.
+/// Pages of the Settings destination. The settings list shows a few of them (TangentKit
+/// `SettingsLayout`); the others stay openable by links, pinned tabs and automation.
 enum SettingsPage: Hashable {
     case teams
     /// The update feed's switch and default summary schedule (PulseViews.swift).
     case pulse
     case team(String)
     case members
+    /// Connectors: GitHub, Linear and coding agents (ConnectorsSettings.swift).
     case integrations
+    /// Every other service, behind Advanced (`OtherServicesSettings`).
+    case services
+    /// What an owner needs now and then (AdvancedSettings.swift).
+    case advanced
     case preferences
     case account
     case auditLog
@@ -18,7 +24,7 @@ enum SettingsPage: Hashable {
     case emoji
     case ai
     case usage
-    /// Settings › Agent and Agent personalization (AgentChat.swift).
+    /// Tangent Agent; its older personalization page opens the same one (TangentAgentSettings.swift).
     case agent
     case agentPersonal
     case imports
@@ -42,8 +48,7 @@ enum SettingsPage: Hashable {
     case identity
     /// The Asks switch and level, who manages it, and intake channels (AsksSettings.swift).
     case asks
-    /// My Code & reviews preferences: coding tools, attachment format, starting work, where
-    /// pull requests open (CodeReviewsSettings.swift).
+    /// My commit signing key, for coding sessions that need one (CodeReviewsSettings.swift).
     case codeReviews
     /// Settings › MCP connectors (admins): the switch, allowlist and connector directory (AgentConnectorsViews.swift).
     case mcpConnectors
@@ -485,15 +490,28 @@ struct SettingsPageView: View {
         if compact {
             ScrollViewReader { proxy in
                 ScrollView { content.padding(.horizontal, 16).padding(.vertical, 20) }
-                    .onChange(of: app.settingsScrollTarget, initial: true) { _, t in
-                        guard let t else { return }
-                        withAnimation(nil) { proxy.scrollTo(t, anchor: .top) }
-                        app.settingsScrollTarget = nil
-                    }
+                    .onChange(of: Reveal(page: page, target: app.settingsScrollTarget), initial: true) { _, r in reveal(r.target, proxy) }
             }
         } else {
             regular.environment(\.openSettings) { app.go(.settings($0)) }
         }
+    }
+
+    /// The page is part of it: a target handed on to another page is looked up again there.
+    private struct Reveal: Equatable { let page: SettingsPage; let target: String? }
+
+    /// Brings a section into view. One that moved off Connectors opens Other services first, and
+    /// a team's section its tab, so links made before the pages were split still arrive.
+    private func reveal(_ target: String?, _ proxy: ScrollViewProxy) {
+        guard let target else { return }
+        #if os(macOS)
+        // Other services picks the target up when it appears.
+        if page == .integrations, !SettingsLayout.connectorsHolds(target) { app.go(.settings(.services)); return }
+        #endif
+        app.settingsScrollTarget = nil
+        if case .team = page, let tab = TeamSettingsTab.holding(target) { TeamSettingsUI.shared.tab = tab }
+        // After the tab's sections are laid out.
+        DispatchQueue.main.async { withAnimation(nil) { proxy.scrollTo(target, anchor: .top) } }
     }
 
     private var content: some View {
@@ -502,7 +520,9 @@ struct SettingsPageView: View {
             case .teams: TeamsSettings()
             case .team(let id): TeamSettings(teamId: id)
             case .members: MembersSettings()
-            case .integrations: IntegrationsSettings()
+            case .integrations: ConnectorsSettings()  // ConnectorsSettings.swift
+            case .services: OtherServicesSettings()
+            case .advanced: AdvancedSettings()  // AdvancedSettings.swift
             case .preferences: PreferencesSettings()
             case .account: AccountProfileSettings()  // AccountSettings.swift
             case .auditLog: AuditLogSettings()
@@ -510,10 +530,9 @@ struct SettingsPageView: View {
             case .api: APISettings()
             case .templates: TemplatesSettings()
             case .emoji: EmojiSettings()
+            case .agent, .agentPersonal: TangentAgentSettings()  // TangentAgentSettings.swift
             case .ai: AISettingsPage()  // AISettings.swift
             case .usage: UsageSettingsPage()  // UsageSettings.swift
-            case .agent: AgentSettingsPage()  // AgentChat.swift
-            case .agentPersonal: AgentPersonalizationPage()
             case .imports: ImportSettings()  // ImportViews.swift
             case .workspace: WorkspaceSettings()
             case .notifications: NotificationSettings()  // NotificationSettings.swift
@@ -545,16 +564,12 @@ struct SettingsPageView: View {
             // Each page opens at its top; one scroll view for every page kept
             // the previous page's offset, so a short page could open scrolled past its title.
             .id(page)
-            .onChange(of: app.settingsScrollTarget, initial: true) { _, t in
-                guard let t else { return }
-                withAnimation(nil) { proxy.scrollTo(t, anchor: .top) }
-                app.settingsScrollTarget = nil
-            }
+            .onChange(of: Reveal(page: page, target: app.settingsScrollTarget), initial: true) { _, r in reveal(r.target, proxy) }
         }
     }
 }
 
-/// The Settings section list: Workspace, Account and Your teams. On the Mac it replaces the app
+/// The Settings section list: You and Workspace. On the Mac it replaces the app
 /// sidebar while Settings is open (round 2); `back` leads out of Settings to the app.
 struct SettingsSectionList: View {
     @Environment(AppModel.self) private var app
@@ -568,7 +583,6 @@ struct SettingsSectionList: View {
     @State private var lastBottom: CGFloat = 0
 
     var body: some View {
-        let ws = app.workspace
         // The section list scrolls: taller than the window, it would push the whole window's
         // content (tab strip and sidebar) up and clip it. The open section is scrolled into view
         // (Security & access and the teams sit below a 970 pt window's fold), and the list ends
@@ -589,48 +603,9 @@ struct SettingsSectionList: View {
         }
         ScrollView(.vertical) {
             VStack(alignment: .leading, spacing: 1) {
-                if MemberRules.seesWorkspaceWide(ws.me) {  // guests: Account only (MEM-13)
-                header("Workspace")
-                if ws.me?.isAdmin == true || ws.info?.deletionDueAt != nil { navItem("General", glyph: "settings", page: .workspace) }
-                navItem("Members", glyph: "ribbon.people", page: .members)
-                navItem("Teams", glyph: "users", page: .teams)
-                // Workspace-wide security (IP restrictions), for admins; my own sessions and
-                // passkeys are under Account.
-                if ws.me?.isAdmin == true { navItem("Security", glyph: "shield", page: .workspaceSecurity); navItem("Identity", glyph: "building-2", page: .identity) }
-                navItem("Labels", glyph: "tag", page: .labels)
-                navItem("Projects", glyph: "box", page: .projects)
-                if MemberRules.seesWorkspaceWide(ws.me) { navItem("Releases", glyph: "git-branch", page: .releases) }
-                navItem("Templates", glyph: "copy", page: .templates)
-                if MemberRules.seesWorkspaceWide(ws.me) { navItem("Asks", glyph: "message-square", page: .asks) }
-                if ws.me?.isAdmin == true { navItem("Update feed", glyph: "activity", page: .pulse) }
-                navItem("Emoji", glyph: "star", page: .emoji)
-                if MemberRules.seesWorkspaceWide(ws.me) { navItem("Integrations", glyph: "link", page: .integrations) }
-                if MemberRules.seesWorkspaceWide(ws.me) { navItem("API", glyph: "box", page: .api) }
-                if ws.me?.isGuest == false { navItem("AI", glyph: "hexagon", page: .ai) }
-                if MemberRules.holdsBilling(ws.me) { navItem("Usage", glyph: "chart-no-axes-column", page: .usage) }  // billing: owners (MEM-07)
-                navItem("Agent", glyph: "message-square", page: .agent); navItem("Agent personalization", glyph: "sliders-horizontal", page: .agentPersonal)
-                if ws.me?.isAdmin == true { navItem("MCP connectors", glyph: "link", page: .mcpConnectors) }
-                if MemberRules.seesWorkspaceWide(ws.me) { navItem("Agents", glyph: "ribbon.agents", page: .agents) }
-                if MemberRules.seesWorkspaceWide(ws.me) { navItem("Automations", glyph: "zap", page: .automations) }
-                if ws.me?.isAdmin == true { navItem("Import / Export", glyph: "download", page: .imports) }
-                if ws.me?.isOwner == true { navItem("Audit log", glyph: "list", page: .auditLog) }
-                }
-                // My own settings: the Account group.
-                header("Account", top: 14)
-                navItem("Preferences", glyph: "sliders-horizontal", page: .preferences)
-                navItem("Profile", glyph: "user-round", page: .account)
-                navItem("Notifications", glyph: "bell", page: .notifications)
-                navItem("Code & reviews", glyph: "git-branch", page: .codeReviews)
-                navItem("Security & access", glyph: "shield", page: .security)
-                if MemberRules.seesWorkspaceWide(ws.me) { header("Your teams", top: 14) }
-                // Retired teams stay (their settings offer Restore); teams in Recently deleted are restored from Teams, not configured.
-                ForEach(MemberRules.seesWorkspaceWide(ws.me) ? ws.allTeamsSorted.filter { $0.deletedAt == nil } : []) { t in
-                    navRow(selected: page == .team(t.id), action: { app.go(.settings(.team(t.id))) }) {
-                        TeamBadge(team: t, size: 16)
-                        Text(t.name).font(.inter(13, .medium))
-                    }
-                    .id(Self.rowId(.team(t.id)))
-                    .modifier(SettingsListFrame(id: Self.rowId(.team(t.id)), frames: frames))
+                ForEach(Array(SettingsLayout.groups(me: app.workspace.me).enumerated()), id: \.element.id) { i, group in
+                    header(group.title, top: i == 0 ? 0 : 14)
+                    ForEach(group.entries) { navItem($0) }
                 }
             }
             .padding(.horizontal, 13).padding(.top, back == nil ? 10 : 6 + (4 - Self.backBottom)).padding(.bottom, Self.room)
@@ -700,7 +675,8 @@ struct SettingsSectionList: View {
         withAnimation(nil) { scroll.scrollTo(y: CGFloat(y)) }
     }
 
-    static func rowId(_ page: SettingsPage) -> String { "settings-nav-\(page)" }
+    /// The row lit for `page`: its own, or that of the entry it belongs to.
+    static func rowId(_ page: SettingsPage) -> String { "settings-nav-" + SettingsLayout.listed(page.accessName) }
 
     private func header(_ title: String, top: CGFloat = 0) -> some View {
         Text(title).font(.inter(12.5, .medium)).foregroundStyle(Color.cText3).padding(.horizontal, 7).frame(height: 26)
@@ -708,17 +684,16 @@ struct SettingsSectionList: View {
             .modifier(SettingsListFrame(id: "settings-header-\(title)", frames: frames))
     }
 
-    private func navItem(_ title: String, glyph: String, page target: SettingsPage) -> some View {
-        navRow(selected: page == target, action: { app.go(.settings(target)) }) {
-            Glyph(name: glyph, size: 14)
-            Text(title).font(.inter(13, .medium))
+    @ViewBuilder private func navItem(_ entry: SettingsLayout.Entry) -> some View {
+        if let target = SettingsPage.named(entry.page) {
+            let id = Self.rowId(target)
+            SettingsNavRow(selected: Self.rowId(page) == id, action: { app.go(.settings(target)) }, content: HStack(spacing: 8) {
+                Glyph(name: entry.glyph, size: 14)
+                Text(entry.title).font(.inter(13, .medium))
+            })
+            .id(id)
+            .modifier(SettingsListFrame(id: id, frames: frames))
         }
-        .id(Self.rowId(target))
-        .modifier(SettingsListFrame(id: Self.rowId(target), frames: frames))
-    }
-
-    private func navRow<C: View>(selected: Bool, action: @escaping () -> Void, @ViewBuilder content: () -> C) -> some View {
-        SettingsNavRow(selected: selected, action: action, content: content())
     }
 }
 
@@ -780,7 +755,6 @@ struct TeamsSettings: View {
         HStack {
             Text("Teams").font(.inter(22, .semibold)).foregroundStyle(Color.cText)
             Spacer()
-            if MemberRules.exportsWorkspace(ws.me) { BarButton(title: "Export CSV", glyph: "download") { Task { await ExportUI.shared.exportTable(.teams, app) } } }
             if MemberRules.may("create_teams", me: ws.me, permissions: app.memberAdmin.permissions) {
                 BarButton(title: "New team", glyph: "plus") { creating = true }
             }
@@ -915,6 +889,31 @@ struct NewTeamSheet: View {
 
 // MARK: One team
 
+/// Which tab of a team's settings is open. A link to a section picks its tab (`SettingsPageView.reveal`).
+@MainActor @Observable
+final class TeamSettingsUI {
+    static let shared = TeamSettingsUI()
+    var tab = TeamSettingsTab.general
+}
+
+private struct TeamTabButton: View {
+    let title: String
+    let on: Bool
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Text(title).font(.inter(12.5, .medium)).foregroundStyle(on ? Color.cText : Color.cText2)
+                .padding(.horizontal, 10).frame(height: 28)
+                .background(on ? Color.cSelected : Color.cPanelRaised, in: Capsule())
+                .overlay(Capsule().strokeBorder(on ? Color.clear : Color.cBorder, lineWidth: 1))
+                .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(on ? .isSelected : [])
+    }
+}
+
 struct TeamSettings: View {
     @Environment(AppModel.self) private var app
     let teamId: String
@@ -932,40 +931,69 @@ struct TeamSettings: View {
             .padding(.bottom, 24)
             TeamStatusBanner(team: team)
             let locked = !TeamRules.mayConfigure(ws, team: team)
-            general(team).disabled(locked)
-            TeamAccessSection(team: team)
-            SubTeamSection(team: team).id("hierarchy")  // SubTeamViews.swift (TEAM-18 to 23)
-            TeamMembersSection(team: team).id("members")
-            TeamPolicySection(team: team)
-            TeamLabelsSection(teamId: teamId).id("labels")  // LabelViews.swift (PROP-08)
-            Group {
-                // A sub-team using its parent's workflow edits statuses there (SubTeamViews.swift).
-                workflow(team).disabled(team.parentTeamId != nil && team.inheritWorkflow).id("workflow")
-                TeamProjectSettingsSection(teamId: teamId)  // ProjectTaxonomyViews.swift
-                EstimateSettingsSection(teamId: teamId).disabled(team.parentTeamId != nil && team.inheritEstimates).id("estimates")
-                SubIssueSyncSection(teamId: teamId).id("sub-issues")
-                TriageSettingsSection(teamId: teamId).id("triage")
-                TriageSuggestionsTeamSection(teamId: teamId).id("triage-suggestions")  // TriageSuggestionViews.swift (AI-45, 46, 48)
-                ThreadSummariesTeamSection(teamId: teamId).id("thread-summaries")  // ISS-30 (AIAgentsViews.swift)
-                if ws.triageEnabled(teamId) {
-                    TriageDutySection(teamId: teamId).id("triage-duty")
-                    TriageRulesSection(teamId: teamId).id("triage-rules")  // RulesViews.swift
+            let tab = TeamSettingsUI.shared.tab
+            HStack(spacing: 6) {
+                ForEach(TeamSettingsTab.allCases) { t in
+                    TeamTabButton(title: t.title, on: t == tab) { TeamSettingsUI.shared.tab = t }
+                        .pointTarget("team-settings|tab|\(t.rawValue)")
                 }
-                SLASettingsSection(teamId: teamId).id("slas")
-                CycleSettingsSection(teamId: teamId)  // timing follows the parent's schedule (CycleViews.swift)
-                IssueAutomationSection(teamId: teamId).id("auto-close")
-                TeamIntakeEmailSection(teamId: teamId).id("intake-email")  // NotificationSettings.swift
-                RecurringIssuesSection(teamId: teamId).id("recurring")
-                pullRequests(team)
-                ReleaseAutomationSection(teamId: teamId).id("release-automation")  // ReleaseAutomationViews.swift (RLS-10)
-                PRBranchRulesSection(teamId: teamId)  // per-target-branch overrides (CodeHostViews.swift)
-                SlackTeamSection(teamId: teamId)  // SlackViews.swift
             }
-            .disabled(locked)
-            AgentTeamSkillsSection(teamId: teamId).id("agent-skills")  // AgentChatTabs.swift
-            AgentConnectorsSection(teamId: teamId).id("agent-connectors")  // AgentConnectorsViews.swift (AI-56)
-            TeamLifecycleSection(team: team)
+            .padding(.bottom, 24)
+            switch tab {
+            case .general:
+                general(team).disabled(locked).id("general")
+                TeamAccessSection(team: team).id("privacy")
+                TriageSettingsSection(teamId: teamId).disabled(locked).id("triage")
+                TeamLifecycleSection(team: team)
+            case .members:
+                TeamMembersSection(team: team).id("members")
+                TeamPolicySection(team: team)
+            case .statuses:
+                // A sub-team using its parent's workflow edits statuses there (SubTeamViews.swift).
+                workflow(team).disabled(locked || (team.parentTeamId != nil && team.inheritWorkflow)).id("workflow")
+                pullRequests(team).disabled(locked).id("pull-requests")
+            case .cycles:
+                CycleSettingsSection(teamId: teamId).disabled(locked)  // timing follows the parent's schedule (CycleViews.swift)
+            case .labels:
+                TeamLabelsSection(teamId: teamId).id("labels")  // LabelViews.swift (PROP-08)
+            case .advanced:
+                advanced(team, locked: locked)
+            }
         }
+    }
+
+    /// What few teams change.
+    @ViewBuilder private func advanced(_ team: Team, locked: Bool) -> some View {
+        let ws = app.workspace
+        SubTeamSection(team: team).id("hierarchy")  // SubTeamViews.swift (TEAM-18 to 23)
+        Group {
+            TeamProjectSettingsSection(teamId: teamId)  // ProjectTaxonomyViews.swift
+            EstimateSettingsSection(teamId: teamId).disabled(team.parentTeamId != nil && team.inheritEstimates).id("estimates")
+            SubIssueSyncSection(teamId: teamId).id("sub-issues")
+            TriageSuggestionsTeamSection(teamId: teamId).id("triage-suggestions")  // TriageSuggestionViews.swift (AI-45, 46, 48)
+            ThreadSummariesTeamSection(teamId: teamId).id("thread-summaries")  // ISS-30 (AIAgentsViews.swift)
+            if ws.triageEnabled(teamId) {
+                TriageDutySection(teamId: teamId).id("triage-duty")
+                TriageRulesSection(teamId: teamId).id("triage-rules")  // RulesViews.swift
+            }
+            SLASettingsSection(teamId: teamId).id("slas")
+            IssueAutomationSection(teamId: teamId).id("auto-close")
+        }
+        .disabled(locked)
+        Group {
+            TeamIntakeEmailSection(teamId: teamId).id("intake-email")  // NotificationSettings.swift
+            RecurringIssuesSection(teamId: teamId).id("recurring")
+            ReleaseAutomationSection(teamId: teamId).id("release-automation")  // ReleaseAutomationViews.swift (RLS-10)
+            PRBranchRulesSection(teamId: teamId)  // per-target-branch overrides (CodeHostViews.swift)
+            SlackTeamSection(teamId: teamId)  // SlackViews.swift
+        }
+        .disabled(locked)
+        if ws.me?.isAdmin == true {
+            // SEC-14: the directory group that links to this team when pushed.
+            SettingsSection(title: "Directory group") { TeamScimMappingRow(team: team).id("team-scim-mapping") }
+        }
+        AgentTeamSkillsSection(teamId: teamId).id("agent-skills")  // AgentChatTabs.swift
+        AgentConnectorsSection(teamId: teamId).id("agent-connectors")  // AgentConnectorsViews.swift (AI-56)
     }
 
     // General: name, key, time zone, history.
@@ -994,13 +1022,10 @@ struct TeamSettings: View {
                 }
                 .labelsHidden().frame(width: 220)
             }
-            SettingsRow(label: "Verbose issue history", detail: "Also record title, description, estimate and label changes in each issue's history, not only status, assignee, priority and project.", last: ws.me?.isAdmin != true) {
+            SettingsRow(label: "Verbose issue history", detail: "Also record title, description, estimate and label changes in each issue's history, not only status, assignee, priority and project.", last: true) {
                 Toggle("Verbose issue history", isOn: Binding(get: { team.verboseHistory }, set: { ws.updateTeam(teamId, ["verbose_history": .bool($0)]) }))
                     .labelsHidden().toggleStyle(.tangentSwitch).controlSize(.small)
             }
-            // SEC-14: the directory group that links to this team when pushed (admins),
-            // in the team's General settings. The rest of SCIM is on Settings › Identity.
-            if ws.me?.isAdmin == true { TeamScimMappingRow(team: team).id("team-scim-mapping") }
         }
     }
 
@@ -1152,40 +1177,25 @@ struct TeamSettings: View {
 
 // MARK: Preferences
 
-/// Settings that belong to this device, not the workspace.
+/// How Tangent looks and opens for me, and what this Mac does.
 struct PreferencesSettings: View {
-    @Environment(\.openSettings) private var openSettings
-    #if os(macOS)
-    @State private var badge = DockBadge.enabled
-    #endif
-
     var body: some View {
         Text("Preferences").font(.inter(22, .semibold)).foregroundStyle(Color.cText).padding(.bottom, 24)
         AccountPreferencesSections()  // mine, on every device (AccountSettings.swift)
-        // My GitHub account lives under Account › Connected accounts only (PersonalSettingsLayout).
-        if PersonalSettingsLayout.shows(.connectedAccounts, on: .preferences) { ConnectedAccountsSection() }
-        SettingsSection(title: "Notifications", detail: "Stored on this device only.") {
-            #if os(macOS)
-            SettingsRow(label: "Desktop notifications", detail: "Which notifications alert you on the desktop, phone, email and Slack is set under Settings › Notifications.") {
-                Button("Open") { openSettings?(.notifications) }.buttonStyle(.plain).font(.inter(12.5, .medium)).foregroundStyle(Color.cText2)
-            }
-            SettingsRow(label: "Unread badge on the Dock icon", detail: "Show how many inbox items are unread on Tangent's icon. Inbox display options choose whether it counts all of them or only priority ones.", last: true) {
-                Toggle("Unread badge on the Dock icon", isOn: $badge).labelsHidden().toggleStyle(.tangentSwitch).controlSize(.small)
-                    .onChange(of: badge) { _, v in DockBadge.enabled = v }
-            }
-            #else
-            SettingsRow(label: "Push notifications", detail: "Choose what alerts this phone, and when, under Settings › Notifications.", last: true) {
-                Button("Open") { openSettings?(.notifications) }.buttonStyle(.plain).font(.inter(12.5, .medium)).foregroundStyle(Color.cText2)
-            }
-            #endif
+        #if os(macOS)
+        SettingsSection(title: "This Mac") {
+            BackgroundModePlace()  // SettingsPlaces.swift
+            DesktopAppSettingsRows()  // app updates (macOS/DesktopShell.swift)
         }
-        WorkspaceHomeSection()  // default home and welcome message (KeyboardNav.swift)
+        .id("desktop")
+        #endif
     }
 }
 
 // MARK: Integrations
 
-struct IntegrationsSettings: View {
+/// Settings › Advanced › Other services: every service besides the three on Connectors.
+struct OtherServicesSettings: View {
     @Environment(AppModel.self) private var app
     @State private var tokens: [InboundToken] = []
     @State private var loadError: String?
@@ -1197,11 +1207,11 @@ struct IntegrationsSettings: View {
 
     var body: some View {
         let ws = app.workspace
-        let server = app.sync.serverURL?.absoluteString.trimmingCharacters(in: CharacterSet(charactersIn: "/")) ?? "https://your-server"
         IntegrationDirectorySection()
 
-        // GitHub: apps per host, organizations, code access, linkbacks, autolinks (GitHubAppViews.swift)
-        GitHubAppSection(server: server)
+        // The workspace's GitHub app: organizations, code access, linkbacks, autolinks. My own
+        // account is on Connectors.
+        GitHubAppSection(server: app.sync.serverURL?.absoluteString.trimmingCharacters(in: CharacterSet(charactersIn: "/")) ?? "https://your-server")
         GitLabSettingsSection()  // GitLab merge requests (CodeHostConnectionViews.swift, GIT-39..43)
         OriginSettingsSection()  // Origin pull requests (CodeHostConnectionViews.swift, GIT-44)
         CodeHostSettingsSection()  // linking options for every code host (CodeHostViews.swift)

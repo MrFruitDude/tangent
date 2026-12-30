@@ -76,7 +76,7 @@ struct DueDateChip: View {
         }
         .buttonStyle(.plain)
         .help(badge?.tooltip ?? "Set due date (⇧D)")
-        .popover(isPresented: $open) {
+        .panelPopover(isPresented: $open) {
             VStack(alignment: .leading, spacing: 8) {
                 DatePicker("", selection: Binding(
                     get: { issue.dueDate.flatMap { DueBadge.parseDay($0) } ?? Date() },

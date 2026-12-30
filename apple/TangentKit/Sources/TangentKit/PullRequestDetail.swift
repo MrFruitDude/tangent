@@ -297,8 +297,9 @@ public enum PRActions {
     }
 
     static func failure(_ status: Int, _ data: Data) -> Membership.Failure {
-        struct E: Decodable { struct Inner: Decodable { var message: String }; var error: Inner }
-        return Membership.Failure(status: status, message: (try? JSONDecoder().decode(E.self, from: data))?.error.message ?? "The server answered \(status).")
+        struct E: Decodable { struct Inner: Decodable { var message: String; var code: String? }; var error: Inner }
+        guard let e = (try? JSONDecoder().decode(E.self, from: data))?.error else { return .bare(status) }
+        return Membership.Failure(status: status, message: e.message, code: e.code)
     }
 
     static func send(_ c: ServerConfig, _ path: String, method: String, body: [String: Any]?, session: URLSession) async throws -> Data {

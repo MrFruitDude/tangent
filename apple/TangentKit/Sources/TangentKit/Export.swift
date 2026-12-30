@@ -69,11 +69,14 @@ public enum ExportKind: String, Sendable {
 public enum ExportRefusal: Error, Equatable, Sendable {
     case guestsCannotExport
     case nothingToExport
+    /// Descriptions are still on their way from the server; the export follows by itself.
+    case reading
 
     public var message: String {
         switch self {
         case .guestsCannotExport: "Guests can't export."
         case .nothingToExport: "There is nothing to export here."
+        case .reading: "Reading the full text…"
         }
     }
 }
@@ -166,7 +169,7 @@ extension Workspace {
 
     public func exportIssues(_ list: [Issue], title: String, role: ExportRole, now: Date = Date()) -> Result<CSVExport, ExportRefusal> {
         capped(list, .issues, role).map { rows in
-            CSVExport(kind: .issues, csv: CSV.document(header: Self.issueCSVHeader, rows: rows.map { issueCSVRow($0, now: now) }),
+            CSVExport(kind: .issues, csv: CSV.document(header: Self.issueCSVHeader, rows: rows.map { issueCSVRow(issues[$0.id] ?? $0, now: now) }),
                       rows: rows.count, total: list.count, fileName: fileName(title, now))
         }
     }

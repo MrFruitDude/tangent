@@ -29,9 +29,14 @@ extension AppModel {
         #if !os(macOS)
         if tool.runsInTerminal { return nil }
         #endif
+        let skip = skipStart ?? Self.skipStartHeld
+        return withText(of: id) { [self] in open(id, inBuiltin: tool, skipStart: skip) }
+    }
+
+    private func open(_ id: String, inBuiltin tool: BuiltinCodingTool, skipStart: Bool) -> BuiltinToolLaunch? {
         let ui = DevPrefsUI.shared
         guard let launch = workspace.builtinLaunch(id, tool: tool, server: sync.config?.url, workDir: ui.terminalWorkDir,
-                                                   skipStart: skipStart ?? Self.skipStartHeld) else { return nil }
+                                                   skipStart: skipStart) else { return nil }
         ui.lastTool = "builtin:\(tool.rawValue)"
         ui.lastBuiltin = launch
         ui.notice = (id, "Opened in \(tool.title)")
@@ -59,107 +64,6 @@ extension AppModel {
         if last == "script", CodingScript.shared.enabled { _ = CodingScript.shared.run(self, skipStart: skipStart ?? Self.skipStartHeld); return }
         #endif
         copyIssuePrompt(skipStart: skipStart)
-    }
-}
-
-/// Settings › Code & reviews › Coding tools: the built-in tools, each switched on or off, and
-/// on the Mac the terminal and folder Claude Code and Codex start in.
-struct BuiltinToolRows: View {
-    @Environment(AppModel.self) private var app
-    let settings: UserSettings
-
-    var body: some View {
-        let on = Set(settings.codingBuiltin)
-        ForEach(BuiltinCodingTool.allCases) { tool in
-            #if os(macOS)
-            row(tool, on: on.contains(tool.rawValue))
-            #else
-            if !tool.runsInTerminal { row(tool, on: on.contains(tool.rawValue)) }
-            #endif
-        }
-        #if os(macOS)
-        SettingsRow(label: "Terminal", detail: "Where Claude Code and Codex open.") {
-            Picker("", selection: Binding(get: { settings.codingTerminal }, set: { app.workspace.updateSettings(["coding_terminal": .string($0)]) })) {
-                ForEach(CodingTerminal.allCases) { Text($0.title).tag($0.rawValue) }
-            }
-            .labelsHidden().fixedSize()
-        }
-        SettingsRow(label: "Folder", detail: "Claude Code and Codex start here on this Mac. Empty: your home folder.") {
-            WorkDirField()
-        }
-        #endif
-    }
-
-    private func row(_ tool: BuiltinCodingTool, on: Bool) -> some View {
-        SettingsRow(label: tool.title, detail: tool.detail) {
-            Toggle(tool.title, isOn: Binding(get: { on }, set: { app.workspace.setBuiltinTool(tool, on: $0) }))
-                .labelsHidden().toggleStyle(.tangentSwitch).controlSize(.small)
-        }
-    }
-}
-
-#if os(macOS)
-private struct WorkDirField: View {
-    @State private var text = DevPrefsUI.shared.terminalWorkDir ?? ""
-    var body: some View {
-        TextField("~/code/my-repo", text: $text)
-            .textFieldStyle(.roundedBorder).frame(width: 220)
-            .onSubmit { DevPrefsUI.shared.terminalWorkDir = (text as NSString).expandingTildeInPath }
-            .onChange(of: text) { _, t in DevPrefsUI.shared.terminalWorkDir = t.isEmpty ? nil : (t as NSString).expandingTildeInPath }
-    }
-}
-#endif
-
-/// Settings › Code & reviews › Prompt: the standing prompt every coding tool gets with the
-/// issue (Copy as prompt, links, the script and the built-in tools).
-struct CodingPromptSection: View {
-    @Environment(AppModel.self) private var app
-    let settings: UserSettings
-    @State private var draft: String?
-
-    var body: some View {
-        let saved = settings.codingPrompt
-        let text = draft ?? saved ?? ""
-        let problem = text.isEmpty ? nil : PromptTemplate.problem(text)
-        SettingsSection(title: "Prompt", detail: "Standing instructions sent with every issue you open in a coding tool. {{issue.context}} is the issue: its description, properties, link, branch and comments.") {
-            VStack(alignment: .leading, spacing: 8) {
-                TextEditor(text: Binding(get: { text }, set: { draft = $0 }))
-                    .font(.system(size: 12.5, design: .monospaced))
-                    .scrollContentBackground(.hidden)
-                    .padding(6)
-                    .frame(minHeight: 96, maxHeight: 160)
-                    .background(Color.cPanel, in: RoundedRectangle(cornerRadius: 6))
-                    .overlay(alignment: .topLeading) {
-                        if text.isEmpty {
-                            Text("Only the issue. Add instructions, for example: plan before you change code.")
-                                .font(.inter(12.5)).foregroundStyle(Color.cText3).padding(.horizontal, 11).padding(.vertical, 6).allowsHitTesting(false)
-                        }
-                    }
-                    .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(Color.cBorder, lineWidth: 1))
-                HStack(spacing: 8) {
-                    Menu("Insert variable") {
-                        ForEach(PromptTemplate.variables, id: \.self) { v in Button("{{\(v)}}") { draft = text + "{{\(v)}}" } }
-                    }
-                    .fixedSize()
-                    if saved == nil && draft == nil {
-                        BarButton(title: "Start from an example") { draft = PromptTemplate.starter }.fixedSize()
-                    }
-                    Text(problem ?? (saved == nil ? "Using the issue alone." : "Saved."))
-                        .font(.inter(12)).foregroundStyle(problem == nil ? Color.cText3 : Color(hexString: "#E5484D")).lineLimit(1)
-                    Spacer()
-                    if saved != nil { BarButton(title: "Reset") { draft = nil; app.workspace.updateSettings(["coding_prompt": .null]) }.fixedSize() }
-                    BarButton(title: "Save", prominent: true) { save(text) }
-                        .fixedSize().disabled(draft == nil || draft == saved || problem != nil)
-                }
-            }
-            .padding(14)
-        }
-    }
-
-    private func save(_ text: String) {
-        let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        app.workspace.updateSettings(["coding_prompt": t.isEmpty ? .null : .string(text)])
-        draft = nil
     }
 }
 

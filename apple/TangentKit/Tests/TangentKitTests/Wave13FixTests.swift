@@ -320,11 +320,3 @@ private func agentsWorkspace() throws -> Workspace {
     #expect(ws.store.outboxCount() == n)
     #expect(PipelineSourceError.repository.message.contains("owner/name"))
 }
-
-/// The GitHub link lives in Settings › Account › Connected accounts; the copy says so.
-@Test func githubLinkCopyPointsToConnectedAccounts() {
-    for text in [GitHubLinkCopy.reviewAsYourself, GitHubLinkCopy.turnOnReviews, GitHubLinkCopy.first] {
-        #expect(text.contains("Settings › Account › Connected accounts"))  // failed before: the views said Settings › Preferences
-        #expect(!text.contains("Preferences"))
-    }
-}

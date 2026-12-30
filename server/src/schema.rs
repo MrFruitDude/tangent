@@ -97,6 +97,9 @@ pub static TEAMS: Entity = Entity {
         ro("created_at", Text),
         w("timezone", Text),
         w("cycles_enabled", Bool),
+        // Someone switched cycles off on purpose (cycles.rs): the apps then hide the Cycles page.
+        // A team that never had cycles keeps it, with a prompt to start.
+        ro("cycles_off", Bool),
         w("cycle_duration_weeks", Int),
         w("cycle_start_day", Int),
         w("cycle_cooldown_weeks", Int),
@@ -377,6 +380,8 @@ pub static PROJECTS: Entity = Entity {
     fields: &[
         req("name", Text),
         w("description", Text),
+        // One line under the name (projects::check_summary).
+        w("summary", Text),
         w("icon", Text),
         w("color", Text),
         w("status", Text),
@@ -396,6 +401,9 @@ pub static PROJECTS: Entity = Entity {
         w("lead_team_id", Text),
         w("priority", Int),
         w("member_ids", Json),
+        // agent_instructions.rs: agents that joined, and the AGENTS.md they get.
+        w("agent_ids", Json),
+        w("agent_instructions", Text),
         w("start_date_resolution", Text),
         w("target_date_resolution", Text),
         w("deleted_at", Text),
@@ -779,6 +787,7 @@ pub static ENTITIES: &[&Entity] = &[
     // Team and workspace homes: sections and pinned pages and links (team_home.rs).
     &crate::team_home::HOME_SECTIONS,
     &crate::team_home::HOME_RESOURCES,
+    &crate::home::layout::HOME_LAYOUTS,
     &COMMENTS,
     &REACTIONS,
     &CUSTOM_EMOJI,
@@ -867,12 +876,13 @@ pub enum OnDelete {
 type Dependents = [(&'static Entity, &'static str, OnDelete)];
 // Issues go first: they point at the team's statuses and cycles. Only a team in Recently
 // deleted, or one without issues, is ever removed (teams.rs).
-static TEAM_DEPS: [(&Entity, &str, OnDelete); 24] = [
+static TEAM_DEPS: [(&Entity, &str, OnDelete); 25] = [
     (&crate::agent_teams::AGENT_TEAMS, "team_id", OnDelete::Cascade),
     // A team's dashboards (and their tiles) go with it (dashboards.rs).
     (&crate::dashboards::DASHBOARDS, "team_id", OnDelete::Cascade),
     (&crate::team_home::HOME_RESOURCES, "team_id", OnDelete::Cascade),
     (&crate::team_home::HOME_SECTIONS, "team_id", OnDelete::Cascade),
+    (&crate::home::layout::HOME_LAYOUTS, "team_id", OnDelete::Cascade),
     // A team's automations and their runs go with it (each recorded, so replicas drop them).
     (&crate::automations::AUTOMATIONS, "team_id", OnDelete::Cascade),
     (&ISSUES, "team_id", OnDelete::Cascade),
@@ -903,7 +913,8 @@ static STATE_DEPS: [(&Entity, &str, OnDelete); 3] = [
     (&TEAMS, "auto_close_state_id", OnDelete::SetNull),
     (&crate::releases::RELEASE_STATUS_RULES, "state_id", OnDelete::Cascade),
 ];
-static ISSUE_DEPS: [(&Entity, &str, OnDelete); 16] = [
+static ISSUE_DEPS: [(&Entity, &str, OnDelete); 17] = [
+    (&crate::team_home::HOME_RESOURCES, "issue_id", OnDelete::Cascade),
     (&crate::asks::ASKS, "issue_id", OnDelete::Cascade),
     (&crate::customers::CUSTOMER_REQUESTS, "issue_id", OnDelete::Cascade),
     (&crate::issue_sharing::ISSUE_SHARES, "issue_id", OnDelete::Cascade),
@@ -936,7 +947,8 @@ static CYCLE_DEPS: [(&Entity, &str, OnDelete); 4] = [
     (&crate::documents::DOCUMENTS, "cycle_id", OnDelete::SetNull),
 ];
 // Milestones go first: their issues lose `milestone_id` before they lose `project_id`.
-static PROJECT_DEPS: [(&Entity, &str, OnDelete); 14] = [
+static PROJECT_DEPS: [(&Entity, &str, OnDelete); 15] = [
+    (&crate::team_home::HOME_RESOURCES, "project_id", OnDelete::Cascade),
     (&crate::customers::CUSTOMER_REQUESTS, "project_id", OnDelete::Cascade),
     (&crate::store::project_taxonomy::PROJECT_RELATIONS, "project_id", OnDelete::Cascade),
     (&crate::store::project_taxonomy::PROJECT_RELATIONS, "related_project_id", OnDelete::Cascade),
@@ -962,7 +974,7 @@ static MILESTONE_DEPS: [(&Entity, &str, OnDelete); 1] = [(&ISSUES, "milestone_id
 static TEMPLATE_DEPS: [(&Entity, &str, OnDelete); 2] =
     [(&TEAMS, "default_template_id", OnDelete::SetNull), (&TEAMS, "nonmember_template_id", OnDelete::SetNull)];
 /// Deleting a saved view drops who followed it.
-static VIEW_DEPS: [(&Entity, &str, OnDelete); 1] = [(&VIEW_SUBSCRIPTIONS, "view_id", OnDelete::Cascade)];
+static VIEW_DEPS: [(&Entity, &str, OnDelete); 2] = [(&VIEW_SUBSCRIPTIONS, "view_id", OnDelete::Cascade), (&crate::team_home::HOME_RESOURCES, "view_id", OnDelete::Cascade)];
 /// Deleting a label group leaves its labels, ungrouped.
 static LABEL_DEPS: [(&Entity, &str, OnDelete); 1] = [(&LABELS, "parent_id", OnDelete::SetNull)];
 /// Deleting a favorite folder keeps its favorites, back at the top level.
@@ -1045,6 +1057,8 @@ pub const ADDED_COLUMNS: &[(&str, &str, &str)] = &[
     ("issues", "project_id", "TEXT REFERENCES projects(id) ON DELETE SET NULL"),
     ("teams", "timezone", "TEXT NOT NULL DEFAULT 'UTC'"),
     ("teams", "cycles_enabled", "INTEGER NOT NULL DEFAULT 0"),
+    // Null until `cycles::migrate` has looked at the team's past.
+    ("teams", "cycles_off", "INTEGER"),
     ("teams", "cycle_duration_weeks", "INTEGER NOT NULL DEFAULT 2"),
     ("teams", "cycle_start_day", "INTEGER NOT NULL DEFAULT 1"),
     ("teams", "cycle_cooldown_weeks", "INTEGER NOT NULL DEFAULT 0"),
@@ -1074,6 +1088,9 @@ pub const ADDED_COLUMNS: &[(&str, &str, &str)] = &[
     ("projects", "lead_team_id", "TEXT REFERENCES teams(id) ON DELETE SET NULL"),
     ("projects", "priority", "INTEGER NOT NULL DEFAULT 0"),
     ("projects", "member_ids", "TEXT NOT NULL DEFAULT '[]'"),
+    ("projects", "summary", "TEXT NOT NULL DEFAULT ''"),
+    ("projects", "agent_ids", "TEXT NOT NULL DEFAULT '[]'"),
+    ("projects", "agent_instructions", "TEXT NOT NULL DEFAULT ''"),
     ("projects", "start_date_resolution", "TEXT"),
     ("projects", "target_date_resolution", "TEXT"),
     ("projects", "deleted_at", "TEXT"),

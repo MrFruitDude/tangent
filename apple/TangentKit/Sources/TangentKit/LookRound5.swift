@@ -70,7 +70,7 @@ extension NotificationChannel {
             if !s.pushReady { return "Push isn't set up on this server yet: an admin adds an APNs key (TANGENT_APNS_KEY_FILE). Your choices are saved and apply once it is." }
             return s.pushDevices == 0 ? "No phone yet. Sign in with the Tangent app on your iPhone and allow notifications." : "\(s.pushDevices) phone\(s.pushDevices == 1 ? "" : "s") get push alerts."
         case .slack:
-            return slackLinked ? nil : "Link your Slack account under Settings › Integrations › Slack to get notifications as direct messages."
+            return slackLinked ? nil : "Link your Slack account under Settings › Advanced › Other services to get notifications as direct messages."
         case .desktop:
             return nil
         }

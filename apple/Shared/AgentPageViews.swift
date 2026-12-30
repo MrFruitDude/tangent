@@ -173,12 +173,8 @@ private struct AgentNowPanel: View {
         .background(Color.cText.opacity(0.055), in: RoundedRectangle(cornerRadius: 12))
     }
 
-    @ViewBuilder private var dot: some View {
-        switch now.state {
-        case .working: Circle().fill(Color(hexString: "#30A46C"))
-        case .waiting: Circle().fill(Color(hexString: "#F2994A"))
-        case .idle: Circle().strokeBorder(Color.cText3, lineWidth: 1.5)
-        }
+    private var dot: some View {
+        AgentStateDot(state: now.closed == true ? .closed : now.state == .working ? .working : now.state == .waiting ? .waiting : .idle)
     }
 
     private func chip(_ glyph: String, _ text: String) -> some View {

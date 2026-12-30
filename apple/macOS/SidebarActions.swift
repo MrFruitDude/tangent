@@ -10,16 +10,13 @@ struct SidebarEntry: Identifiable {
     var group: String { destination.teamId.map { "team/" + $0 } ?? (Self.personal.contains(key) ? "personal" : "workspace") }
     var id: String { group + "/" + key }
     var icon: String { destination == .reviews ? "ribbon.review" : destination.glyph }
-    static let personal = ["pulse", "inbox", "issues", "reviews", "documents", "agent", "activity", "linear", "drafts"]
+    static let personal = ["inbox", "issues", "reviews", "documents", "agent", "activity", "drafts"]
 }
 
 extension AppModel {
     var personalSidebar: [SidebarEntry] {
         let ws = workspace, member = MemberRules.seesWorkspaceWide(ws.me)
         var rows: [SidebarEntry] = []
-        if ws.me?.isGuest != true && PulseUI.shared.settings.enabled {
-            rows.append(.init(key: "pulse", title: "Updates", destination: .pulse, count: ws.pulseBadge()))
-        }
         rows.append(.init(key: "inbox", title: "Inbox", destination: .inbox, count: ws.inboxBadgeCount()))
         rows.append(.init(key: "issues", title: "Issues", destination: .myIssues))
         if member { rows.append(.init(key: "reviews", title: "Reviews", destination: .reviews, count: ws.reviewBadge())) }
@@ -27,8 +24,8 @@ extension AppModel {
         if member {
             rows.append(.init(key: "agent", title: "Agent work", destination: .agentWork))
             rows.append(.init(key: "activity", title: "Agent activity", destination: .activity))
-            rows.append(.init(key: "linear", title: "Linear", destination: .linearFeed))
         }
+        // Shown while there are some (`SidebarOptions.visibility`).
         rows.append(.init(key: "drafts", title: "Drafts", destination: .drafts, count: ws.myDrafts.count))
         return rows
     }
@@ -37,15 +34,15 @@ extension AppModel {
         let member = MemberRules.seesWorkspaceWide(workspace.me)
         var rows: [SidebarEntry] = []
         if member { rows.append(.init(key: "home", title: "Home", destination: .home)) }
-        if InitiativeUI.showsInSidebar(workspace) { rows.append(.init(key: "initiatives", title: "Initiatives", destination: .initiatives)) }
+        // Also where they are turned off: the page says so and offers to turn them on.
+        if workspace.me?.isGuest != true { rows.append(.init(key: "initiatives", title: "Initiatives", destination: .initiatives)) }
         rows.append(.init(key: "projects", title: "Projects", destination: .projects(nil)))
         if member {
             rows.append(.init(key: "views", title: "Views", destination: .views(nil)))
-            if workspace.customersEnabled { rows.append(.init(key: "customers", title: "Customers", destination: .customers)) }
-            rows.append(.init(key: "releases", title: "Releases", destination: .releases))
-            if AutomationsUI.shared.settings.enabled { rows.append(.init(key: "automations", title: "Automations", destination: .automations(nil))) }
+            // Under More (`SidebarOptions.visibility`).
             rows.append(.init(key: "members", title: "Members", destination: .settings(.members)))
             rows.append(.init(key: "teams", title: "Teams", destination: .settings(.teams)))
+            if AutomationsUI.shared.settings.enabled { rows.append(.init(key: "automations", title: "Automations", destination: .automations(nil))) }
         }
         return rows
     }
@@ -58,11 +55,21 @@ extension AppModel {
             rows.append(.init(key: "triage", title: "Triage", destination: .triage(id), count: count))
         }
         rows.append(.init(key: "issues", title: "Issues", destination: .team(id)))
-        if team.cyclesEnabled { rows.append(.init(key: "cycles", title: "Cycles", destination: .cycles(id))) }
+        if team.showsCycles { rows.append(.init(key: "cycles", title: "Cycles", destination: .cycles(id))) }
         rows.append(.init(key: "projects", title: "Projects", destination: .projects(id)))
         rows.append(.init(key: "views", title: "Views", destination: .views(id)))
-        if AutomationsUI.shared.settings.allows(id) { rows.append(.init(key: "automations", title: "Automations", destination: .automations(id))) }
         return rows
+    }
+
+    /// Pages that left the sidebar: a link copied from it before still opens them.
+    private func retiredSidebarPlace(_ key: String, team: String?) -> Destination? {
+        switch key {
+        case "automations": .automations(team)
+        case "pulse" where team == nil: .pulse
+        case "customers" where team == nil && workspace.customersEnabled: .customers
+        case "releases" where team == nil: .releases
+        default: nil
+        }
     }
 
     /// Open directly at the destination. newTab() would visit the account's
@@ -126,17 +133,19 @@ extension AppModel {
             return
         }
         let rows: [SidebarEntry]
-        if let id = query.first(where: { $0.name == "team" })?.value {
+        let teamId = query.first { $0.name == "team" }?.value
+        if let id = teamId {
             guard let team = workspace.teams[id] else { linkNotice = "This team isn’t available."; return }
             rows = teamSidebar(team)
         } else {
             rows = personalSidebar + workspaceSidebar
         }
-        guard let row = rows.first(where: { url.path == "/" + $0.key }) else {
+        guard let place = rows.first(where: { url.path == "/" + $0.key })?.destination
+                ?? retiredSidebarPlace(String(url.path.dropFirst()), team: teamId) else {
             linkNotice = "This page isn’t available."
             return
         }
-        go(row.destination)
+        go(place)
     }
 }
 
@@ -176,12 +185,9 @@ final class SidebarOptions {
     }
 
     func visibility(_ row: SidebarEntry, _ ws: Workspace) -> SidebarVisibility {
-        if row.destination == .pulse {
-            switch ws.pulsePrefs.sidebar { case .always: return .always; case .badged: return .badged; case .never: return .hidden }
-        }
         if let value = choices.visibility[row.id] { return value }
         if row.destination == .drafts { return .badged }
-        return ["teams", "members"].contains(row.key) ? .more : .always
+        return row.destination.teamId == nil && ["teams", "members", "automations"].contains(row.key) ? .more : .always
     }
     var defaultBadge: SidebarBadge {
         get { choices.defaultBadge ?? .count }
@@ -191,11 +197,7 @@ final class SidebarOptions {
     func badge(_ row: SidebarEntry) -> SidebarBadge { badgeOverride(row) ?? defaultBadge }
     func setBadge(_ value: SidebarBadge?, _ row: SidebarEntry) { choices.badges[row.id] = value }
     func setVisibility(_ value: SidebarVisibility, _ row: SidebarEntry, _ ws: Workspace) {
-        if row.destination == .pulse {
-            ws.updatePulsePrefs { $0.sidebar = value == .always ? .always : value == .badged ? .badged : .never }
-        } else {
-            choices.visibility[row.id] = value
-        }
+        choices.visibility[row.id] = value
     }
     func move(_ source: String, to target: SidebarEntry, rows: [SidebarEntry]) -> Bool {
         var ordered = ordered(rows)
@@ -230,7 +232,7 @@ private struct SidebarChoiceMenu: View {
             options.setVisibility($0, row, app.workspace)
         })) {
             ForEach(SidebarVisibility.allCases, id: \.self) { value in
-                if (value != .badged || row.count != nil) && (value != .more || row.destination != .pulse) {
+                if value != .badged || row.count != nil {
                     Text(value.rawValue).tag(value)
                 }
             }
@@ -320,10 +322,12 @@ struct SidebarRows: View {
             }
         }
         if !more.isEmpty {
-            Menu {
-                ForEach(more) { row in Button(row.title) { app.go(row.destination) } }
-                Divider()
-                Button("Customize sidebar…") { options.customize(more.first?.destination.teamId) }
+            PanelMenu {
+                more.map { row in
+                    PanelMenuItem.row(row.title, glyph: row.icon, detail: (row.count ?? 0) > 0 ? "\(row.count ?? 0)" : nil) { app.go(row.destination) }
+                }
+                PanelMenuItem.separator
+                PanelMenuItem.row("Customize sidebar…", glyph: "sliders-horizontal") { options.customize(more.first?.destination.teamId) }
             } label: {
                 HStack(spacing: 6) {
                     Glyph(name: "ellipsis", size: 14)
@@ -334,7 +338,6 @@ struct SidebarRows: View {
                 .foregroundStyle(Color.cText2).padding(.horizontal, 8).frame(height: 28)
                 .contentShape(Rectangle())
             }
-            .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden)
         }
     }
 }
@@ -381,7 +384,7 @@ struct SidebarEditor: View {
             Divider()
             HStack {
                 Button("Restore defaults") { options.reset() }.buttonStyle(.plain).foregroundStyle(Color.cText2)
-                    .help("Restore sidebar choices on this Mac. Synced Updates preferences stay unchanged.")
+                    .help("Restore sidebar choices on this Mac")
                 Spacer()
                 Button("Done") { options.customizing = false }.keyboardShortcut(.defaultAction)
             }.padding(16)

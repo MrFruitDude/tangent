@@ -605,7 +605,7 @@ struct CodingAccessSection: View {
             if let access = model.access {
                 if access.organizations.isEmpty {
                     SettingsRow(label: "No repositories with code access", detail: "Connect the GitHub App and grant code access to a repository.") {
-                        BarButton(title: "Integrations") { app.go(.settings(.integrations)) }
+                        BarButton(title: "Connectors") { app.go(.settings(.integrations)) }
                     }
                 } else {
                     ForEach(access.organizations) { organization in
@@ -638,7 +638,7 @@ struct CodingAccessSection: View {
                 if model.busy { ProgressView().controlSize(.small) }
                 else {
                     if model.access != nil && model.access?.login == nil {
-                        BarButton(title: "Connect GitHub") { app.go(.settings(.account)) }
+                        BarButton(title: "Connect GitHub") { app.go(.settings(.integrations)) }
                     }
                     BarButton(title: "Reload") { Task { await model.load(app) } }
                 }

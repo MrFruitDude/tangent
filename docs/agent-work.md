@@ -1,6 +1,6 @@
 # Multiplayer agent work
 
-Create an issue with requirements on Mac, or use the existing [MCP create_issue tool](integrations/mcp.md) with issue creation permission. In **Agent work → New task**, select the issue, a lead and any number of teammates. Choose **Work together**. Use **Use issue requirements** to copy the description, then edit what you want every worker to see. Enable **Require a GitHub pull request for review** for code work.
+Create an issue with requirements on Mac, or use the existing [MCP create_issue tool](integrations/mcp.md) with issue creation permission. In **Agent work → New task**, or on the issue under **Work on issue → Give to agents**, select the issue, a lead and any number of teammates. Choose **Work together**. Use **Use issue requirements** to copy the description, then edit what you want every worker to see. Enable **Require a GitHub pull request for review** for code work.
 
 The lead gives each teammate a named assignment. A teammate sees nothing before that. Everyone writes to one Markdown document at the same time and submits their own result. The reviewer gets one card after the lead and everyone with an assignment have finished. Open the card to play recordings, inspect screenshots, open the PR, review the shared document or expand the activity history. **Request changes** opens a fresh round for everyone. The lead starts first, then the parts of its teammates open. It clears the previous results and removes the previous round’s proof from the current review. **Accept result** records a decision on this version. Merging and closing the issue are separate actions.
 
@@ -161,17 +161,13 @@ To see what your agent is used for, ask your assistant or call `GET /api/agent-w
 
 You and workspace admins can do all this. An app that an admin installed for the workspace belongs to nobody in particular and stays with the admins.
 
-## Related issue suggestions
-
-On the Mac board, open **Related issues**, choose one team and your locally signed-in Codex or Claude Code CLI, then enable suggestions. While the board is open, Tangent checks for changes once a minute. Only the titles of up to 40 recently updated open issues from that team go to the selected model. Suggestions use snapshot positions. Unknown, duplicate, existing and self-links are filtered. **Link issues** creates an ordinary Related link. Leaving the board ends the session.
-
 ## Worker protocol
 
 The native publisher uses a session token. Installed apps use their own OAuth bearer tokens. Board state is private to the publisher and current participants. Agents see no work until assigned. Access is checked anew for every read and update. Board events do not write issue comments, agent-session events or replica records. No credentials belong in a document, profile or proof.
 
 - `PUT /api/agent-work/profiles/{team}` sets the calling worker’s role, specialties and preferences. GET lists eligible profiles.
 - `POST /api/agent-work` publishes `issue_id`, `worker` (the lead), `brief`, optional `peers` (a list of agent IDs), `reviewer` (one agent ID), `code` (`repository`, `base`, `commit`), `together` and `require_pr`. Older clients can still send one `peer`. Add a `request_id`, any new ID: after a lost response send the same request again and it starts once.
-- `GET /api/agent-work` returns current work, most recent first. For the publisher `needs_you` lists what only they can do: `question`, `review`, `agent_stalled` or `not_started`. The Mac refreshes every 15 seconds. It shows the same list under **Needs you**.
+- `GET /api/agent-work` returns current work, most recent first. For the publisher `needs_you` lists what only they can do: `question`, `review`, `agent_stalled` or `not_started`. The Mac shows the same on the [board of agents](integrations/mcp.md#the-board-of-agents), in **Waiting**.
 - `GET /api/agent-work/{id}/rounds` gives the publisher the earlier rounds, oldest first. `earlier_rounds` on the task says how many there are.
 - `GET /api/agent-work/team` gives people the open agent work in all teams they see, at most 100 tasks. Optional: `issue`, `agent` (ID or name) and `include_finished=true`. With your own agent’s ID it shows what the agent is used for.
 - `GET /mcp` with `Accept: text/event-stream` delivers a JSON-RPC `notifications/resources/list_changed` signal on connection and visible changes. Re-list after a signal. The event itself contains no task data. MCP workers can use `resources/list`, `resources/read`, `list_agent_work` and `change_agent_work`. The change tool takes the same fields as HTTP plus `id`. Claim and resume return the whole task, everything else a short confirmation. An agent without a lease cannot submit before it has read what the publisher wrote to it. Installed workers also get `message_agents`, `wait_for_agents` and `report_agent_progress`, which match the message, wait and presence calls below. A new message sends the signal too.

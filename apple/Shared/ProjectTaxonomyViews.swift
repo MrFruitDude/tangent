@@ -456,24 +456,6 @@ struct DependencyAddMenu: View {
     }
 }
 
-/// The overview's dependency rows.
-struct ProjectDependenciesSection: View {
-    @Environment(AppModel.self) private var app
-    let projectId: String
-    var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            HStack(alignment: .top, spacing: 10) {
-                Text("Blocked by").font(.inter(12.5)).foregroundStyle(Color.cText3).frame(width: 78, alignment: .leading).padding(.top, 5)
-                ProjectDependencyChips(projectId: projectId, side: .blockedBy)
-            }
-            HStack(alignment: .top, spacing: 10) {
-                Text("Blocking").font(.inter(12.5)).foregroundStyle(Color.cText3).frame(width: 78, alignment: .leading).padding(.top, 5)
-                ProjectDependencyChips(projectId: projectId, side: .blocking)
-            }
-        }
-    }
-}
-
 // MARK: Timeline interaction
 
 /// Drags in progress on the timeline (a bar, a link, milestones) and selected milestones.
@@ -604,9 +586,8 @@ struct TimelineDependencyLayer: View {
                     .contentShape(line.strokedPath(StrokeStyle(lineWidth: 12, lineCap: .round, lineJoin: .round)))
                     .onTapGesture(coordinateSpace: .local) { pt in ti.lineMenu = (r.id, pt) }
                     .help("\(ws.projects[r.projectId]?.name ?? "") blocks \(ws.projects[r.relatedProjectId]?.name ?? "")\(bad ? " (violated)" : "")")
-                    .popover(isPresented: Binding(get: { ti.lineMenu?.id == r.id }, set: { if !$0, ti.lineMenu?.id == r.id { ti.lineMenu = nil } }),
-                             attachmentAnchor: .point(UnitPoint(x: (ti.lineMenu?.at.x ?? 0) / max(size.width, 1), y: (ti.lineMenu?.at.y ?? 0) / max(size.height, 1))),
-                             arrowEdge: .bottom) {
+                    .panelPopover(isPresented: Binding(get: { ti.lineMenu?.id == r.id }, set: { if !$0, ti.lineMenu?.id == r.id { ti.lineMenu = nil } }),
+                             at: UnitPoint(x: (ti.lineMenu?.at.x ?? 0) / max(size.width, 1), y: (ti.lineMenu?.at.y ?? 0) / max(size.height, 1))) {
                         DependencyLineMenu(relation: r) { ti.lineMenu = nil }.environment(app)
                     }
             }

@@ -422,7 +422,8 @@ fn cycle_history(store: &Store, admin: &str, users: &[String], team: &str, state
     Ok(())
 }
 
-/// Add `n` generated issues across the existing teams (for performance testing).
+/// Add `n` generated issues with descriptions and comments, and a page for every 50, across the
+/// existing teams (for performance testing).
 pub fn scale(store: &Store, admin: &str, n: usize) -> anyhow::Result<()> {
     let boot = store.bootstrap()?;
     let e = &boot["entities"];
@@ -437,7 +438,7 @@ pub fn scale(store: &Store, admin: &str, n: usize) -> anyhow::Result<()> {
     let tails = ["on slow networks", "for large teams", "after sleep", "in dark mode", "with VoiceOver", "on first launch", "when offline", "for sub-issues"];
     let mut done = 0;
     while done < n {
-        let mut muts = vec![];
+        let (mut muts, mut replies) = (vec![], vec![]);
         for k in 0..500.min(n - done) {
             let i = done + k;
             let team = &teams[i % teams.len()];
@@ -449,10 +450,29 @@ pub fn scale(store: &Store, admin: &str, n: usize) -> anyhow::Result<()> {
                 "assignee_id": users[i % users.len()],
             });
             if !labels.is_empty() { data["label_ids"] = json!([labels[i % labels.len()]]); }
-            muts.push(m("issues", &uid(), "create", data));
+            data["description"] = json!(filler(i, 2 + i % 9));
+            let id = uid();
+            for c in 0..i % 4 { replies.push(m("comments", &uid(), "create", json!({ "issue_id": id, "body": filler(i + c, 1 + (i + c) % 3) }))); }
+            if i % 50 == 0 { replies.push(m("documents", &uid(), "create", json!({ "title": format!("Notes {i}"), "workspace": true, "body": filler(i, 40) }))); }
+            muts.push(m("issues", &id, "create", data));
         }
         done += muts.len();
-        store.mutate(admin, None, &muts).map_err(|e| anyhow::anyhow!(e.message))?;
+        for batch in std::iter::once(&muts[..]).chain(replies.chunks(500)) {
+            store.mutate(admin, None, batch).map_err(|e| anyhow::anyhow!(e.message))?;
+        }
     }
     Ok(())
+}
+
+/// Paragraphs of plausible text, so a scaled workspace weighs what a real one does.
+fn filler(seed: usize, paragraphs: usize) -> String {
+    let parts = [
+        "Opening the list right after waking the machine shows the previous rows for a moment, then everything jumps.",
+        "We should measure this with a large workspace before deciding whether a cache is worth the extra state.",
+        "Steps: open the page, change the status of two issues, go back, and compare the counts in the header.",
+        "The server accepts the write, but the client keeps the old value until the next full refresh.",
+        "Nothing here is urgent, although three people ran into it this week and one of them lost a draft.",
+        "- [ ] Reproduce on a clean profile\n- [ ] Add a regression test\n- [ ] Check the phone layout",
+    ];
+    (0..paragraphs).map(|p| parts[(seed + p * 5) % parts.len()]).collect::<Vec<_>>().join("\n\n")
 }

@@ -5,9 +5,9 @@ import AppKit
 import UniformTypeIdentifiers
 #endif
 
-/// Settings › Workspace (TEAM-02..06, MEM-19, MEM-20): name, logo and URL key, the fiscal
-/// year, new-member onboarding, approved email domains and the invite link, announcements,
-/// and deleting the workspace. Admins edit; owners delete. The calls go through `WorkspaceAPI`;
+/// Settings › General (name, logo, invite link) and the workspace's part of Advanced (address,
+/// fiscal year, approved email domains, deletion) (TEAM-02..06, MEM-19). Announcements (MEM-20)
+/// have no page any more; the server and automation still send them. Admins edit; owners delete. The calls go through `WorkspaceAPI`;
 /// the synced `workspace` row brings every change back to every device.
 @MainActor @Observable
 final class WorkspaceSettingsModel {
@@ -177,9 +177,7 @@ struct WorkspaceSettings: View {
         let ws = app.workspace
         let info = ws.info
         let editable = model.admin?.editable ?? (ws.me?.isAdmin == true)
-        Text("Workspace").font(.inter(22, .semibold)).foregroundStyle(Color.cText).padding(.bottom, 8).id("top")
-        Text("Settings for everyone in \(info?.name ?? "this workspace"). Only admins can change them.")
-            .font(.inter(13)).foregroundStyle(Color.cText3).padding(.bottom, 24)
+        Text("General").font(.inter(22, .semibold)).foregroundStyle(Color.cText).padding(.bottom, 24).id("top")
         if let due = info?.deletionDueAt { deletionBanner(due, model) }
         if let message = model.error {
             Text(message).font(.inter(12.5)).foregroundStyle(Color(hexString: "#E5484D")).padding(.bottom, 12)
@@ -187,7 +185,7 @@ struct WorkspaceSettings: View {
             Text(notice).font(.inter(12.5)).foregroundStyle(Color.cText2).padding(.bottom, 12)
         }
 
-        SettingsSection(title: "General") {
+        SettingsSection(title: "Workspace") {
             SettingsRow(label: "Logo", detail: "Shown in the workspace menu. PNG, JPEG or GIF; a square image works best.") {
                 HStack(spacing: 10) {
                     WorkspaceLogo(info: info, size: 36)
@@ -197,91 +195,25 @@ struct WorkspaceSettings: View {
                     if editable, info?.logoUrl != nil { BarButton(title: "Remove") { Task { await model.update(app, ["logo_url": NSNull()]) } }.fixedSize() }
                 }
             }
-            SettingsRow(label: "Workspace name") {
+            SettingsRow(label: "Name", last: true) {
                 CommitField(placeholder: "Name", value: info?.name ?? "") { v in Task { await model.update(app, ["name": v]) } }
                     .disabled(!editable)
             }
-            SettingsRow(label: "Workspace URL", detail: "Lower-case letters, digits and dashes.", last: true) {
-                HStack(spacing: 4) {
-                    Text(urlPrefix).font(.inter(13)).foregroundStyle(Color.cText3).lineLimit(1)
-                    CommitField(placeholder: "url-key", value: info?.urlKey ?? "", width: 150, transform: { $0.lowercased().replacingOccurrences(of: " ", with: "-") }) { v in
-                        guard WorkspaceRules.validURLKey(v) else { model.error = "The URL uses 3-40 lower-case letters, digits and single dashes."; return }
-                        Task { await model.update(app, ["url_key": v]) }
-                    }
-                    .disabled(!editable)
-                }
-            }
         }
-
-        SettingsSection(title: "Time and region", detail: "Quarters, halves and years in project and initiative dates count from the month the fiscal year starts.") {
-            SettingsRow(label: "Fiscal year starts in", last: true) {
-                Menu {
-                    ForEach(1...12, id: \.self) { m in
-                        Button(WorkspaceRules.monthNames[m - 1]) { Task { await model.update(app, ["fiscal_year_start_month": m]) } }
-                    }
-                } label: {
-                    HStack(spacing: 6) {
-                        Text(WorkspaceRules.monthNames[(info?.fiscalYearStartMonth ?? 1) - 1]).font(.inter(13))
-                        Glyph(name: "chevron-down", size: 12)
-                    }
-                    .foregroundStyle(Color.cText).padding(.horizontal, 9).frame(height: 28)
-                    .background(Color.cPanel, in: RoundedRectangle(cornerRadius: 6))
-                    .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(Color.cBorder, lineWidth: 1))
-                }
-                .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize().disabled(!editable)
-            }
-        }
-
-        WorkspaceHomeSection().id("onboarding")  // new-member onboarding: default home and welcome message (KeyboardNav.swift)
 
         if editable {
             joining(model).id("joining")
-            announcementsSection(model).id("announcements")
         }
-        if model.admin?.mayDelete == true || info?.deletionDueAt != nil { dangerZone(model, info).id("delete") }
-
         Color.clear.frame(height: 1)
             .task(id: "\(app.workspace.meId ?? "")|\(app.sync.config?.url.absoluteString ?? "")") { await model.load(app) }
-    }
-
-    private var urlPrefix: String {
-        guard let url = app.sync.config?.url else { return "" }
-        return (url.host ?? "") + (url.port.map { ":\($0)" } ?? "") + "/"
     }
 
     // MARK: Joining
 
     @ViewBuilder
     private func joining(_ model: WorkspaceSettingsModel) -> some View {
-        @Bindable var model = model
-        SettingsSection(title: "Joining", detail: "Besides invites: people with an approved email address, or anyone holding the invite link, can join as members. They confirm their address with an emailed code.") {
+        SettingsSection(title: "Invite link", detail: "Anyone with this link can join as a member, as often as needed. A new link stops the old one at once.") {
             VStack(alignment: .leading, spacing: 8) {
-                Text("Approved email domains").font(.inter(13, .medium)).foregroundStyle(Color.cText)
-                Text("Anyone with an address on these domains can join without an invite. People who left or were suspended still need an admin.")
-                    .font(.inter(12)).foregroundStyle(Color.cText3).fixedSize(horizontal: false, vertical: true)
-                HStack(spacing: 8) {
-                    TextField("example.com, example.org", text: $model.domainsDraft)
-                        .textFieldStyle(.plain).font(.inter(13)).padding(.horizontal, 9).frame(height: 28)
-                        .background(Color.cPanel, in: RoundedRectangle(cornerRadius: 6))
-                        .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(Color.cBorder, lineWidth: 1))
-                        .onSubmit { Task { await model.saveDomains(app) } }
-                    BarButton(title: "Save") { Task { await model.saveDomains(app) } }.fixedSize()
-                }
-                if let domains = model.admin?.approvedDomains, !domains.isEmpty {
-                    HStack(spacing: 6) {
-                        ForEach(domains, id: \.self) { d in
-                            Text("@" + d).font(.inter(12, .medium)).foregroundStyle(Color.cText2)
-                                .padding(.horizontal, 8).frame(height: 22).background(Color.cSelected, in: Capsule())
-                        }
-                    }
-                }
-            }
-            .padding(14)
-            .overlay(alignment: .bottom) { SettingsDivider() }
-            VStack(alignment: .leading, spacing: 8) {
-                Text("Invite link").font(.inter(13, .medium)).foregroundStyle(Color.cText)
-                Text("A link anyone can use, as often as needed. Resetting it makes the old link stop working at once.")
-                    .font(.inter(12)).foregroundStyle(Color.cText3).fixedSize(horizontal: false, vertical: true)
                 if let link = model.admin?.inviteLink {
                     HStack(spacing: 8) {
                         Text(link).font(.system(size: 12, design: .monospaced)).foregroundStyle(Color.cText).lineLimit(1).truncationMode(.middle)
@@ -290,7 +222,7 @@ struct WorkspaceSettings: View {
                             .background(Color.cPanel, in: RoundedRectangle(cornerRadius: 6))
                             .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(Color.cBorder, lineWidth: 1))
                         BarButton(title: "Copy", glyph: "copy") { app.copy(link) }.fixedSize()
-                        BarButton(title: "Reset") { Task { await model.resetLink(app) } }.fixedSize()
+                        BarButton(title: "New link") { Task { await model.resetLink(app) } }.fixedSize()
                         BarButton(title: "Turn off") { Task { await model.disableLink(app) } }.fixedSize()
                     }
                 } else {
@@ -299,74 +231,6 @@ struct WorkspaceSettings: View {
             }
             .padding(14)
         }
-    }
-
-    // MARK: Announcements
-
-    @ViewBuilder
-    private func announcementsSection(_ model: WorkspaceSettingsModel) -> some View {
-        @Bindable var model = model
-        let ws = app.workspace
-        SettingsSection(title: "Announcements", detail: "Tell everyone, or the members of some teams, something they should know. It arrives in their inbox, by email when email is set up, and in your chat channel when one is connected.") {
-            VStack(alignment: .leading, spacing: 10) {
-                TextField("Title", text: $model.announceTitle)
-                    .textFieldStyle(.plain).font(.inter(14, .medium)).padding(.horizontal, 9).frame(height: 30)
-                    .background(Color.cPanel, in: RoundedRectangle(cornerRadius: 6))
-                    .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(Color.cBorder, lineWidth: 1))
-                TextEditor(text: $model.announceBody).font(.inter(13)).frame(height: 80).scrollContentBackground(.hidden)
-                    .padding(4).background(Color.cPanel, in: RoundedRectangle(cornerRadius: 6))
-                    .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(Color.cBorder, lineWidth: 1))
-                HStack(spacing: 8) {
-                    Text("To").font(.inter(12.5)).foregroundStyle(Color.cText3)
-                    Menu {
-                        Button { model.announceTeams = [] } label: { Text(model.announceTeams.isEmpty ? "✓ Everyone" : "Everyone") }
-                        Divider()
-                        ForEach(ws.sortedTeams) { t in
-                            Button { model.announceTeams.formSymmetricDifference([t.id]) } label: { Text((model.announceTeams.contains(t.id) ? "✓ " : "") + t.name) }
-                        }
-                    } label: {
-                        HStack(spacing: 6) {
-                            Glyph(name: model.announceTeams.isEmpty ? "users" : "hexagon", size: 13)
-                            Text(audience(model, ws)).font(.inter(12.5, .medium)).lineLimit(1)
-                            Glyph(name: "chevron-down", size: 11)
-                        }
-                        .foregroundStyle(Color.cText2).padding(.horizontal, 8).frame(height: 26)
-                        .background(Color.cPanel, in: RoundedRectangle(cornerRadius: 6))
-                        .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(Color.cBorder, lineWidth: 1))
-                    }
-                    .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
-                    Spacer()
-                    BarButton(title: "Send announcement", prominent: true) { Task { await model.announce(app) } }.fixedSize()
-                        .disabled(model.busy || model.announceTitle.trimmingCharacters(in: .whitespaces).isEmpty)
-                }
-            }
-            .padding(14)
-            .overlay(alignment: .bottom) { SettingsDivider() }
-            SettingsRow(label: "Chat channel", detail: model.admin?.chatWebhook == true ? "Connected. Announcements are posted there too." : "An incoming-webhook URL (Slack, Mattermost and others accept the same message).", last: model.announcements.isEmpty) {
-                HStack(spacing: 6) {
-                    TextField(model.admin?.chatWebhook == true ? "Replace webhook URL" : "https://hooks…", text: $model.chatDraft)
-                        .textFieldStyle(.plain).font(.inter(12.5)).padding(.horizontal, 8).frame(width: 190, height: 28)
-                        .background(Color.cPanel, in: RoundedRectangle(cornerRadius: 6))
-                        .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(Color.cBorder, lineWidth: 1))
-                    BarButton(title: model.chatDraft.isEmpty && model.admin?.chatWebhook == true ? "Remove" : "Save") { Task { await model.saveChat(app) } }.fixedSize()
-                }
-            }
-            ForEach(Array(model.announcements.prefix(5).enumerated()), id: \.element.id) { i, a in
-                SettingsRow(label: a.title, detail: sentLine(a, ws), last: i == min(4, model.announcements.count - 1)) { EmptyView() }
-            }
-        }
-    }
-
-    private func audience(_ model: WorkspaceSettingsModel, _ ws: Workspace) -> String {
-        if model.announceTeams.isEmpty { return "Everyone" }
-        let names = ws.sortedTeams.filter { model.announceTeams.contains($0.id) }.map(\.name)
-        return names.count <= 2 ? names.joined(separator: ", ") : "\(names.count) teams"
-    }
-
-    private func sentLine(_ a: Announcement, _ ws: Workspace) -> String {
-        let to = a.teamIds.isEmpty ? "everyone" : a.teamIds.compactMap { ws.teams[$0]?.name }.joined(separator: ", ")
-        let when = Dates.parse(a.createdAt).map(DateText.short) ?? ""
-        return "\(when) · to \(to) · \(a.recipients) \(a.recipients == 1 ? "person" : "people")"
     }
 
     // MARK: Deletion
@@ -390,12 +254,87 @@ struct WorkspaceSettings: View {
         .padding(.bottom, 24)
     }
 
+}
+
+/// The workspace's part of Settings › Advanced, for admins (AdvancedSettings.swift).
+struct WorkspaceAdvancedSections: View {
+    @Environment(AppModel.self) private var app
+
+    var body: some View {
+        @Bindable var model = app.workspaceSettings
+        let info = app.workspace.info
+        let editable = model.admin?.editable ?? true
+        if let message = model.error {
+            Text(message).font(.inter(12.5)).foregroundStyle(Color(hexString: "#E5484D")).padding(.bottom, 12)
+        } else if let notice = model.notice {
+            Text(notice).font(.inter(12.5)).foregroundStyle(Color.cText2).padding(.bottom, 12)
+        }
+        SettingsSection(title: "Workspace") {
+            SettingsRow(label: "Workspace address", detail: "Lower-case letters, digits and dashes.") {
+                HStack(spacing: 4) {
+                    Text(urlPrefix).font(.inter(13)).foregroundStyle(Color.cText3).lineLimit(1)
+                    CommitField(placeholder: "url-key", value: info?.urlKey ?? "", width: 150, transform: { $0.lowercased().replacingOccurrences(of: " ", with: "-") }) { v in
+                        guard WorkspaceRules.validURLKey(v) else { model.error = "The URL uses 3-40 lower-case letters, digits and single dashes."; return }
+                        Task { await model.update(app, ["url_key": v]) }
+                    }
+                    .disabled(!editable)
+                }
+            }
+            SettingsRow(label: "Fiscal year starts in", detail: "Quarters and years in project dates count from this month.", last: true) {
+                Menu {
+                    ForEach(1...12, id: \.self) { m in
+                        Button(WorkspaceRules.monthNames[m - 1]) { Task { await model.update(app, ["fiscal_year_start_month": m]) } }
+                    }
+                } label: {
+                    HStack(spacing: 6) {
+                        Text(WorkspaceRules.monthNames[(info?.fiscalYearStartMonth ?? 1) - 1]).font(.inter(13))
+                        Glyph(name: "chevron-down", size: 12)
+                    }
+                    .foregroundStyle(Color.cText).padding(.horizontal, 9).frame(height: 28)
+                    .background(Color.cPanel, in: RoundedRectangle(cornerRadius: 6))
+                    .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(Color.cBorder, lineWidth: 1))
+                }
+                .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize().disabled(!editable)
+            }
+        }
+        SettingsSection(title: "Approved email domains", detail: "Anyone with an address on these domains can join without an invite. People who left or were suspended still need an admin.") {
+            VStack(alignment: .leading, spacing: 8) {
+                HStack(spacing: 8) {
+                    TextField("example.com, example.org", text: $model.domainsDraft)
+                        .textFieldStyle(.plain).font(.inter(13)).padding(.horizontal, 9).frame(height: 28)
+                        .background(Color.cPanel, in: RoundedRectangle(cornerRadius: 6))
+                        .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(Color.cBorder, lineWidth: 1))
+                        .onSubmit { Task { await model.saveDomains(app) } }
+                    BarButton(title: "Save") { Task { await model.saveDomains(app) } }.fixedSize()
+                }
+                if let domains = model.admin?.approvedDomains, !domains.isEmpty {
+                    HStack(spacing: 6) {
+                        ForEach(domains, id: \.self) { d in
+                            Text("@" + d).font(.inter(12, .medium)).foregroundStyle(Color.cText2)
+                                .padding(.horizontal, 8).frame(height: 22).background(Color.cSelected, in: Capsule())
+                        }
+                    }
+                }
+            }
+            .padding(14)
+        }
+        .id("domains")
+        if model.admin?.mayDelete == true || info?.deletionDueAt != nil { dangerZone(model, info).id("delete") }
+        Color.clear.frame(height: 1)
+            .task(id: "\(app.workspace.meId ?? "")|\(app.sync.config?.url.absoluteString ?? "")") { await model.load(app) }
+    }
+
+    private var urlPrefix: String {
+        guard let url = app.sync.config?.url else { return "" }
+        return (url.host ?? "") + (url.port.map { ":\($0)" } ?? "") + "/"
+    }
+
     @ViewBuilder
     private func dangerZone(_ model: WorkspaceSettingsModel, _ info: WorkspaceInfo?) -> some View {
         @Bindable var model = model
         SettingsSection(title: "Delete workspace", detail: "Deletes every issue, page, project, setting and account in this workspace for good. We email you a code to confirm; then admins have 48 hours to cancel.") {
             if info?.deletionDueAt != nil {
-                SettingsRow(label: "Deletion scheduled", detail: "See the notice at the top of this page.", last: true) { EmptyView() }
+                SettingsRow(label: "Deletion scheduled", detail: "Cancel it at the top of General.", last: true) { EmptyView() }
             } else if model.admin?.deletionCodeSent == true {
                 SettingsRow(label: "Confirmation code", detail: "Enter the 6-digit code we emailed you.", last: true) {
                     HStack(spacing: 6) {

@@ -384,6 +384,11 @@ public struct AccountBook {
         return activeConfig
     }
 
+    /// Forget every account of these servers and its token, without opening another.
+    public mutating func forget(servers: Set<URL>) {
+        for account in accounts where servers.contains(account.url) { remove(account.id) }
+    }
+
     private mutating func touch(_ id: String) {
         if let i = accounts.firstIndex(where: { $0.id == id }) { accounts[i].lastUsed = Date() }
         save()

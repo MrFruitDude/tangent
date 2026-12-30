@@ -284,10 +284,11 @@ async fn rev09_guests_and_repositories_without_code_access_are_refused() {
     let (s, _) = a.json("GET", CHANGES, None, &a.guest_token).await;
     assert_eq!(s, StatusCode::FORBIDDEN);
     a.ok("PUT", "/api/github/code-access", json!({"repo": "tangent-dev/tangent", "enabled": false})).await;
+    // Maya disconnects GitHub: with her own sign-in GitHub would decide instead.
+    a.store.with_conn(|c| c.execute("DELETE FROM integration_connections WHERE provider = 'github_user'", [])).unwrap();
     a.take();
     let (s, v) = a.json("GET", CHANGES, None, &a.maya_token).await;
-    assert_eq!(s, StatusCode::FORBIDDEN, "{v}");
-    assert!(v.to_string().contains("Code access is off"));
+    assert_eq!((s, &v["error"]["code"]), (StatusCode::FORBIDDEN, &json!("github_not_connected")), "{v}");
     let (s, _) = a.json("GET", "/api/github/pr/tangent-dev/tangent/40/blob?path=assets/logo.png&ref=cccccccccccccccccccccccccccccccccccccccc", None, &a.maya_token).await;
     assert_eq!(s, StatusCode::FORBIDDEN);
     assert!(a.take().is_empty(), "nothing goes to GitHub");

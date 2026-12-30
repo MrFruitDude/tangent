@@ -751,6 +751,10 @@ impl<'c> Resolver<'c> {
             "agent_identities" => Scope::NonGuest,
             // Which agents are in a team (agent_teams.rs): who sees the team, never guests.
             "agent_teams" => members_only(team("team_id").unwrap_or(Scope::NonGuest)),
+            // A pin on the workspace home names an issue or a project: it follows that, and stays
+            // kept from guests like the rest of that home (team_home.rs).
+            "home_resources" if s("team_id").is_none() && s("issue_id").is_some() => members_only(self.of_issue(s("issue_id"))?),
+            "home_resources" if s("team_id").is_none() && s("project_id").is_some() => members_only(self.project(s("project_id"))?),
             "users" | "favorites" | "custom_emoji" | "workspace" => Scope::All,
             // Personal settings: the audience (`user_id`) alone decides, guests' own included.
             "user_preferences" | "user_settings" => Scope::All,

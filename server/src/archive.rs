@@ -56,6 +56,13 @@ fn compact(row: &mut Value) {
 /// The caller applies exactly the same visibility rules as for the full bootstrap.
 pub(super) fn bootstrap(conn: &Connection) -> rusqlite::Result<Vec<Value>> {
     let mut rows = crate::compat::db::rows(conn, &ISSUES, "WHERE archived_at IS NULL", [])?;
+    rows.extend(references(conn)?);
+    Ok(rows)
+}
+
+/// Every archived issue as a compact row.
+pub(crate) fn references(conn: &Connection) -> rusqlite::Result<Vec<Value>> {
+    let mut rows = vec![];
     let mut stmt = conn.prepare(&format!("SELECT {FIELDS} FROM issues WHERE archived_at IS NOT NULL"))?;
     let names = stmt.column_names().into_iter().map(String::from).collect::<Vec<_>>();
     for item in stmt.query_map([], |r| Ok(row_to_json(&ISSUES, &names, r)))? {
@@ -69,18 +76,19 @@ pub(super) fn bootstrap(conn: &Connection) -> rusqlite::Result<Vec<Value>> {
 /// Only touch the outgoing copy. Mutation acknowledgments, catch-up and live
 /// broadcasts all carry the same projection without changing seq or audit history.
 pub(crate) fn project(ops: &mut [Op]) {
-    for op in ops {
-        if op.entity == "issues"
-            && let Some(row) = &mut op.data
-            && row["archived_at"].is_string()
-        {
-            if let Some(map) = row.as_object_mut() {
-                static INDEX: std::sync::LazyLock<std::collections::HashSet<&str>> = std::sync::LazyLock::new(|| FIELDS.split(',').collect());
-                map.retain(|key, _| INDEX.contains(key.as_str()));
-            }
-            compact(row);
-        }
+    ops.iter_mut().filter(|op| op.entity == "issues").filter_map(|op| op.data.as_mut()).for_each(refer);
+}
+
+/// An archived issue's row becomes its compact row; any other row stays as it is.
+pub(crate) fn refer(row: &mut Value) {
+    if !row["archived_at"].is_string() {
+        return;
     }
+    if let Some(map) = row.as_object_mut() {
+        static INDEX: std::sync::LazyLock<std::collections::HashSet<&str>> = std::sync::LazyLock::new(|| FIELDS.split(',').collect());
+        map.retain(|key, _| INDEX.contains(key.as_str()));
+    }
+    compact(row);
 }
 
 #[derive(Deserialize, Default)]

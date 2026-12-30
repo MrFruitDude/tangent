@@ -15,7 +15,9 @@ final class BoardUIState {
     /// When Space opened the peek; releasing it later than `holdThreshold` closes it again (hold to peek).
     @ObservationIgnored var peekOpenedAt: Date?
     /// What the pointer is over. Not observed: only the keyboard reads it.
-    @ObservationIgnored var hoveredIssueId: String?
+    @ObservationIgnored var hoveredIssueId: String? { didSet { if let id = hoveredIssueId, id != oldValue { onHover?(id) } } }
+    /// Fetches the issue under the pointer ahead of a click (set by `AppModel`).
+    @ObservationIgnored var onHover: ((String) -> Void)?
     @ObservationIgnored var hoveredProjectId: String?
 
     static let holdThreshold: TimeInterval = 0.35

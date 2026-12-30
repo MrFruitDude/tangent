@@ -138,11 +138,11 @@ async fn changes(State(st): State<CompatState>, headers: HeaderMap, Path((owner,
     let (pr, commits) = tokio::join!(rest(&st, &t, reqwest::Method::GET, &pr_path, None), rest_all(&st, &t, &commits_path));
     let pr = match pr {
         Ok(p) => p,
-        Err(e) => return e.response(),
+        Err(e) => return t.refused(&st, &e),
     };
     let mut commits = match commits {
         Ok(c) => c.iter().map(commit_json).collect::<Vec<_>>(),
-        Err(e) => return e.response(),
+        Err(e) => return t.refused(&st, &e),
     };
     commits.truncate(COMMITS_MAX);
     let head_sha = pr["head"]["sha"].as_str().unwrap_or_default().to_string();
@@ -174,7 +174,7 @@ async fn changes(State(st): State<CompatState>, headers: HeaderMap, Path((owner,
         Ok(d) => d,
         // GitHub answers 406 (or 422) when a diff is too large to render.
         Err(e) if matches!(e.status, Some(406 | 422)) => return error(StatusCode::UNPROCESSABLE_ENTITY, "GitHub: this diff is too large to show; open it on GitHub"),
-        Err(e) => return e.response(),
+        Err(e) => return t.refused(&st, &e),
     };
     // No `.gitattributes` (404) is the usual case: categories then come from file names alone.
     let gitattributes = attrs.ok().map(|(a, _)| String::from_utf8_lossy(&a).into_owned());
@@ -238,7 +238,7 @@ async fn blob(State(st): State<CompatState>, headers: HeaderMap, Path((owner, na
     let (pr, commits, files) = tokio::join!(rest(&st, &t, reqwest::Method::GET, &pr_path, None), rest_all(&st, &t, &commits_path), rest_all(&st, &t, &files_path));
     let (pr, commits, files) = match (pr, commits, files) {
         (Ok(p), Ok(c), Ok(f)) => (p, c, f),
-        (Err(e), _, _) | (_, Err(e), _) | (_, _, Err(e)) => return e.response(),
+        (Err(e), _, _) | (_, Err(e), _) | (_, _, Err(e)) => return t.refused(&st, &e),
     };
     let mut shas: Vec<String> = [&pr["head"]["sha"], &pr["base"]["sha"]].iter().filter_map(|v| v.as_str().map(str::to_string)).collect();
     for c in &commits {
@@ -264,7 +264,7 @@ async fn blob(State(st): State<CompatState>, headers: HeaderMap, Path((owner, na
             h.insert(header::CACHE_CONTROL, HeaderValue::from_static("private, max-age=300"));
             res
         }
-        Err(e) => e.response(),
+        Err(e) => t.refused(&st, &e),
     }
 }
 

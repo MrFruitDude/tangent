@@ -97,7 +97,7 @@ struct FollowSelectionButton: View {
         }
         .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
         .help("Subscribe to the selected issues, or edit who follows them")
-        .popover(isPresented: $editing, arrowEdge: .top) { FollowersEditor(issueIds: ids) }
+        .panelPopover(isPresented: $editing, edge: .top) { FollowersEditor(issueIds: ids) }
     }
 }
 

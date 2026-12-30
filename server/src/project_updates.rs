@@ -624,7 +624,7 @@ use axum::routing::get;
 use std::sync::Arc;
 
 /// Project fields the activity feed lists.
-pub const FEED_FIELDS: &[&str] = &["status", "lead_id", "start_date", "target_date", "member_ids", "priority", "team_ids", "name", "update_schedule"];
+pub const FEED_FIELDS: &[&str] = &["status", "lead_id", "start_date", "target_date", "member_ids", "agent_ids", "priority", "team_ids", "name", "update_schedule"];
 
 pub fn router(store: Arc<crate::Store>) -> Router {
     Router::new()

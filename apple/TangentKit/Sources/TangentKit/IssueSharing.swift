@@ -91,7 +91,7 @@ extension Workspace {
     /// Every share this replica holds: all of a team's shares for people who see it, my own for
     /// issues shared with me.
     public var issueShares: [IssueShare] {
-        indexed("issueShares") { rawRows(IssueShare.entity).values.compactMap(IssueShare.init(row:)) }
+        indexed("issueShares", on: [IssueShare.entity]) { rawRows(IssueShare.entity).values.compactMap(IssueShare.init(row:)) }
     }
 
     /// The direct shares of one issue, oldest first.

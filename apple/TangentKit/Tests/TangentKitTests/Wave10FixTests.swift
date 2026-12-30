@@ -168,22 +168,15 @@ private func draft(_ id: String, name: String, chat: String? = nil, updated: Str
     }
 }
 
-// MARK: 4. Chat tabs stay readable (AI-03)
+// MARK: 4. Chat titles stay readable (AI-03)
 
-@Test func chatTabsKeepAReadableWidthAndScroll() {
+@Test func chatTitlesAreNotCut() {
     var s = AgentChatState()
     s.ensureTab()
     s.chatStarted(id: "c1", title: "Find login bugs in the Safari build please")
     // Before the fix the label was cut at 22 characters ("Find login bugs in th…").
     #expect(s.tabs[0].label == "Find login bugs in the Safari build please")
     #expect(AgentTab(title: "  ").label == "New chat")
-    // Four tabs in a 400-point strip: each keeps its minimum (~12 characters) and the strip scrolls.
-    #expect(AgentTabLayout.width(available: 400, count: 4) == AgentTabLayout.minWidth)
-    #expect(AgentTabLayout.scrolls(available: 400, count: 4))
-    #expect(AgentTabLayout.minWidth >= 12 * 6.6 + 16 + 30)
-    // Two share the room; one stops at the maximum.
-    #expect(AgentTabLayout.width(available: 400, count: 2) == 199 && !AgentTabLayout.scrolls(available: 400, count: 2))
-    #expect(AgentTabLayout.width(available: 400, count: 1) == AgentTabLayout.maxWidth && !AgentTabLayout.scrolls(available: 400, count: 1))
 }
 
 // MARK: 5. Unread after the upgrade
@@ -243,12 +236,6 @@ private func draft(_ id: String, name: String, chat: String? = nil, updated: Str
     #expect(s.slashKey(.escape) == .passThrough)
     s.draft = "/we"
     #expect(s.slashMenu?.map(\.command) == ["weekly-bugs"])
-}
-
-// MARK: 7. One place for the GitHub account link
-
-@Test func connectedAccountsLiveOnlyInAccountSettings() {
-    #expect(PersonalSettingsLayout.Page.allCases.filter { PersonalSettingsLayout.shows(.connectedAccounts, on: $0) } == [.account])
 }
 
 // MARK: 8. GitHub repository lists are not for guests

@@ -85,6 +85,9 @@ public struct Document: Record {
     public var color: String?
     /// Markdown.
     public var body: String
+    /// The body is on the server but not in memory: `body` is empty and says nothing
+    /// (`Workspace+Details.swift`).
+    public var isTextMissing = false
     /// The page it sits under; nil for a top page.
     public var parentId: String?
     /// Where a top page lives (a sub-page's own columns are cleared: it lives with its top page).
@@ -110,11 +113,12 @@ public struct Document: Record {
         self.icon = row["icon"]?.string
         self.color = row["color"]?.string
         self.body = row["body"]?.string ?? ""
+        self.isTextMissing = row["body_ref"] != nil
         self.parentId = row["parent_id"]?.string
         self.place = DocumentPlace(row: row)
         self.cycleId = row["cycle_id"]?.string
         self.sortOrder = row["sort_order"]?.double ?? 0
-        self.creatorId = row["creator_id"]?.string
+        self.creatorId = Shared.id(row["creator_id"])
         self.createdAt = Dates.parse(row["created_at"]?.string) ?? Date()
         self.updatedAt = Dates.parse(row["updated_at"]?.string) ?? createdAt
         self.updatedBy = row["updated_by"]?.string

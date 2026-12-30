@@ -393,7 +393,7 @@ struct InboxListColumn: View {
                 actorMenu(ws)
                 Button { ui.displayOpen.toggle() } label: { inboxControl("sliders-horizontal", on: ui.displayOpen) }
                     .buttonStyle(.plain).help("Display options")
-                    .popover(isPresented: $ui.displayOpen, arrowEdge: .bottom) { InboxDisplayPanel().environment(app) }
+                    .panelPopover(isPresented: $ui.displayOpen) { InboxDisplayPanel().environment(app) }
             }
             .padding(.leading, 18).padding(.trailing, 10).frame(height: Tokens.headerHeight)
             .overlay(alignment: .bottom) { Rectangle().fill(Color.cSeparator).frame(height: Tokens.hairline) }
@@ -425,7 +425,7 @@ struct InboxListColumn: View {
                 actorMenu(ws)
                 Button { ui.displayOpen.toggle() } label: { RoundFace(glyph: "sliders-horizontal", on: options != InboxOptions()) }
                     .buttonStyle(.plain).help("Display options")
-                    .popover(isPresented: $ui.displayOpen, arrowEdge: .bottom) { InboxDisplayPanel().environment(app) }
+                    .panelPopover(isPresented: $ui.displayOpen) { InboxDisplayPanel().environment(app) }
                 Menu {
                     Button("Mark all as read") { ws.markAllRead() }
                     Button("Delete all read notifications", role: .destructive) { ws.deleteAllRead() }
@@ -698,41 +698,6 @@ struct InboxDisplayPanel: View {
                 toggle("Show unread first", o.unreadFirst) { v in ws.updateInboxOptions { $0.unreadFirst = v } }
                 toggle("Show snoozed", o.showSnoozed) { v in ws.updateInboxOptions { $0.showSnoozed = v } }
                 toggle("Priority tab", o.priorityTab) { v in ws.updateInboxOptions { $0.priorityTab = v } }
-                HStack {
-                    Text("Badge counts").font(.inter(13)).foregroundStyle(Color.cText2)
-                    Spacer()
-                    Picker("Badge counts", selection: Binding(get: { o.badge }, set: { b in ws.updateInboxOptions { $0.badge = b } })) {
-                        ForEach(InboxBadge.allCases, id: \.self) { Text($0.title).tag($0) }
-                    }
-                    .labelsHidden().pickerStyle(.menu).fixedSize()
-                }
-                .frame(height: 28)
-                HStack {
-                    Text("Priority types").font(.inter(13)).foregroundStyle(Color.cText2)
-                    Spacer()
-                    Menu("\(o.priorityKinds.count) chosen") { InboxMenuItems(nodes: app.priorityTabMenu().children ?? []) }
-                        .menuStyle(.button).fixedSize()
-                }
-                .frame(height: 28)
-            }
-            Divider()
-            VStack(alignment: .leading, spacing: 8) {
-                Text("Display properties").font(.inter(12.5, .medium)).foregroundStyle(Color.cText2)
-                FlowLayout(spacing: 6) {
-                    ForEach(InboxField.allCases, id: \.self) { field in
-                        let on = o.fields.contains(field)
-                        Button {
-                            ws.updateInboxOptions { if on { $0.fields.remove(field) } else { $0.fields.insert(field) } }
-                        } label: {
-                            Text(field.title).font(.inter(12.5)).foregroundStyle(on ? Color.cText : Color.cText3)
-                                .padding(.horizontal, 9).frame(height: 24)
-                                .background(Capsule().fill(on ? Color.cSelected : Color.clear))
-                                .overlay(Capsule().strokeBorder(Color.cBorder, lineWidth: 1))
-                                .contentShape(Capsule())
-                        }
-                        .buttonStyle(.plain)
-                    }
-                }
             }
             if o != InboxOptions() {
                 HStack {
@@ -860,7 +825,7 @@ struct RemindMeMenu: View {
             .foregroundStyle(Color.cText2)
         }
         .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
-        .popover(isPresented: $custom, arrowEdge: .bottom) {
+        .panelPopover(isPresented: $custom) {
             VStack(alignment: .leading, spacing: 12) {
                 Text(existing == nil ? "Remind me…" : "Reschedule reminder…").font(.inter(14, .semibold)).foregroundStyle(Color.cText)
                 NaturalTimeField(text: $text) { ws.setReminder(on: target, at: $0); custom = false }

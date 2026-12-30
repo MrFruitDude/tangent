@@ -6,6 +6,7 @@ import Foundation
 extension Automation {
     func areaVerb(_ command: String, _ arg: String) async -> String? {
         let handlers: [(String, String) async -> String?] = [
+            { await self.menusVerb($0, $1) },  // Automation+Menus.swift (menus, pickers and popovers)
             { await self.documentsVerb($0, $1) },
             { await self.lookWorkVerb($0, $1) },  // Automation+LookWork.swift (look pass: work)
             { await self.lookLocalVerb($0, $1) },  // Automation+LookLocal.swift (look pass round 2: local)
@@ -41,12 +42,15 @@ extension Automation {
             { await self.subTeamsVerb($0, $1) },
             { await self.inboxVerb($0, $1) },
             { await self.searchVerb($0, $1) },
+            { await self.backgroundVerb($0, $1) },  // Automation+Background.swift
+            { self.accessibilityVerb($0, $1) },  // Automation+Accessibility.swift
             { await self.boardVerb($0, $1) },
             { await self.projectPageVerb($0, $1) },
             { await self.initiativesVerb($0, $1) },
             { await self.initiativeTreeVerb($0, $1) },
             { await self.lifecycleVerb($0, $1) },
             { await self.savedViewsVerb($0, $1) },
+            { await self.viewEditorVerb($0, $1) },  // Automation+ViewEditor.swift
             { await self.commentsVerb($0, $1) },
             { await self.keyboardNavVerb($0, $1) },
             { await self.editorBlocksVerb($0, $1) },

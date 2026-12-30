@@ -198,8 +198,8 @@ struct ImportSettings: View {
             } else if model.plan != nil {
                 ImportWizard()
             } else {
-                Text("Import / Export").font(.inter(22, .semibold)).foregroundStyle(Color.cText).padding(.bottom, 6)
-                Text("Bring a team's issues in from another tool. Imported issues are labelled Imported, nobody is notified, and an import can be undone for \(model.undoDays) days.")
+                Text("Data").font(.inter(22, .semibold)).foregroundStyle(Color.cText).padding(.bottom, 6)
+                Text("Bring issues in from another tool, or download a copy. Nobody is notified about imported issues, and an import can be undone for \(model.undoDays) days.")
                     .font(.inter(12.5)).foregroundStyle(Color.cText3).padding(.bottom, 24).fixedSize(horizontal: false, vertical: true)
                 if let e = model.error { Text(e).font(.inter(12.5)).foregroundStyle(Color(hexString: "#E5484D")).padding(.bottom, 12) }
                 if model.imports.contains(where: { $0.status != "review" }) { recent(model) }
@@ -270,7 +270,7 @@ private struct ImportRow: View {
 
 // MARK: The guided steps
 
-private struct ImportWizard: View {
+struct ImportWizard: View {
     @Environment(AppModel.self) private var app
     @State private var picking = false
 
@@ -542,7 +542,7 @@ private struct ImportWizard: View {
     @ViewBuilder private func githubRepos(_ plan: ImportPlan) -> some View {
         let installs = app.workspace.githubInstallations.values.filter { !$0.suspended }.sorted { $0.accountLogin < $1.accountLogin }
         if installs.isEmpty {
-            Text("The GitHub App is not installed on any organisation yet: install it from Settings › Integrations, or enter repositories and a personal token below.")
+            Text("The GitHub App is not installed on any organisation yet: install it from Settings › Advanced › Other services, or enter repositories and a personal token below.")
                 .font(.inter(12.5)).foregroundStyle(Color.cText3).fixedSize(horizontal: false, vertical: true)
         } else {
             VStack(alignment: .leading, spacing: 6) {

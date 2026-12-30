@@ -42,9 +42,45 @@ extension Automation {
             do { try png.write(to: URL(fileURLWithPath: parts[1])); return "ok" }
             catch { return "error could not save preview" }
         case "pdrag": return await pointerDrag(arg)
+        case "bdrag": return await boardCardDrag(arg)
         case "pclick": return await pointerClick(arg)
         default: return nil
         }
+    }
+
+    /// `bdrag <ID>|<column>[|<fraction down>][|cmd][|hold=<png>]`: drags a card with real pointer
+    /// events in Tangent's own window; `hold` photographs the window before letting go.
+    private func boardCardDrag(_ arg: String) async -> String {
+        let p = arg.split(separator: "|").map(String.init)
+        guard p.count >= 2, let drag = BoardDrag.latest, let window = NSApp.windows.first(where: { $0.isVisible && $0.contentView != nil && $0.canBecomeMain }) else { return "error usage: bdrag <ID>|<column>" }
+        let ws = app.workspace
+        guard let issue = ws.issues.values.first(where: { ws.identifier($0).lowercased() == p[0].lowercased() }), let card = drag.cards[issue.id] else { return "error card not on screen" }
+        guard let section = app.sections.first(where: { $0.title.lowercased() == p[1].lowercased() }), let zone = drag.zones.first(where: { $0.key.section == section.id }) else { return "error no column" }
+        let height = window.contentView!.bounds.height
+        func flip(_ q: CGPoint) -> NSPoint { NSPoint(x: q.x, y: height - q.y) }
+        let from = CGPoint(x: card.frame.minX + 120, y: card.frame.minY + 14)
+        let down = p.dropFirst(2).compactMap(Double.init).first ?? 0.3
+        let to = CGPoint(x: zone.value.minX + 130, y: zone.value.minY + 60 + (zone.value.height - 60) * down)
+        InAppPointer.driving = true
+        defer { InAppPointer.driving = false }
+        InAppDrag.post(.leftMouseDown, flip(from), window)
+        for i in 1...16 {
+            try? await Task.sleep(for: .milliseconds(25))
+            let t = Double(i) / 16
+            InAppDrag.post(.leftMouseDragged, flip(CGPoint(x: from.x + (to.x - from.x) * t, y: from.y + (to.y - from.y) * t)), window)
+        }
+        try? await Task.sleep(for: .milliseconds(300))
+        if p.contains("cmd") { drag.holdCommand(app) }
+        let seen = "active=\(drag.active) target=\(drag.target.map { "\($0.zone.section) before=\($0.before.flatMap { ws.issues[$0] }.map(ws.identifier) ?? "end") places=\($0.places)" } ?? "-")"
+        var shot = ""
+        if let path = p.first(where: { $0.hasPrefix("hold=") }) {
+            try? await Task.sleep(for: .milliseconds(200))
+            shot = " shot=" + (await boardVerb("selfshot", String(path.dropFirst(5))) ?? "-")
+        }
+        InAppDrag.post(.leftMouseUp, flip(to), window)
+        try? await Task.sleep(for: .milliseconds(300))
+        let after = app.workspace.issues[issue.id]
+        return "ok \(seen)\(shot) now=\(after.flatMap { ws.states[$0.stateId]?.name } ?? "-") priority=\(after.map { "\($0.priority)" } ?? "-") active=\(drag.active)"
     }
 
     private func pointerDrag(_ arg: String) async -> String {

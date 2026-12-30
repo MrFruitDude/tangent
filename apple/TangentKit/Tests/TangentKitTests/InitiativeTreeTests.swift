@@ -190,23 +190,3 @@ private func treeFixture() throws -> Workspace {
     """.utf8))
     #expect(ws.pendingChanges("mac", activity: activity) == [InitiativeChange(field: "status", from: "active", to: "done")])
 }
-
-@Test func theInitiativeGraphGivesEachProjectAWeeklyCompletedShare() throws {
-    var cal = Calendar(identifier: .iso8601)
-    cal.timeZone = TimeZone(identifier: "UTC")!
-    let d = { (s: String) in ISO8601DateFormatter().date(from: s)! }
-    let events: [String: [ProgressEvent]] = [
-        "a": [ProgressEvent(issueId: "1", at: d("2026-11-02T10:00:00Z"), inScope: true),
-              ProgressEvent(issueId: "2", at: d("2026-11-02T10:00:00Z"), inScope: true),
-              ProgressEvent(issueId: "1", at: d("2026-11-10T10:00:00Z"), inScope: true, completed: true)],
-        "b": [ProgressEvent(issueId: "3", at: d("2026-11-09T10:00:00Z"), inScope: true),
-              ProgressEvent(issueId: "3", at: d("2026-11-17T10:00:00Z"), inScope: true, completed: true)],
-    ]
-    let curves = InitiativeGraph.curves(events, now: d("2026-11-20T00:00:00Z"), calendar: cal)
-    #expect(curves.map(\.projectId) == ["a", "b"])
-    #expect(curves[0].points.map(\.completed) == [0, 0.5, 0.5])
-    #expect(curves[1].points.map(\.completed) == [0, 0, 1], "a project starts at 0 on the shared axis")
-    #expect(curves[0].points.map(\.week) == curves[1].points.map(\.week))
-    let hover = InitiativeGraph.values(curves, at: d("2026-11-11T00:00:00Z"))
-    #expect(hover.map(\.projectId) == ["a", "b"] && hover.map(\.completed) == [0.5, 0])
-}

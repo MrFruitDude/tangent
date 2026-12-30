@@ -1,7 +1,7 @@
 import SwiftUI
 import TangentKit
 
-/// The agent beyond one chat (server: `server/src/agent/`): chat tabs with unread and busy marks
+/// The agent beyond one chat (server: `server/src/agent/`): open chats with unread and busy marks
 /// (AI-03), history with chats about the page on screen first (AI-04, in `AgentHistoryList`),
 /// personal and team skills with `/command` (AI-08..10), the agent as the new-tab home (AI-14),
 /// the project composer (AI-59) and chat search in the command menu (AI-61).
@@ -34,6 +34,14 @@ extension AgentChatModel {
 
     /// The owner has seen `id` (its tab loses the unread mark, here and on their other devices).
     func markRead(_ id: String, _ app: AppModel) async {
+        #if os(macOS)
+        if LocalAgentChat.isLocal(id) {
+            guard open else { return }
+            LocalAgentCenter.shared.markRead(id)
+            if let i = chats.firstIndex(where: { $0.id == id }) { chats[i].unread = false }
+            return
+        }
+        #endif
         guard open, let c = app.sync.config else { return }
         if (try? await AgentAPI.markRead(c, chat: id)) != nil, let i = chats.firstIndex(where: { $0.id == id }) { chats[i].unread = false }
     }
@@ -57,7 +65,12 @@ extension AgentChatModel {
             state.searchQuery = ""; state.searchHits = []; return
         }
         try? await Task.sleep(for: .milliseconds(180))
-        guard !Task.isCancelled, let hits = try? await AgentAPI.searchChats(c, q) else { return }
+        guard !Task.isCancelled else { return }
+        var hits = (try? await AgentAPI.searchChats(c, q)) ?? []
+        guard !Task.isCancelled else { return }
+        #if os(macOS)
+        hits = LocalAgentCenter.shared.list(app).filter { $0.matches(q) }.map(\.chat) + hits
+        #endif
         state.searchQuery = q
         state.searchHits = hits
     }
@@ -276,100 +289,6 @@ struct AgentSkillForm: Equatable {
 // MARK: - Panel pieces (macOS)
 
 #if os(macOS)
-/// The open chats as tabs in the panel's toolbar (AI-03). Tabs share the width but stay wide
-/// enough for about 12 characters (`AgentTabLayout`); when they don't fit, the strip scrolls
-/// sideways and keeps the active tab in view. Each tab's tooltip is its full title.
-struct AgentTabStrip: View {
-    @Environment(AppModel.self) private var app
-
-    var body: some View {
-        let model = AgentChatModel.shared
-        GeometryReader { geo in
-            let width = CGFloat(AgentTabLayout.width(available: geo.size.width, count: model.state.tabs.count))
-            ScrollViewReader { proxy in
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: CGFloat(AgentTabLayout.spacing)) {
-                        ForEach(Array(model.state.tabs.enumerated()), id: \.element.id) { i, tab in
-                            AgentTabButton(tab: tab, index: i, active: i == model.state.activeTab, flags: model.state.flags(i), closable: model.state.tabs.count > 1)
-                                .frame(width: width)
-                                .id(tab.id)
-                        }
-                    }
-                    .frame(height: geo.size.height)
-                }
-                .onChange(of: model.state.activeTab, initial: true) { _, i in
-                    if model.state.tabs.indices.contains(i) { proxy.scrollTo(model.state.tabs[i].id) }
-                }
-            }
-        }
-        .frame(maxWidth: .infinity)
-    }
-}
-
-struct AgentTabButton: View {
-    @Environment(AppModel.self) private var app
-    let tab: AgentTab
-    let index: Int
-    let active: Bool
-    let flags: AgentTabFlags
-    let closable: Bool
-    @State private var hover = false
-
-    var body: some View {
-        let model = AgentChatModel.shared
-        HStack(spacing: 5) {
-            if flags.busy {
-                ProgressView().controlSize(.mini).frame(width: 10, height: 10)
-            } else if tab.projectDraftId != nil {
-                Glyph(name: "box", size: 11).foregroundStyle(Color.cText3)
-            }
-            Text(tab.label).font(.inter(12, active ? .medium : .regular)).foregroundStyle(active ? Color.cText : Color.cText2).lineLimit(1).truncationMode(.tail)
-            Spacer(minLength: 0)
-            if flags.unread {
-                Circle().fill(Color.cAccent).frame(width: 6, height: 6).help("New answer")
-            }
-            if closable, hover || active {
-                Button { Task { await model.closeTab(index, app) } } label: { Glyph(name: "x", size: 10).foregroundStyle(Color.cText3) }
-                    .buttonStyle(.plain).help("Close tab")
-            }
-        }
-        .padding(.horizontal, 8).frame(height: 26)
-        .background(RoundedRectangle(cornerRadius: 6).fill(active ? Color.cSelected : hover ? Color.cHover : .clear))
-        .contentShape(Rectangle())
-        .onTapGesture { Task { await model.selectTab(index, app) } }
-        .onHover { hover = $0 }
-        .help(tab.title)
-    }
-}
-
-/// "…" in the panel header: save the chat as a skill, or start a project with the agent.
-struct AgentChatMoreMenu: View {
-    @Environment(AppModel.self) private var app
-
-    var body: some View {
-        let model = AgentChatModel.shared
-        let ws = app.workspace
-        Menu {
-            Button("Save chat as a skill") { Task { await model.askToSaveAsSkill(teamKey: nil, app) } }
-                .disabled(model.chat == nil || model.working)
-            let teams = ws.sortedTeams.filter { ws.mayManageAgentSkills(team: $0.id) }
-            if !teams.isEmpty {
-                Menu("Save chat as a team skill") {
-                    ForEach(teams) { t in Button(t.name) { Task { await model.askToSaveAsSkill(teamKey: t.key, app) } } }
-                }
-                .disabled(model.chat == nil || model.working)
-            }
-            Divider()
-            Button("Create project with agent") { Task { await model.composeProject(app) } }
-            Button("Manage skills") { model.close(); app.go(.settings(.agentPersonal)); app.settingsScrollTarget = "skills" }
-        } label: {
-            Glyph(name: "ellipsis", size: 15).foregroundStyle(Color.cText2).frame(width: 28, height: 28).contentShape(Rectangle())
-        }
-        .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
-        .help("More")
-    }
-}
-
 /// Above the composer while a `/command` is typed: the skills it can mean (AI-10).
 struct AgentSlashMenu: View {
     var body: some View {
@@ -377,8 +296,9 @@ struct AgentSlashMenu: View {
         if let list = model.state.slashMenu, let typed = AgentSkillRules.typedCommand(model.draft) {
             let highlighted = model.state.slashHighlighted
             VStack(alignment: .leading, spacing: 0) {
-                Text(list.isEmpty ? "No skills match /\(typed)" : "Skills · ↑↓ to choose, Return to pick, Esc to close").font(.inter(11, .medium)).foregroundStyle(Color.cText3)
-                    .padding(.horizontal, 10).padding(.top, 8).padding(.bottom, 4)
+                if list.isEmpty {
+                    Text("No skills match /\(typed)").font(.inter(12)).foregroundStyle(Color.cText3).padding(.horizontal, 10).padding(.top, 8).padding(.bottom, 4)
+                }
                 ForEach(Array(list.enumerated()), id: \.element.id) { i, s in
                     Button { model.state.pickSlash(s); model.focusRequest += 1 } label: {
                         HStack(spacing: 8) {
@@ -395,7 +315,7 @@ struct AgentSlashMenu: View {
                     .buttonStyle(.plain)
                 }
             }
-            .padding(.bottom, 4)
+            .padding(.vertical, 4)
             .background(Color.cPanelRaised, in: RoundedRectangle(cornerRadius: 9))
             .overlay(RoundedRectangle(cornerRadius: 9).strokeBorder(Color.cBorder, lineWidth: 1))
         }

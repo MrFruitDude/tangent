@@ -38,6 +38,16 @@ pub fn available_families(store: &Store) -> Vec<String> {
     providers::FAMILIES.iter().filter(|f| connection_for(store, f).ok().flatten().is_some()).map(|f| f.to_string()).collect()
 }
 
+/// Whether any model can answer here: a connection that is on, or the operator's default.
+pub fn ready(c: &rusqlite::Connection) -> rusqlite::Result<bool> {
+    for family in providers::FAMILIES {
+        if providers::enabled_for(c, family)?.is_some() {
+            return Ok(true);
+        }
+    }
+    Ok(providers::server_default().is_some())
+}
+
 /// Resolve the workspace's coding model choice (or `choice`) to a model and a connection.
 pub fn resolve(store: &Store, choice: Option<&str>) -> Result<Resolved, String> {
     let choice = choice.map(str::to_string).unwrap_or_else(|| store.with_conn(catalog::coding_model));

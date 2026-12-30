@@ -10,7 +10,7 @@ struct AgentBlob: View {
     var body: some View {
         let look = look ?? AgentLook()
         let ink: Color = AgentLook.darkInk(on: color) ? .black : .white
-        Canvas { context, canvas in
+        Canvas { @Sendable [color, size] context, canvas in
             context.scaleBy(x: canvas.width / 100, y: canvas.height / 100)
             var head = context
             head.turn(look.tilt, around: CGPoint(x: 50, y: 70))
@@ -34,7 +34,7 @@ struct AgentBlob: View {
         .clipShape(RoundedRectangle(cornerRadius: size * 0.28))
     }
 
-    private static let head = Path { p in
+    private nonisolated static let head = Path { p in
         p.move(to: CGPoint(x: 95, y: 53.33))
         p.addCurve(to: CGPoint(x: 50, y: 10), control1: CGPoint(x: 95, y: 29.4), control2: CGPoint(x: 74.85, y: 10))
         p.addCurve(to: CGPoint(x: 5, y: 53.33), control1: CGPoint(x: 25.15, y: 10), control2: CGPoint(x: 5, y: 29.4))

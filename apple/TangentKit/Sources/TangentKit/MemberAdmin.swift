@@ -161,8 +161,8 @@ public enum MemberRules {
     /// owners and admins.
     public static func seesFullMemberList(_ me: User?) -> Bool { seesWorkspaceWide(me) }
 
-    /// Where Settings opens for `me`: Teams, or Preferences for a guest.
-    public static func settingsHome(_ me: User?) -> String { seesWorkspaceWide(me) ? "teams" : "preferences" }
+    /// Where Settings opens: my Preferences, for everyone.
+    public static func settingsHome(_ me: User?) -> String { "preferences" }
 
     /// The badge next to a person's name on their profile: their state when they can't sign in
     /// (MEM-04: a suspended person's profile stays viewable), or Guest.

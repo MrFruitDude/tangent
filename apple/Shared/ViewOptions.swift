@@ -461,7 +461,7 @@ struct FilterChips: View {
                             if let label = preset ?? (t.value.isEmpty ? nil : t.value) {
                                 Button { editing = i } label: { Text(label).foregroundStyle(Color.cText).lineLimit(1) }
                                     .buttonStyle(.plain)
-                                    .popover(isPresented: Binding(get: { editing == i }, set: { if !$0 { editing = nil } }), arrowEdge: .bottom) {
+                                    .panelPopover(isPresented: Binding(get: { editing == i }, set: { if !$0 { editing = nil } })) {
                                         FilterPanel(initialField: c.field)
                                     }
                             }
@@ -504,8 +504,10 @@ struct FilterChips: View {
                     Text("Clear").font(.inter(12.5)).foregroundStyle(Color.cText3).padding(.horizontal, 6)
                 }
                 .buttonStyle(.plain)
-                if case .view = app.destination {} else if case .search = app.destination {} else if app.projectViewId != nil {} else {
-                    SaveViewButton().padding(.leading, 4)
+                // A view being made has its own button, and a saved one shows Save once it changed.
+                switch app.destination {
+                case .view, .newView, .search: EmptyView()
+                default: if app.projectViewId == nil { SaveViewButton().padding(.leading, 4) }
                 }
             }
             .padding(.horizontal, Tokens.panelInset)
@@ -524,18 +526,7 @@ struct DisplayPanel: View {
         VStack(alignment: .leading, spacing: 14) {
             HStack(spacing: 6) {
                 ForEach(ViewLayout.allCases, id: \.self) { layout in
-                    Button { app.setLayout(layout) } label: {
-                        VStack(spacing: 4) {
-                            Glyph(name: layout == .list ? "list" : "ribbon.board", size: 16)
-                            Text(layout.title).font(.inter(12))
-                        }
-                        .foregroundStyle(d.layout == layout ? Color.cText : Color.cText3)
-                        .frame(maxWidth: .infinity).frame(height: 52)
-                        .background(RoundedRectangle(cornerRadius: 7).fill(d.layout == layout ? Color.cSelected : Color.clear))
-                        .overlay(RoundedRectangle(cornerRadius: 7).strokeBorder(Color.cBorder, lineWidth: 1))
-                        .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
+                    DisplayLayoutButton(title: layout.title, glyph: layout == .list ? "list" : "ribbon.board", on: d.layout == layout) { app.setLayout(layout) }
                 }
             }
             VStack(spacing: 8) {
@@ -574,16 +565,9 @@ struct DisplayPanel: View {
                 FlowLayout(spacing: 6) {
                     ForEach(DisplayField.allCases, id: \.self) { field in
                         let on = d.fields.contains(field)
-                        Button {
+                        DisplayChip(title: field.title, on: on) {
                             if on { app.display.fields.removeAll { $0 == field } } else { app.display.fields.append(field) }
-                        } label: {
-                            Text(field.title).font(.inter(12.5)).foregroundStyle(on ? Color.cText : Color.cText3)
-                                .padding(.horizontal, 9).frame(height: 24)
-                                .background(Capsule().fill(on ? Color.cSelected : Color.clear))
-                                .overlay(Capsule().strokeBorder(Color.cBorder, lineWidth: 1))
-                                .contentShape(Capsule())
                         }
-                        .buttonStyle(.plain)
                     }
                 }
             }
@@ -615,25 +599,86 @@ struct DisplayPanel: View {
     }
 
     private func option<T: Hashable>(_ title: String, selection: Binding<T>, cases: [T], label: @escaping (T) -> String) -> some View {
+        DisplayOption(title: title, selection: selection, cases: cases, label: label)
+    }
+
+    private func toggle(_ title: String, _ on: Binding<Bool>) -> some View { DisplayToggle(title: title, on: on) }
+}
+
+// The rows of a display panel, for issues here and for projects (ProjectViewsUI.swift).
+
+struct DisplayLayoutButton: View {
+    let title: String
+    let glyph: String
+    let on: Bool
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            VStack(spacing: 4) {
+                Glyph(name: glyph, size: 16)
+                Text(title).font(.inter(12))
+            }
+            .foregroundStyle(on ? Color.cText : Color.cText3)
+            .frame(maxWidth: .infinity).frame(height: 52)
+            .background(RoundedRectangle(cornerRadius: 7).fill(on ? Color.cSelected : Color.clear))
+            .overlay(RoundedRectangle(cornerRadius: 7).strokeBorder(Color.cBorder, lineWidth: 1))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(on ? .isSelected : [])
+    }
+}
+
+struct DisplayOption<T: Hashable>: View {
+    let title: String
+    @Binding var selection: T
+    let cases: [T]
+    let label: (T) -> String
+
+    var body: some View {
         HStack {
             Text(title).font(.inter(13)).foregroundStyle(Color.cText2)
             Spacer()
-            Picker(title, selection: selection) {
+            Picker(title, selection: $selection) {
                 ForEach(cases, id: \.self) { Text(label($0)).tag($0) }
             }
             .labelsHidden().pickerStyle(.menu).fixedSize()
         }
         .frame(height: 28)
     }
+}
 
-    private func toggle(_ title: String, _ on: Binding<Bool>) -> some View {
+struct DisplayToggle: View {
+    let title: String
+    @Binding var on: Bool
+
+    var body: some View {
         HStack {
             // The switch reads the title; the text is for the eye only (round 7: read twice).
             Text(title).font(.inter(13)).foregroundStyle(Color.cText2).accessibilityHidden(true)
             Spacer()
-            Toggle(title, isOn: on).labelsHidden().toggleStyle(.tangentSwitch).controlSize(.mini)
+            Toggle(title, isOn: $on).labelsHidden().toggleStyle(.tangentSwitch).controlSize(.mini)
         }
         .frame(height: 24)
+    }
+}
+
+struct DisplayChip: View {
+    let title: String
+    let on: Bool
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Text(title).font(.inter(12.5)).foregroundStyle(on ? Color.cText : Color.cText3)
+                .padding(.horizontal, 9).frame(height: 24)
+                .background(Capsule().fill(on ? Color.cSelected : Color.clear))
+                .overlay(Capsule().strokeBorder(Color.cBorder, lineWidth: 1))
+                .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(on ? .isSelected : [])
     }
 }
 

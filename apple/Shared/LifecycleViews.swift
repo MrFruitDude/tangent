@@ -136,6 +136,8 @@ extension AppModel {
                                           "unit": .string(draft.unit.rawValue), "due_in_days": draft.due.map { .number(Double($0)) } ?? .null,
                                           "starts_on": .string(Workspace.day(draft.startsOn, calendar: ws.teamCalendar(draft.teamId)))])
             LifecycleUI.shared.show("Recurring issue updated")
+        } else if let issueId = draft.issueId, ws.issues[issueId]?.isTextMissing == true {
+            withFullText(issueId) { [self] in if ws.issues[issueId]?.isTextMissing == false { saveRecurring(draft) } }
         } else if let issueId = draft.issueId, let issue = ws.issues[issueId] {
             let id = ws.createRecurring(teamId: issue.teamId, title: issue.title, description: issue.description, every: draft.every, unit: draft.unit,
                                         startsOn: Workspace.day(draft.startsOn, calendar: ws.teamCalendar(draft.teamId)), dueInDays: draft.due, priority: issue.priority, assigneeId: issue.assigneeId,
@@ -619,9 +621,14 @@ struct TrashedIssueView: View {
             .background(Color.cPanelRaised, in: RoundedRectangle(cornerRadius: 8))
             .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Color.cBorder, lineWidth: 1))
             Text(issue.title).font(.inter(24, .semibold)).foregroundStyle(Color.cText3).padding(.top, 28)
-            Text(issue.description.isEmpty ? "No description" : issue.description).font(.inter(14.5)).foregroundStyle(Color.cText3).padding(.top, 14)
+            if issue.isTextMissing, issue.archivedAt == nil {
+                DetailPlaceholder(ref: .issue(issue.id)).padding(.top, 18)
+            } else {
+                Text(issue.description.isEmpty ? "No description" : issue.description).font(.inter(14.5)).foregroundStyle(Color.cText3).padding(.top, 14)
+            }
             Spacer()
         }
+        .holdsDetail(.issue(issue.id))
         .padding(.horizontal, 56).padding(.vertical, 36)
         .frame(maxWidth: 820, alignment: .leading).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
     }

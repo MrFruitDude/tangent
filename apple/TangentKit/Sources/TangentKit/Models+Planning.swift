@@ -108,11 +108,21 @@ public struct Project: Record {
     public var updateStaleness: UpdateStaleness?
     /// The project's own reminder schedule; nil follows the workspace's.
     public var updateSchedule: UpdateSchedule?
+    /// One line under the name. This and the next two are nil on a server from before them
+    /// (`ProjectPlace.swift`).
+    public var summary: String?
+    /// AGENTS.md: what every agent that works here is told.
+    public var agentInstructions: String?
+    /// Agents that joined: profiles (`AgentIdentity`) and installed agents' users.
+    public var agentIds: [String]?
 
     public init?(row: Row) {
         guard let id = row["id"]?.string, let name = row["name"]?.string else { return nil }
         self.id = id
         self.name = name
+        self.summary = row["summary"].map { $0.string ?? "" }
+        self.agentInstructions = row["agent_instructions"].map { $0.string ?? "" }
+        self.agentIds = row["agent_ids"].map { $0.array?.compactMap(\.string) ?? [] }
         self.health = row["health"]?.string.flatMap(ProjectHealth.init(rawValue:))
         self.lastUpdateAt = Dates.parse(row["last_update_at"]?.string)
         self.updateStaleness = row["update_staleness"]?.string.flatMap(UpdateStaleness.init(rawValue:))

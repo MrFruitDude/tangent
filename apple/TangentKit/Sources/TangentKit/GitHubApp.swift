@@ -132,22 +132,6 @@ public enum GitHubSettingsAccess {
     }
 }
 
-/// Where my personal settings live. The connected accounts (my GitHub account) are under
-/// Account only in one place (Account › Connected accounts).
-public enum PersonalSettingsLayout {
-    public enum Page: String, CaseIterable, Sendable { case account, preferences }
-    public enum Section: String, Sendable { case profile, email, connectedAccounts, leaveWorkspace, accountPreferences, notifications, defaultHome }
-
-    public static func sections(_ page: Page) -> [Section] {
-        switch page {
-        case .account: [.profile, .email, .connectedAccounts, .leaveWorkspace]
-        case .preferences: [.accountPreferences, .notifications, .defaultHome]
-        }
-    }
-
-    public static func shows(_ section: Section, on page: Page) -> Bool { sections(page).contains(section) }
-}
-
 /// One registered GitHub App. Secrets never come back from the server.
 public struct GitHubHost: Decodable, Equatable, Sendable, Identifiable {
     public enum Kind: String, CaseIterable, Sendable {

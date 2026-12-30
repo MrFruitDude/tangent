@@ -157,6 +157,7 @@ pub fn router_shared(store: Arc<Store>, config: Arc<AuthConfig>) -> Router {
         .route("/api/account/email/confirm", post(crate::account::confirm_email))
         .route("/api/account/identities", get(crate::account::list_identities))
         .route("/api/account/identities/github", post(crate::account::start_github))
+        .route("/api/account/identities/github/token", post(crate::account::github_token::connect))
         .route("/api/account/identities/github/setup", post(crate::account::github_setup::begin))
         .route("/account/identities/github/setup", get(crate::account::github_setup::page))
         .route("/account/identities/github/registered", get(crate::account::github_setup::registered))

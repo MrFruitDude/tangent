@@ -17,9 +17,10 @@ with no plug-in or bridge. The same connection puts [several agents on one task]
 
 ## Connect an agent
 
-In **Settings → Integrations → Tangent MCP**, choose **Copy setup prompt** and paste it into
-your coding agent. Expand **Review prompt and connection** to inspect the exact text or copy the
-workspace URL separately. Use a trusted HTTPS connection or a local loopback server. A loopback
+In **Settings → Connectors → Coding agents**, pick Claude Code, Codex or Cursor and paste the one
+command it shows into your terminal. Your browser opens to sign in. Or choose **Copy prompt for
+your agent** and paste it into any agent: it adds the connection and both skills by itself.
+**Another** shows the address for other clients. Use a trusted HTTPS connection or a local loopback server. A loopback
 address must work on the computer that runs the MCP client or its hub.
 
 The prompt includes two installable skills, [Tangent issues](../../server/src/skills/tangent-issues.md)
@@ -39,8 +40,8 @@ Clients that can sign in need only the address. Open your server's address in a 
 these commands with it filled in.
 
 ```sh
-claude mcp add --transport http tangent https://HOST/mcp    # then type /mcp in Claude Code and sign in
-codex mcp add tangent --url https://HOST/mcp                # opens the sign-in page
+claude mcp add --transport http --scope user tangent https://HOST/mcp && claude mcp login tangent
+codex mcp add tangent --url https://HOST/mcp    # opens the sign-in page itself
 ```
 
 On the page you sign in with your email. A server that sends no email asks for a token instead.
@@ -298,10 +299,19 @@ When a name matches more than one record, the tool fails and lists the matches w
 | `get_document` | One document with its Markdown `content`, `revision`, place, parent and sub-pages | `document` (id, or exact title) |
 | `create_document` | Create a page | `title`, `content`?, `icon`? (one emoji), and exactly one of `team`, `project`, `initiative`, `issue`, `parent` or `workspace: true` |
 | `update_document` | Change a page's title, text or icon. `content` replaces the whole text and needs the `revision` you read; what someone else changed since is kept | `document`, `title`?, `content`? with `revision`, `icon`? |
+| `list_views` | Saved views you can see, with kind, owner, team and who sees each. Someone else's personal view is never listed, not even for an admin | `kind`? (`issues` or `projects`), `team`? |
+| `get_view` | One saved view: its `filters` and `display`, and the issues or projects it lists right now, as you see them (`count` is all of them) | `view` (id or name), `limit`? (default 25, at most 100) |
+| `create_view` | Save a view. Only its owner sees it unless `visible_to` is `everyone`: its team, or the workspace without one | `name`, `kind`? (default `issues`; fixed afterwards), `description`?, `visible_to`? (`me` or `everyone`), `team`?, `filters`?, `display`? |
+| `update_view` | Change a saved view; only the fields you pass change. `filters` replaces the filters, `display` changes the keys you pass | `view`, then any of the `create_view` fields except `kind` |
 | `list_releases` | Releases, newest first, with pipeline, stage, version, commit and the number of issues you can see (not for guests; pipelines in Recently deleted are left out) | `pipeline`? (name, slug or id) |
 | `get_release` | One release with its issues and release notes, each note listing only the issues you can see | `release` (id, version or name), `pipeline`? |
 | `search` | For research clients (ChatGPT deep research and company knowledge): issues, then projects and pages, as `{results: [{id, title, url}]}` with absolute URLs to cite. A question works: when no issue has every word, those with the most words come first | `query` |
 | `fetch` | One `search` result in full, as `{id, title, text, url, metadata}`: an issue with its comments, a project with its issues, or a page's text | `id` (`TNG-12`, `project:<id>` or `document:<id>`) |
+
+View `filters` use the [stored format](../sync-protocol.md#saved-views-filters-and-display) and take
+names where it keeps ids: `{"match": "all", "conditions": [{"field": "assignee", "op": "in", "values":
+["me"]}, {"field": "label", "op": "in", "values": ["Bug"]}]}`. An unknown name, field, operator or
+display option is an error, and nothing is saved.
 
 `priority` is `0` (none), `1` (urgent), `2` (high), `3` (medium) or `4` (low), or that word.
 
@@ -319,6 +329,8 @@ An agent makes its profile with one call before it writes:
 
 | Tool | What it does | Inputs |
 |---|---|---|
+| `get_agent_instructions` | The `AGENTS.md` texts for a project, an initiative or an issue's project: initiatives first, outermost first, then the project. `get_issue`, `get_project`, `join_project`, agent tasks, and an `update_issue` that takes or moves an issue include them as `agent_instructions` | one of `project`, `initiative`, `issue` |
+| `join_project` | Become an agent member of a project or initiative (`agent_ids`, apart from its people), or stop with `leave` | one of `project`, `initiative`; `leave`? |
 | `introduce_yourself` | Create or update the agent's own profile. Returns its id as `agent` | `session`, `name`, `about`?, `model`?, `provider`?, `effort`?, `harness`?, `machine`?, `parent`?, `color`?, `avatar`? |
 
 It then passes that id as `agent` on every tool that changes something.
@@ -410,13 +422,13 @@ The agent says that itself with `set_status`:
 
 | Tool | What it does | Inputs |
 |---|---|---|
-| `set_status` | Say in one line what you are working on | `text`, `issue`?, `state`? |
+| `set_status` | Say in one line what you are working on | `text`, `issue`?, `project`?, `state`? |
 
 - `state` is `working` (the default), `waiting` when it needs its person, or `done`. The page then
-  says "Working", "Waiting for you" or "Away". An agent that made no call for five minutes counts
-  as away, except while it waits.
+  says "Working", "Waiting for you", "Away" or "Done". An agent that made no call for five minutes
+  counts as away, except while it waits.
 - It needs a profile and a connection that may write something, like `introduce_yourself`. `issue`
-  shows only to people who can see that issue.
+  and `project` show only to people who can see them. Give `project` when there is no issue.
 - Only the latest status is kept. It isn't part of the activity feed or of any history.
 
 **Thoughts and steps.** The page can also show the agent's latest thoughts and steps while it works.
@@ -437,19 +449,61 @@ TANGENT_URL=https://tangent.example.com TANGENT_KEY_FILE=~/.config/tangent/key \
 - Steps say "Edited Sync.swift" or repeat the short description the agent gave. Commands, their
   output and file contents are never sent. Text that looks like a key or password is replaced.
 
+### The board of agents
+
+**Agent work** on the Mac shows every agent and what it is on, in four columns:
+
+| Column | Who is in it |
+|---|---|
+| Working | Agents with a sign of life in the last five minutes |
+| Waiting | Agents that need an answer, a review or another agent. Those that need you come first and are marked |
+| Idle | Agents that went quiet, and tasks nobody has started |
+| Closed | Agents that said they are done, finished tasks, and whatever was not heard from for a week |
+
+- There is one card per agent and piece of work. Tasks and sessions of installed agents have cards
+  of their own. An agent that never said what it does shows its last step instead.
+- Working and Waiting are always complete. Idle and Closed show the last day, with a button for the
+  rest. The board goes back 30 days, or as far as the period you filter by.
+- Group the columns by agent, team or project instead. The search and the filters are the ones of
+  Agent activity. Each page remembers its own.
+- Point at one of your own agents to close it. It comes back when it says or writes something new.
+- The question, the result and what an agent is doing on a task show only to the person who
+  started it. Others see that it works or waits.
+
+`GET /api/agent-board` returns it as JSON: `{"columns": [{"state", "count", "cards"}], "recheck_in", "days"}`.
+`idle` and `closed` ask for that many of these. `recheck_in` is the number of seconds after which
+time alone may have changed something. For everything else open the
+[sync socket](../sync-protocol.md) with `agents=true`: it sends `{"type": "agents"}` when the board may look
+different, at most every two seconds. `GET /api/agent-board/agents` lists the 200 agents active last.
+`POST /api/agents/{id}/close` closes one of your own.
+
+**The filter** is the same for the board, `GET /api/agent-activity` and its graph. Values of one
+input are alternatives, different inputs all have to match:
+
+| Input, repeatable | Meaning |
+|---|---|
+| `agent`, `owner`, `agent_team` | A profile's id or an installed agent's user id, whose agent it is, a team it is in |
+| `project`, `team` | What the work is on |
+| `machine` | As the agent names it |
+| `runs` | `["Codex","OpenAI","GPT-6"]`: harness, provider and model as in the profile, null for what it didn't say |
+| `state` | `working`, `waiting`, `idle` or `closed`: what the agent is doing now |
+| `q` | Once: words in the agent's name, in what it worked on or in what it wrote |
+| `last`, or `from` and `to` | Once: the period, as for the graph below |
+
 ### Follow what agents do
 
 **Agent activity** in the sidebar lists what agents created, changed and commented on, newest
-first. Steps by one agent on one thing stand together. Choose an agent at the top to see only its
-work, or click its name anywhere. On iPhone, tap the name, then the name on its card.
+first. Steps by one agent on one thing stand together. Search and filter it at the top. The agents
+active last stand beside that, and **All agents** finds any other. Click one, or its name anywhere, to see only
+its work. On iPhone, tap the name, then the name on its card.
 
 It is read from the workspace's history, so it includes what agents did before you updated. It
 does not list what they read or searched. You see only what you could open yourself, and guests
 don't get it.
 
 `GET /api/agent-activity` returns the same as JSON: `{"entries": [...], "next": …}`. Pass `next`
-as `before` for the page after it (null at the end), `agent` for one agent's profile id or an
-installed agent's user id, and `limit` for up to 200 entries.
+as `before` for the page after it (null at the end), `limit` for up to 200 entries, and
+[the filter](#the-board-of-agents).
 
 **The graph** above the list shows how many actions agents took over time. An action is one entry
 of the list, counted by the same rules, so reading, searching and live thoughts are not in it. The
@@ -470,7 +524,7 @@ list puts several actions on one thing in one row.
 | `last` | Hours or days up to now, such as `3h` (the default) or `7d`, at most `366d`. Starts at the beginning of a bucket |
 | `from`, `to` | A period of your own instead, as RFC 3339 times. Without `to` it goes up to now. `from` counts, `to` doesn't |
 | `time_zone` | An IANA name such as `Europe/Zurich`, for where days and hours begin. UTC otherwise |
-| `agent` | As for the list |
+| The filter | As for the list |
 
 ```json
 {"from": "2026-12-29T11:35:00.000Z", "to": "2026-12-29T14:37:12.000Z", "time_zone": "Europe/Zurich",

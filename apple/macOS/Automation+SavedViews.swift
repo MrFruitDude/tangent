@@ -60,11 +60,11 @@ extension Automation {
         case "menu":
             guard let v = view(rest) else { return "error unknown view" }
             let mine = v.ownerId == ws.meId
-            var items = ["Copy link", "Duplicate", ws.isFollowingView(v.id) ? "Unsubscribe" : "Subscribe to view"]
+            var items = v.projectId == nil && v.initiativeId == nil ? ["Edit view…" + (ws.mayEditView(v) ? "" : " (locked)")] : []
+            items += ["Duplicate", "Copy link", ws.favorite(.view, v.id) == nil ? "Add to favorites" : "Remove from favorites", ws.isFollowingView(v.id) ? "Unsubscribe" : "Subscribe to view"]
             let lock = ws.teamViewLock(v) != nil ? " (locked)" : ""
             if v.teamId != nil, v.projectId == nil { items.append((v.isTeamTab ? "Remove from team tabs" : "Show next to team tabs") + lock) }
-            if mine, v.offersSharingToggle(for: ws.meId) { items.append((v.shared ? "Make personal" : "Share") + lock) }
-            if mine, v.projectId == nil { items.append("Move to") }
+            if mine { items.append("Move to") }
             if (mine || ws.me?.isAdmin == true), v.shared { items.append("Change owner") }
             if mine { items.append("Delete view") }
             return items.joined(separator: ", ")

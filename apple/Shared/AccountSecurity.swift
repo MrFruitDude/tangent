@@ -120,7 +120,7 @@ struct AccountSecuritySettings: View {
     var body: some View {
         let ui = SecurityUI.shared
         VStack(alignment: .leading, spacing: 0) {
-            Text("Security & access").font(.inter(22, .semibold)).foregroundStyle(Color.cText).padding(.bottom, 6)
+            Text("Security").font(.inter(22, .semibold)).foregroundStyle(Color.cText).padding(.bottom, 6)
             Text("Manage how you sign in and where you are signed in.").font(.inter(13)).foregroundStyle(Color.cText3).padding(.bottom, 24)
             if let e = ui.error {
                 Text(e).font(.inter(12.5)).foregroundStyle(Color(hexString: "#E5484D")).padding(.bottom, 16).fixedSize(horizontal: false, vertical: true)

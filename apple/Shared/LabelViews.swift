@@ -760,7 +760,7 @@ struct TeamLabelsSection: View {
         let list = ws.teamLabelList(teamId)
         let mayEdit = ws.teams[teamId].map { TeamRules.mayEdit(ws, team: $0, area: .labels) } ?? false
         let subs = ws.teams.values.contains { ws.teamAncestors($0.id).contains(teamId) }
-        SettingsSection(title: "Labels", detail: "Labels for this team's issues\(subs ? ", which its sub-teams use too" : ""). Workspace labels apply everywhere and are managed under Settings › Labels.") {
+        SettingsSection(title: "Labels", detail: "Labels for this team's issues\(subs ? ", which its sub-teams use too" : ""). Workspace labels apply everywhere and are managed under Settings › Advanced › Shared labels.") {
             HStack(spacing: 8) {
                 Text(list.own.isEmpty ? "No team labels yet" : { let n = list.own.filter { !$0.isGroup }.count; return n == 1 ? "1 label" : "\(n) labels" }())
                     .font(.inter(12.5)).foregroundStyle(Color.cText3)

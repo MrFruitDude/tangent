@@ -254,7 +254,7 @@ enum DocumentPrinter {
 enum IssuePrinter {
     static func printable(_ app: AppModel, _ id: String) async -> PrintableDocument? {
         let history = (try? await app.sync.issueHistory(id)) ?? []
-        return app.workspace.printable(issue: id, history: history)
+        return try? await app.sync.withDetails([.issue(id)]) { app.workspace.printable(issue: id, history: history) }
     }
 
     static func print(_ app: AppModel, _ id: String) {

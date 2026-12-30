@@ -380,7 +380,7 @@ extension Workspace {
     /// any, keeps its distance from the issue's date.
     @discardableResult
     public func makeRecurring(_ issueId: String, every: Int, unit: RecurrenceUnit, from start: Date = Date()) -> String? {
-        guard let issue = issues[issueId] else { return nil }
+        guard let issue = issues[issueId], !issue.isTextMissing else { return nil }
         let cal = teamCalendar(issue.teamId)
         let next = Self.nextDate(after: start, every: every, unit: unit, calendar: cal)
         var due: Int?

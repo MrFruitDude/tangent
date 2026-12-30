@@ -121,7 +121,8 @@ extension Workspace {
     @discardableResult
     public func duplicateIssue(_ id: String, includeChildren: Bool) -> String? {
         let plan = duplicationPlan(id, includeChildren: includeChildren)
-        guard !plan.isEmpty else { return nil }
+        // A copy of a text that isn't here would be an empty one (`whenReady` loads them first).
+        guard !plan.isEmpty, !plan.contains(where: \.isTextMissing) else { return nil }
         var newIds: [String: String] = [:]
         // Copies are numbered top to bottom and keep the originals' order among themselves.
         let base = issues.values.map(\.sortOrder).max() ?? 0
@@ -189,7 +190,7 @@ extension Workspace {
     }
 
     public func promotion(of issueId: String) -> Promotion? {
-        guard let issue = issues[issueId], !subIssues(of: issueId).isEmpty else { return nil }
+        guard let issue = issues[issueId], !issue.isTextMissing, !subIssues(of: issueId).isEmpty else { return nil }
         let tree = [issueId] + duplicationPlan(issueId, includeChildren: true).dropFirst().map(\.id)
         var teams: [String] = []
         for id in tree { if let t = issues[id]?.teamId, !teams.contains(t) { teams.append(t) } }

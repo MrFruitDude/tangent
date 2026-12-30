@@ -11,7 +11,8 @@
 //!   writes it allows are comments and review-comment replies, posted by the app with a line
 //!   naming the person ("attribution"). Verdicts, merges, labels and reactions need the
 //!   person's own account, as GitHub would.
-//! - **Who may look.** Members (never guests), for repositories the workspace opened to code
+//! - **Who may look.** Members (never guests). With their own sign-in, every pull request GitHub
+//!   shows them; without one, those in repositories the workspace opened to code
 //!   access (GIT-02), on github.com or a ghe.com domain (not GitHub Enterprise Server, which
 //!   gets no code access).
 //! - **Reads** (`GET /api/github/pr/{owner}/{repo}/{number}`): the pull request, its
@@ -56,7 +57,9 @@ const STACK_MAX: usize = 6;
 /// changed files): GitHub's pages of 100, followed through the `Link` header up to this.
 pub const PAGE_CAP: usize = 1000;
 /// Where a person connects GitHub: the start of every "act as yourself" refusal.
-pub const CONNECT_GITHUB: &str = "Connect your GitHub account (Settings › Account › Connected accounts)";
+pub const CONNECT_GITHUB: &str = "Connect GitHub in Settings";
+/// GitHub refused the person's saved sign-in: only signing in again helps.
+pub const RECONNECT: &str = "GitHub no longer accepts your sign-in. Reconnect GitHub to go on.";
 
 pub fn routes() -> Router<CompatState> {
     Router::new()
@@ -99,6 +102,8 @@ pub(crate) struct Target {
     pub(crate) user: String,
     pub(crate) user_name: String,
     pub(crate) actor: Actor,
+    /// An admin opened this repository to code access, so the workspace's AI may read it too.
+    pub(crate) shared: bool,
 }
 
 impl Target {
@@ -108,6 +113,18 @@ impl Target {
     /// The connection whose health a call records: the app's, never a person's failures.
     pub(crate) fn connection(&self) -> Option<&str> {
         (!self.actor.is_user()).then_some(self.host.id.as_str())
+    }
+    /// Why GitHub refused, in words that say what to do next.
+    pub(crate) fn refused(&self, st: &CompatState, e: &GhError) -> Response {
+        match &self.actor {
+            Actor::User { login, .. } => {
+                if e.status == Some(401) {
+                    mark_refused(&st.store, &self.user, &self.host.domain);
+                }
+                e.explain(login.as_deref().or(Some("your account")), &self.repo)
+            }
+            Actor::App { .. } => e.explain(None, &self.repo),
+        }
     }
     fn need_user(&self, what: &str) -> Result<(), Response> {
         if self.actor.is_user() {
@@ -140,6 +157,37 @@ pub fn save_user_token(store: &Store, user: &str, domain: &str, token: &Json, lo
     let creds = user_credentials(store, token, login)?;
     crate::connections::save(store, &crate::connections::NewConnection { provider: USER_PROVIDER, user_id: Some(user), account: Some(domain), credentials: &creds, created_by: user })?;
     Ok(())
+}
+
+/// Whether the person has a sign-in saved for `domain`: `active`, or `error` once GitHub refused it.
+pub(crate) fn sign_in(c: &rusqlite::Connection, user: &str, domain: &str) -> rusqlite::Result<Option<String>> {
+    c.query_row(
+        "SELECT status FROM integration_connections WHERE provider = ?1 AND user_id = ?2 AND lower(COALESCE(account, 'github.com')) = lower(?3)",
+        rusqlite::params![USER_PROVIDER, user, domain],
+        |r| r.get(0),
+    )
+    .optional()
+}
+
+/// GitHub answered 401 to the person's sign-in. It stays saved but idle until they sign in again.
+pub(crate) fn mark_refused(store: &Store, user: &str, domain: &str) {
+    let now = crate::time::format_ts(store.now_ms());
+    let _ = store.with_conn(|c| {
+        c.execute(
+            "UPDATE integration_connections SET status = 'error', last_error = 'the sign-in was refused', last_error_at = ?4, updated_at = ?4
+             WHERE provider = ?1 AND user_id = ?2 AND lower(COALESCE(account, 'github.com')) = lower(?3)",
+            rusqlite::params![USER_PROVIDER, user, domain, now],
+        )
+    });
+}
+
+/// Where a person's own sign-in works: a registered host, or github.com, which needs no app.
+pub(crate) fn person_host(store: &Store, domain: &str) -> Option<Host> {
+    match crate::github_app::host_by_domain(store, domain) {
+        Ok(Some(h)) => (!h.is_server()).then_some(h),
+        Ok(None) => domain.eq_ignore_ascii_case("github.com").then(|| Host::public_github(store)),
+        Err(_) => None,
+    }
 }
 
 pub(crate) fn user_credentials(store: &Store, token: &Json, login: Option<&str>) -> anyhow::Result<Json> {
@@ -222,22 +270,41 @@ pub(crate) async fn target(st: &CompatState, headers: &HeaderMap, owner: &str, n
     let settings = st.store.with_conn(Settings::read).map_err(internal)?;
     let candidates: Vec<&Host> = all.iter().filter(|h| host_q.is_none_or(|q| h.domain.eq_ignore_ascii_case(q))).collect();
     if candidates.iter().all(|h| h.is_server()) && !candidates.is_empty() {
-        return Err(error(StatusCode::BAD_REQUEST, "pull requests on GitHub Enterprise Server open on GitHub: Tangent has no code access there"));
+        return Err(error(StatusCode::BAD_REQUEST, "Pull requests on GitHub Enterprise Server open on GitHub, not in Tangent."));
     }
-    let open: Vec<&Host> = candidates.into_iter().filter(|h| !h.is_server() && settings.code_access_for(&h.domain, &repo)).collect();
-    if open.is_empty() {
-        return Err(error(StatusCode::FORBIDDEN, format!("Code access is off for {repo}. An admin turns it on in Settings › Integrations › GitHub.")));
-    }
-    for h in open {
+    let shared = |h: &Host| settings.code_access_for(&h.domain, &repo);
+    // A repository the workspace opened first, then wherever the person signed in themselves:
+    // there GitHub alone decides what they see.
+    for h in candidates.iter().filter(|h| !h.is_server() && shared(h)) {
         let installation = st.store.with_conn(|c| installation_for_repo(c, &h.domain, &repo)).map_err(internal)?;
         let Some(installation) = installation else { continue };
         let actor = match user_token(&st.store, h, &user).await {
             Some((token, login)) => Actor::User { token, login },
-            None => Actor::App { token: installation_token(&st.store, h, installation).await.map_err(|e| error(StatusCode::BAD_GATEWAY, format!("GitHub: {e}")))? },
+            None => Actor::App { token: installation_token(&st.store, h, installation).await.map_err(|_| error(StatusCode::BAD_GATEWAY, format!("Tangent’s GitHub app couldn’t open {repo}. {CONNECT_GITHUB}, or ask an admin to check the app.")))? },
         };
-        return Ok(Target { host: h.clone(), repo, number, user, user_name, actor });
+        return Ok(Target { host: (*h).clone(), repo, number, user, user_name, actor, shared: true });
     }
-    Err(error(StatusCode::SERVICE_UNAVAILABLE, format!("no GitHub App installation covers {repo}")))
+    let mut domains: Vec<String> = candidates.iter().map(|h| h.domain.clone()).collect();
+    if !domains.iter().any(|d| d.eq_ignore_ascii_case("github.com")) && host_q.is_none_or(|q| q.eq_ignore_ascii_case("github.com")) {
+        domains.push("github.com".into());
+    }
+    let mut refused = false;
+    for h in domains.iter().filter_map(|d| person_host(&st.store, d)) {
+        if let Some((token, login)) = user_token(&st.store, &h, &user).await {
+            let shared = shared(&h);
+            return Ok(Target { host: h, repo, number, user, user_name, actor: Actor::User { token, login }, shared });
+        }
+        refused |= st.store.with_conn(|c| sign_in(c, &user, &h.domain)).map_err(internal)?.is_some();
+    }
+    if refused {
+        return Err(coded(StatusCode::FORBIDDEN, "github_sign_in", RECONNECT));
+    }
+    Err(coded(StatusCode::FORBIDDEN, "github_not_connected", format!("{CONNECT_GITHUB} to open pull requests in {repo}.")))
+}
+
+/// An error with a `code` the apps act on (offer to connect or reconnect), beside its message.
+fn coded(status: StatusCode, code: &str, message: impl Into<String>) -> Response {
+    reply(status, json!({ "error": { "message": message.into(), "code": code } }))
 }
 
 // ---- calls -----------------------------------------------------------------------------------
@@ -249,16 +316,43 @@ pub(crate) struct GhError {
 }
 
 impl GhError {
-    pub(crate) fn response(&self) -> Response {
-        let message = serde_json::from_str::<Json>(&self.message).ok().and_then(|v| v["message"].as_str().map(str::to_string)).unwrap_or_else(|| self.message.clone());
-        let status = match self.status {
-            Some(401 | 403) => StatusCode::FORBIDDEN,
-            Some(404) => StatusCode::NOT_FOUND,
-            Some(405 | 409) => StatusCode::CONFLICT,
-            Some(422) => StatusCode::UNPROCESSABLE_ENTITY,
-            _ => StatusCode::BAD_GATEWAY,
+    /// The answer for `repo`. `login`: the person GitHub refused, or `None` for the workspace's app.
+    pub(crate) fn explain(&self, login: Option<&str>, repo: &str) -> Response {
+        // A long answer arrives cut, so it may not parse: its message comes first.
+        let said = serde_json::from_str::<Json>(&self.message).ok().and_then(|v| v["message"].as_str().map(str::to_string)).unwrap_or_else(|| {
+            let cut = self.message.split_once("\"message\"").and_then(|(_, rest)| rest.split('"').nth(1)).filter(|m| !m.is_empty());
+            cut.unwrap_or(&self.message).to_string()
+        });
+        let lower = said.to_ascii_lowercase();
+        let owner = repo.split('/').next().unwrap_or(repo);
+        let who = login.map(|l| if l.contains(' ') { l.to_string() } else { format!("@{l}") });
+        // GraphQL's own errors arrive as 502 with words; a gateway's as a page or nothing.
+        let offline = match self.status {
+            None => true,
+            Some(502) => lower.trim_start().starts_with('<') || lower.starts_with("http "),
+            Some(s) => s >= 500,
         };
-        error(status, format!("GitHub: {message}"))
+        if offline {
+            return coded(StatusCode::BAD_GATEWAY, "github_offline", "GitHub didn’t answer. Try again in a moment.");
+        }
+        match (self.status, who) {
+            (Some(401), Some(_)) => coded(StatusCode::FORBIDDEN, "github_sign_in", RECONNECT),
+            (Some(401), None) => coded(StatusCode::FORBIDDEN, "github_app", format!("GitHub refused Tangent’s app. {CONNECT_GITHUB}, or ask an admin to check the app.")),
+            (Some(403 | 429), _) if lower.contains("rate limit") => coded(StatusCode::TOO_MANY_REQUESTS, "github_rate_limited", "GitHub is limiting requests. Try again in a few minutes."),
+            (Some(403), Some(_)) if lower.contains("saml") => coded(StatusCode::FORBIDDEN, "github_sso", format!("{owner} asks for single sign-on. Allow your GitHub sign-in for {owner} on GitHub, then try again.")),
+            (Some(403), Some(_)) if lower.contains("not accessible by") => coded(StatusCode::FORBIDDEN, "github_scope", format!("Your GitHub sign-in may not do this in {repo}. Reconnect GitHub with access to pull requests.")),
+            (Some(404), Some(who)) => coded(StatusCode::NOT_FOUND, "github_no_access", format!("GitHub doesn’t show this to {who}. Ask {owner} for access to {repo}, or connect another GitHub account.")),
+            (Some(404), None) => coded(StatusCode::NOT_FOUND, "github_no_access", format!("Tangent’s GitHub app can’t see this in {repo}. {CONNECT_GITHUB}, or ask an admin to add the repository.")),
+            (status, _) => {
+                let status = match status {
+                    Some(403) => StatusCode::FORBIDDEN,
+                    Some(405 | 409) => StatusCode::CONFLICT,
+                    Some(422) => StatusCode::UNPROCESSABLE_ENTITY,
+                    _ => StatusCode::BAD_GATEWAY,
+                };
+                error(status, format!("GitHub: {said}"))
+            }
+        }
     }
 }
 
@@ -280,6 +374,12 @@ pub(crate) async fn call_as(store: &Store, connection: Option<&str>, token: &str
 }
 
 async fn call_with(store: &Store, connection: Option<&str>, token: &str, method: reqwest::Method, url: &str, accept: &str, body: Option<Json>) -> Result<(Json, Option<String>), GhError> {
+    let (v, headers) = call_full(store, connection, token, method, url, accept, body).await?;
+    Ok((v, headers.get("link").and_then(|v| v.to_str().ok()).and_then(next_link)))
+}
+
+/// The answer with its headers.
+pub(crate) async fn call_full(store: &Store, connection: Option<&str>, token: &str, method: reqwest::Method, url: &str, accept: &str, body: Option<Json>) -> Result<(Json, HeaderMap), GhError> {
     let addr = crate::outbound::guard(store, url).await.map_err(|e| GhError { status: None, message: e.0 })?;
     let client = crate::outbound::pinned_client(&addr.0, addr.1, Duration::from_secs(20));
     // Only query operations are safe to replay. A branch mutation can land
@@ -301,9 +401,9 @@ async fn call_with(store: &Store, connection: Option<&str>, token: &str, method:
     })
     .await
     .map_err(|e| GhError { status: e.status, message: e.message })?;
-    let next = res.headers().get("link").and_then(|v| v.to_str().ok()).and_then(next_link);
+    let headers = res.headers().clone();
     let bytes = res.bytes().await.map_err(|e| GhError { status: None, message: e.to_string() })?;
-    Ok((if bytes.is_empty() { Json::Null } else { serde_json::from_slice(&bytes).unwrap_or(Json::Null) }, next))
+    Ok((if bytes.is_empty() { Json::Null } else { serde_json::from_slice(&bytes).unwrap_or(Json::Null) }, headers))
 }
 
 /// The `rel="next"` address in a `Link` header (GitHub's pagination).
@@ -435,7 +535,7 @@ fn threads(review_comments: &[Json]) -> Vec<Json> {
         .collect()
 }
 
-fn check_state(node: &Json) -> &'static str {
+pub(crate) fn check_state(node: &Json) -> &'static str {
     match node["__typename"].as_str() {
         Some("CheckRun") => match (node["status"].as_str(), node["conclusion"].as_str()) {
             (Some("COMPLETED"), Some("SUCCESS")) => "success",
@@ -816,7 +916,7 @@ async fn detail(State(st): State<CompatState>, headers: HeaderMap, Path((owner, 
     let n = t.number;
     let pr = match rest(&st, &t, reqwest::Method::GET, &format!("{b}/pulls/{n}"), None).await {
         Ok(p) => p,
-        Err(e) => return e.response(),
+        Err(e) => return t.refused(&st, &e),
     };
     // Busy pull requests have more than one page of each: follow GitHub's paging (REV-08).
     let paths = [format!("{b}/issues/{n}/comments?per_page=100"), format!("{b}/pulls/{n}/reviews?per_page=100"), format!("{b}/pulls/{n}/comments?per_page=100"), format!("{b}/labels?per_page=100")];
@@ -891,7 +991,11 @@ async fn detail(State(st): State<CompatState>, headers: HeaderMap, Path((owner, 
 
 // ---- HTTP: writes -------------------------------------------------------------------------------
 
+/// Every write that worked: into the audit log, and onto the person's Reviews list.
 fn audit_log(st: &CompatState, headers: &HeaderMap, t: &Target, kind: &str, data: Json) {
+    if !kind.starts_with("github.pr_reaction") {
+        touched(st, t);
+    }
     let origin = audit::Origin::from_headers(headers);
     let now = st.store.now_ms();
     let mut d = data;
@@ -899,6 +1003,14 @@ fn audit_log(st: &CompatState, headers: &HeaderMap, t: &Target, kind: &str, data
     d["number"] = json!(t.number);
     d["as"] = json!(if t.actor.is_user() { "user" } else { "app" });
     let _ = st.store.with_conn(|c| audit::log(c, &origin, now, kind, Some(&t.user), None, d));
+}
+
+/// The Reviews list learns of it now, not at the next read.
+fn touched(st: &CompatState, t: &Target) {
+    if t.actor.is_user() && t.host.domain.eq_ignore_ascii_case("github.com") {
+        let (store, user, repo, number) = (st.store.clone(), t.user.clone(), t.repo.clone(), t.number);
+        tokio::spawn(async move { crate::reviews::personal::refresh_one(&store, &user, &repo, number).await });
+    }
 }
 
 fn text(input: &Map<String, Json>, key: &str) -> Result<String, Response> {
@@ -941,7 +1053,7 @@ async fn post_comment(State(st): State<CompatState>, headers: HeaderMap, Path(p)
             audit_log(&st, &headers, &t, "github.pr_comment", json!({ "comment": c["id"] }));
             reply(StatusCode::CREATED, comment_json(&c, "comment"))
         }
-        Err(e) => e.response(),
+        Err(e) => t.refused(&st, &e),
     }
 }
 
@@ -973,7 +1085,7 @@ async fn post_review_comment(State(st): State<CompatState>, headers: HeaderMap, 
             Some(c) => c.to_string(),
             None => match rest(&st, &t, reqwest::Method::GET, &format!("{b}/pulls/{}", t.number), None).await {
                 Ok(pr) => pr["head"]["sha"].as_str().unwrap_or_default().to_string(),
-                Err(e) => return e.response(),
+                Err(e) => return t.refused(&st, &e),
             },
         };
         let mut out = json!({ "body": text, "commit_id": commit, "path": path, "line": line, "side": side });
@@ -988,7 +1100,7 @@ async fn post_review_comment(State(st): State<CompatState>, headers: HeaderMap, 
             audit_log(&st, &headers, &t, "github.pr_review_comment", json!({ "comment": c["id"], "reply_to": input.get("in_reply_to") }));
             reply(StatusCode::CREATED, comment_json(&c, "review_comment"))
         }
-        Err(e) => e.response(),
+        Err(e) => t.refused(&st, &e),
     }
 }
 
@@ -1011,7 +1123,7 @@ async fn post_reaction(State(st): State<CompatState>, headers: HeaderMap, Path(p
             audit_log(&st, &headers, &t, "github.pr_reaction", json!({ "comment": id, "content": content }));
             reply(StatusCode::CREATED, json!({ "id": r["id"], "content": content, "comment_id": id }))
         }
-        Err(e) => e.response(),
+        Err(e) => t.refused(&st, &e),
     }
 }
 
@@ -1038,12 +1150,12 @@ async fn delete_reaction(State(st): State<CompatState>, headers: HeaderMap, Path
                 Actor::User { login: Some(l), .. } => l.clone(),
                 _ => match rest(&st, &t, reqwest::Method::GET, "/user", None).await {
                     Ok(u) => u["login"].as_str().unwrap_or_default().to_string(),
-                    Err(e) => return e.response(),
+                    Err(e) => return t.refused(&st, &e),
                 },
             };
             let list = match rest_all(&st, &t, &format!("{path}?content={}&per_page=100", enc(&content))).await {
                 Ok(l) => l,
-                Err(e) => return e.response(),
+                Err(e) => return t.refused(&st, &e),
             };
             list.iter().find(|r| r["user"]["login"].as_str().is_some_and(|l| l.eq_ignore_ascii_case(&login)) && r["content"] == content.as_str()).and_then(|r| r["id"].as_i64())
         }
@@ -1055,7 +1167,7 @@ async fn delete_reaction(State(st): State<CompatState>, headers: HeaderMap, Path
             reply(StatusCode::OK, json!({ "removed": true, "id": rid, "comment_id": id, "content": content }))
         }
         Err(GhError { status: Some(404), .. }) => reply(StatusCode::OK, json!({ "removed": false, "id": rid, "comment_id": id, "content": content })),
-        Err(e) => e.response(),
+        Err(e) => t.refused(&st, &e),
     }
 }
 
@@ -1085,7 +1197,7 @@ async fn post_review(State(st): State<CompatState>, headers: HeaderMap, Path(p):
             audit_log(&st, &headers, &t, "github.pr_review", json!({ "review": r["id"], "event": event }));
             reply(StatusCode::CREATED, json!({ "id": r["id"], "state": r["state"], "body": r["body"], "author": person(&r["user"]) }))
         }
-        Err(e) => e.response(),
+        Err(e) => t.refused(&st, &e),
     }
 }
 
@@ -1099,7 +1211,7 @@ async fn put_merge(State(st): State<CompatState>, headers: HeaderMap, Path(p): P
     try_r!(t.need_user("merge pull requests"));
     let data = match graphql(&st, &t, READINESS, json!({ "owner": owner, "name": name, "number": t.number })).await {
         Ok(d) => d,
-        Err(e) => return e.response(),
+        Err(e) => return t.refused(&st, &e),
     };
     let pref = preference(&st, &t.user);
     let r = readiness(&t, &data, &pref);
@@ -1132,7 +1244,7 @@ async fn put_merge(State(st): State<CompatState>, headers: HeaderMap, Path(p): P
     // this one included (the synchronous merge does not take stacks).
     let pr = match rest(&st, &t, reqwest::Method::GET, &format!("{}/pulls/{}", t.base(), t.number), None).await {
         Ok(pr) => pr,
-        Err(e) => return e.response(),
+        Err(e) => return t.refused(&st, &e),
     };
     if pr["stack"].is_object() {
         let Some((items, position)) = native_stack(&st, &t, &pr).await else {
@@ -1150,7 +1262,7 @@ async fn put_merge(State(st): State<CompatState>, headers: HeaderMap, Path(p): P
                 let done = v["status"] == "merged";
                 reply(if done { StatusCode::OK } else { StatusCode::ACCEPTED }, json!({ "async": true, "status": v["status"], "uuid": v["details"]["uuid"], "affects": affects, "method": method, "bypassed": bypassed, "merged": done }))
             }
-            Err(e) => e.response(),
+            Err(e) => t.refused(&st, &e),
         };
     }
     if input.get("merge_numbers").is_some_and(|v| !v.is_null()) {
@@ -1161,7 +1273,7 @@ async fn put_merge(State(st): State<CompatState>, headers: HeaderMap, Path(p): P
             audit_log(&st, &headers, &t, "github.pr_merged", json!({ "method": method, "bypass": bypass && r["mergeable"] != true, "unmet": r["unmet"] }));
             reply(StatusCode::OK, json!({ "merged": v["merged"].as_bool().unwrap_or(true), "sha": v["sha"], "method": method, "bypassed": bypass && r["mergeable"] != true }))
         }
-        Err(e) => e.response(),
+        Err(e) => t.refused(&st, &e),
     }
 }
 
@@ -1181,7 +1293,7 @@ async fn merge_progress(State(st): State<CompatState>, headers: HeaderMap, Path(
             let status = v["status"].as_str().unwrap_or("pending");
             reply(StatusCode::OK, json!({ "status": status, "done": status != "pending", "message": v["details"]["message"], "sha": v["details"]["sha"] }))
         }
-        Err(e) => e.response(),
+        Err(e) => t.refused(&st, &e),
     }
 }
 
@@ -1199,7 +1311,7 @@ async fn put_labels(State(st): State<CompatState>, headers: HeaderMap, Path(p): 
     if !add.is_empty() {
         match rest(&st, &t, reqwest::Method::POST, &b, Some(json!({ "labels": add }))).await {
             Ok(v) => now = Some(v),
-            Err(e) => return e.response(),
+            Err(e) => return t.refused(&st, &e),
         }
     }
     for name in &remove {
@@ -1207,7 +1319,7 @@ async fn put_labels(State(st): State<CompatState>, headers: HeaderMap, Path(p): 
             Ok(v) => now = Some(v),
             // Already gone.
             Err(GhError { status: Some(404), .. }) => {}
-            Err(e) => return e.response(),
+            Err(e) => return t.refused(&st, &e),
         }
     }
     audit_log(&st, &headers, &t, "github.pr_labels", json!({ "add": add, "remove": remove }));
@@ -1218,6 +1330,14 @@ async fn put_labels(State(st): State<CompatState>, headers: HeaderMap, Path(p): 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn a_refusal_reads_as_words_even_when_cut() {
+        let e = GhError { status: Some(422), message: r#"{"message": "Review cannot be requested from pull request author.", "errors": [{"res"#.into() };
+        let body = axum::body::to_bytes(e.explain(Some("ada"), "a/b").into_body(), 4096).await.unwrap();
+        let v: Json = serde_json::from_slice(&body).unwrap();
+        assert_eq!(v["error"]["message"], "GitHub: Review cannot be requested from pull request author.");
+    }
 
     #[test]
     fn merge_method_is_bounded_by_the_repository() {

@@ -226,8 +226,8 @@ struct CommandPalette: View {
                 Item(id: "go-views", title: "Go to Views", shortcut: Shortcuts.chord(.goViews)?.label, icon: icon("square.stack")) { app.go(.views(nil)); return true },
                 Item(id: "open-view", title: "Open view…", shortcut: Shortcuts.chord(.openView)?.label, icon: icon("square.stack.3d.down.right")) { app.palette = .openView; return false },
                 Item(id: "switch-workspace", title: "Switch workspace…", shortcut: Shortcuts.chord(.openWorkspace)?.label, icon: icon("building.2")) { app.palette = .workspaces; return false },
-                Item(id: "settings", title: "Open settings", shortcut: Shortcuts.label("settings"), icon: icon("gearshape")) { app.go(.settings(.teams)); return true },
-                Item(id: "integrations", title: "Open integrations", icon: icon("link")) { app.go(.settings(.integrations)); return true },
+                Item(id: "settings", title: "Open settings", shortcut: Shortcuts.label("settings"), icon: icon("gearshape")) { app.go(.settings(SettingsPage.home(app.workspace.me))); return true },
+                Item(id: "integrations", title: "Open connectors", icon: icon("link")) { app.go(.settings(.integrations)); return true },
                 Item(id: "who-admins", title: "Who are the admins?", icon: icon("person.badge.key")) { app.memberAdmin.showAdmins(); app.go(.settings(.members)); return true },
                 Item(id: "new-team", title: "Create new team…", icon: icon("person.2")) { app.settingsCommand = .newTeam; app.go(.settings(.teams)); return true },
             ]
@@ -251,7 +251,7 @@ struct CommandPalette: View {
                 ]
                 // Team pages follow the team's features (NAV-08).
                 if !ws.triageEnabled(team.id) { items.removeAll { $0.id == "triage-\(team.id)" } }
-                if !team.cyclesEnabled { items.removeAll { $0.id == "cycles-\(team.id)" } }
+                if !team.showsCycles { items.removeAll { $0.id == "cycles-\(team.id)" } }
             }
             // View options, on list pages.
             if app.destination.isList, app.openIssueId == nil {

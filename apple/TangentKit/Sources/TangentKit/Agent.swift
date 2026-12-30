@@ -124,6 +124,8 @@ public struct AgentSettings: Decodable, Sendable, Hashable {
     public var canEditWorkspaceGuidance = false
     public var available = true
     public var unavailableReason: String?
+    /// The server can answer by itself, with an API key. Nil from a server that doesn't say.
+    public var modelReady: Bool?
     public init() {}
 }
 

@@ -186,7 +186,7 @@ public struct JiraItemStatus: Equatable, Sendable {
     /// The line under it: the error, or what syncing means for the viewer.
     public var detail: String? {
         if isError { return error ?? "Jira refused the last change." }
-        if !accountLinked { return "Link your Atlassian account in Settings › Integrations › Jira so your comments post to Jira as you." }
+        if !accountLinked { return "Link your Atlassian account in Settings › Advanced › Other services so your comments post to Jira as you." }
         return nil
     }
 }

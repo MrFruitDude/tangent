@@ -46,7 +46,8 @@ final class InsightsUI {
     static func supports(_ app: AppModel) -> Bool {
         guard app.openIssueId == nil else { return false }
         switch app.destination {
-        case .view, .team, .cycle: return true
+        case .view: return !app.showsProjectView
+        case .team, .cycle: return true
         case .project: return app.projectTab == .issues
         default: return false
         }

@@ -47,10 +47,8 @@ extension AppModel {
         #if os(macOS)
         EditorBlockHooks.pickEmoji = { [weak self] view, rect, pick in
             guard let self else { return }
-            let pop = NSPopover()
-            pop.behavior = .transient
-            pop.contentViewController = NSHostingController(rootView: EmojiPicker { e in pick(e); pop.close() }.environment(self).frame(width: 300, height: 320))
-            pop.show(relativeTo: rect, of: view, preferredEdge: .maxY)
+            let picker = EmojiPicker { e in pick(e); PanelPopover.open.last?.close() }.environment(self).frame(width: 300, height: 320)
+            _ = PanelPopover(from: view, rect: rect, view: AnyView(picker)) {}
         }
         #endif
     }

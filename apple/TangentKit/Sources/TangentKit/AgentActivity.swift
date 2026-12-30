@@ -66,10 +66,9 @@ public struct AgentActivityUnsupported: Error {}
 
 extension SyncEngine {
     /// What agents did, newest first. Throws `AgentActivityUnsupported` when the server predates the feed.
-    public func agentActivity(before: Int? = nil, agent: String? = nil) async throws -> AgentActivityPage {
-        var parts = URLComponents()
-        parts.queryItems = [before.map { URLQueryItem(name: "before", value: String($0)) }, agent.map { URLQueryItem(name: "agent", value: $0) }].compactMap { $0 }
-        let query = parts.percentEncodedQuery.flatMap { $0.isEmpty ? nil : "?\($0)" } ?? ""
+    public func agentActivity(before: Int? = nil, agent: String? = nil, filter: AgentFilter = AgentFilter()) async throws -> AgentActivityPage {
+        let more = [before.map { URLQueryItem(name: "before", value: String($0)) }, agent.map { URLQueryItem(name: "agent", value: $0) }].compactMap { $0 }
+        let query = (workspace.query(filter) + more).asQuery
         guard let req = request("/api/agent-activity\(query)") else { throw SyncError.badResponse(0) }
         do {
             return try JSONDecoder().decode(AgentActivityPage.self, from: try await send(req))
@@ -118,12 +117,6 @@ public enum AgentActivityFeed {
     public static func agents(_ entries: [AgentActivityEntry]) -> [AgentActivityEntry] {
         var seen: Set<String> = []
         return entries.filter { seen.insert($0.who).inserted }
-    }
-
-    /// `agents` with the one whose page this is, also when it did nothing lately: `its` latest entry then stands for it.
-    public static func agents(_ agents: [AgentActivityEntry], showing who: String?, its entry: AgentActivityEntry?) -> [AgentActivityEntry] {
-        guard let who, let entry, entry.who == who, !agents.contains(where: { $0.who == who }) else { return agents }
-        return [entry] + agents
     }
 }
 

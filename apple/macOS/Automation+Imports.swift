@@ -25,9 +25,6 @@ extension Automation {
         let ws = app.workspace
         func outcome(_ ok: Bool) -> String { ok ? "ok \(model.plan?.step.title.lowercased() ?? "")" : "error \(model.error ?? "failed")" }
         switch command {
-        case "linear-feed":
-            app.go(.linearFeed)
-            return "ok"
         case "imports":
             model.cancel()
             app.go(.settings(.imports))

@@ -153,7 +153,7 @@ extension SyncEngine {
         let (answer, status) = try await sendForAnswer(req)
         guard (200..<300).contains(status) else {
             let message = ((try? JSONSerialization.jsonObject(with: answer)) as? [String: Any]).flatMap { ($0["error"] as? [String: Any])?["message"] as? String }
-            throw GitHubIssueSyncError.message(message ?? "Server returned \(status)")
+            throw GitHubIssueSyncError.message(message ?? Membership.Failure.bare(status).message)
         }
         return answer
     }

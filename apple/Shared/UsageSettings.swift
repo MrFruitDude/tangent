@@ -40,7 +40,7 @@ struct UsageSettingsPage: View {
         let model = AIGatewayModel.shared
         VStack(alignment: .leading, spacing: 0) {
             Text("Usage").font(.inter(22, .semibold)).foregroundStyle(Color.cText).padding(.bottom, 6)
-            Text("What agents spend through this server's AI providers, by team, feature, person or automation. Costs use the prices in Settings › AI.")
+            Text("What agents spend through this server's AI providers, by team, feature, person or automation. Costs use the prices in Settings › Advanced › Models and limits.")
                 .font(.inter(13)).foregroundStyle(Color.cText2).fixedSize(horizontal: false, vertical: true).padding(.bottom, 20)
             // Billing is an owner's (MEM-07): anyone else who opens the page by address reads a
             // note instead of range menus and an Export the server refuses.

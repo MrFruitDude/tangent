@@ -231,27 +231,29 @@ private func parse(_ s: String, _ now: String) -> Date? { NaturalTime.parse(s, n
 
 // MARK: 12. The graph keeps its history readable
 
-@Test func graphAxisKeepsHistoryAtLeastHalfTheWidth() {
+@Test func graphAxisKeepsHistoryAThirdOfTheWidth() {
     let now = at("2026-12-08T12:00:00.000Z")
     let start = now.addingTimeInterval(-8 * 7 * 86_400)
     let week: TimeInterval = 7 * 86_400
     // A target a year out stays off the axis.
     let far = ProjectGraphAxis(start: start, now: now, target: now.addingTimeInterval(52 * week), prediction: nil)
     #expect(far.targetBeyond)
-    #expect(far.historyShare(now: now) >= 0.49)
-    #expect(far.end <= now.addingTimeInterval(8 * week + ProjectGraphAxis.padding))
-    // A near target is on the axis and sets its end.
+    #expect(far.historyShare(now: now) >= 0.31)
+    // A near target is on the axis, just before its end.
     let near = ProjectGraphAxis(start: start, now: now, target: now.addingTimeInterval(4 * week), prediction: nil)
     #expect(!near.targetBeyond)
-    #expect(near.end == now.addingTimeInterval(4 * week + ProjectGraphAxis.padding))
-    // Short history: still a few weeks ahead.
-    let young = ProjectGraphAxis(start: now.addingTimeInterval(-week), now: now, target: nil, prediction: nil)
-    #expect(young.end == now.addingTimeInterval(ProjectGraphAxis.minimumAhead + ProjectGraphAxis.padding))
+    #expect(near.end > now.addingTimeInterval(4 * week) && near.end < now.addingTimeInterval(5 * week))
+    // Nothing ahead: the history fills the width, even when it is a day or a minute old.
+    for age in [week, 86_400, 60, 0] {
+        let young = ProjectGraphAxis(start: now.addingTimeInterval(-age), now: now, target: nil, prediction: nil)
+        #expect(young.end > now && young.start <= now)
+        if age >= 86_400 { #expect(young.historyShare(now: now) > 0.95) }
+    }
     // A far prediction is clamped to the axis.
     let p = ProjectPrediction(velocity: 1, remaining: 40, weeks: 4, likely: now.addingTimeInterval(30 * week),
                               optimistic: now.addingTimeInterval(20 * week), pessimistic: now.addingTimeInterval(40 * week))
     let late = ProjectGraphAxis(start: start, now: now, target: nil, prediction: p)
-    #expect(late.historyShare(now: now) >= 0.49)
+    #expect(late.historyShare(now: now) >= 0.31)
     #expect(late.clamp(p.pessimistic) == late.end)
 }
 

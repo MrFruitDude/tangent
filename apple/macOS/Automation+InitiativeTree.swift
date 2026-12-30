@@ -3,7 +3,7 @@ import AppKit
 import Foundation
 import TangentKit
 
-/// Sub-initiatives, labels, tabs, the milestone filter, the graph, update changes, the combined
+/// Sub-initiatives, labels, tabs, the milestone filter, update changes, the combined
 /// feed and team initiatives, driven through the same calls the views make
 /// (InitiativeTreeViews.swift, TeamInitiativesSidebar.swift). One verb, `itree <sub> <args>`:
 ///
@@ -20,14 +20,12 @@ import TangentKit
 ///     itree tab <initiative>|<preset>         "+" › a preset (In progress, At risk or off track, Planned, Led by me)
 ///     itree tabopen <initiative>|<tab or all> click a tab
 ///     itree milestone next|completed|<text>   the milestone filter (scope and text; empty text clears)
-///     itree graph <initiative>[|<project>]    the graph's curves (last value of each); a project name focuses it
-///     itree hover <yyyy-mm-dd>                the graph's hover at that week: each project's value
 ///     itree feed on|off                       Updates › Display › "Include sub-initiative and project updates"
 ///     itree feedlist <initiative>             the Updates tab's update cards in order, with where each comes from
 ///     itree changes <initiative>              each update's carried changes, and what the next one will carry
 ///     itree team <key>                        the team sidebar's Initiatives entry (overview led by that team)
 ///     itree pin <key> on|off                  the team menu's "Show initiatives in sidebar"
-///     itree scroll sub|graph|projects|top     scroll the initiative page to a section
+///     itree scroll sub|projects|top           scroll the initiative page to a section
 ///     itree labels-page                       open Settings › Projects, scrolled to initiative labels
 ///     itree drop <child>[@<from>]|<target|top> a row's drag dropped on a row or the top level (the one drop handler)
 ///     itree flat                              whether the overview's tree is off (T toggles it: `key t`)
@@ -145,24 +143,6 @@ extension Automation {
             tui.milestoneText = f[1]
             await settle()
             return "milestone \(scope.rawValue) \"\(f[1])\""
-        case "graph":
-            guard let i = initiative(f[0]) else { return "error no initiative \(f[0])" }
-            InitiativeUI.shared.tab = .overview
-            app.go(.initiative(i.id))
-            tui.graphFocus = f.count > 1 ? project(f[1])?.id : nil
-            var events: [String: [ProgressEvent]] = [:]
-            for p in ws.rolledUpProjects(i.id) { events[p.id] = (try? await app.sync.projectProgress(p.id)) ?? [] }
-            var cal = Calendar(identifier: .iso8601)
-            cal.timeZone = .current
-            let curves = InitiativeGraph.curves(events, now: Date(), calendar: cal)
-            await settle()
-            return curves.map { c in "\(ws.projects[c.projectId]?.name ?? "?") weeks=\(c.points.count) last=\(Int(((c.points.last?.completed ?? 0) * 100).rounded()))%" }
-                .joined(separator: "\n") + "\nfocus=\(tui.graphFocus.flatMap { ws.projects[$0]?.name } ?? "-")"
-        case "hover":
-            guard let d = ISO8601DateFormatter().date(from: rest + "T12:00:00Z") else { return "error usage: itree hover yyyy-mm-dd" }
-            tui.graphHover = d
-            await settle()
-            return "hover \(rest)"
         case "feedlist":
             guard let i = initiative(rest) else { return "error no initiative \(rest)" }
             InitiativeUI.shared.tab = .updates

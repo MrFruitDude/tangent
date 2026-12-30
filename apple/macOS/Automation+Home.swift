@@ -11,7 +11,16 @@ import TangentKit
 ///     homes tab <KEY> overview|documents|members  the team home's tab pills
 ///     homes group on|off                        the Documents tab's "Group by cycle" pill
 ///     homes list <home>                         prints pinned items, then each section and the rest
-///     homes form <home>|link|pin|section        open the "Add a link" (or "Pin a link") form, or "New section"
+///     homes form <home>|link|section            open a cycle's "Add a link" form, or "New section"
+///     homes find <home>|<text>                  what the "Pin a document…" field offers for a text
+///     homes add <home>|<text>                   pin what a text, link or drop names (its first offer)
+///     homes numbers <home>                      ask the server for the page's numbers and print them
+///     homes metric <home>|<open|started|completed|created|overdue|dueSoon>   the issues behind a number
+///     homes agents <home>[|<state>]             the board of agents, as a state's number opens it
+///     homes layout <home>                       the widgets in rows; `*` marks half width
+///     homes customize <home>|on|done|cancel|reset   the Customize bar's buttons
+///     homes widget <kind>|half|full|remove|add|up|down|<kind to drop it on>   change a widget while customizing
+///     homes weekly on|off                       the activity charts' Weeks
 ///     homes fill <url>|<label>                  type into the open link form
 ///     homes submit                              the open form's Add / Create section button
 ///     homes link <home>|<url>|<label>[|pin]     the link form, filled and submitted
@@ -67,7 +76,7 @@ extension Automation {
             }
         }
         func line(_ r: HomeResource) -> String {
-            ws.homeTitle(r) + (r.documentId != nil ? " [page]" : " <\(r.url ?? "")>") + (r.pinned ? " pin=\(r.pinOrder.map { String(format: "%g", $0) } ?? "-")" : "")
+            ws.homeTitle(r) + (r.documentId != nil ? " [page]" : r.issueId != nil ? " [issue]" : r.projectId != nil ? " [project]" : r.viewId != nil ? " [view]" : " <\(r.url ?? "")>") + (r.pinned ? " pin=\(r.pinOrder.map { String(format: "%g", $0) } ?? "-")" : "")
         }
         func listing(_ h: HomeKind) -> String {
             var out = ["Pinned: " + ws.pinnedResources(home: h).map { ws.homeTitle($0) }.joined(separator: ", ")]
@@ -99,6 +108,63 @@ extension Automation {
             guard let h = home(f[0]), f.count > 1 else { return "error usage: homes form <home>|link|pin|section" }
             show(h)
             if f[1] == "section" { ui.addingSection = h; ui.sectionName = "" } else { ui.startLink(h, pinned: f[1] == "pin") }
+            return "ok"
+        case "find":
+            guard f.count > 1, let h = home(f[0]) else { return "error usage: homes find <home>|<text>" }
+            return ws.homePinSuggestions(f[1], home: h).map { "\($0)" }.joined(separator: "\n")
+        case "add":
+            guard f.count > 1, let h = home(f[0]) else { return "error usage: homes add <home>|<text>" }
+            guard let pin = ws.homePin(from: f[1]) ?? ws.homePinSuggestions(f[1], home: h).first else { return "error nothing found" }
+            return ws.homePinTrouble(pin, home: h).map { "error \($0)" } ?? ws.addHomePin(pin, home: h).map { "ok \($0)" } ?? "error not pinned"
+        case "numbers":
+            guard let h = home(rest) else { return "error no home \(rest)" }
+            await HomePageUI.shared.load(app, h)
+            guard let s = HomePageUI.shared.summary(app, h) else { return "error \(HomePageUI.shared.trouble(app, h) == .oldServer ? "old server" : "no answer")" }
+            let g = s.glance
+            return "open=\(g.open) started=\(g.started) completed=\(g.completed.now)/\(g.completed.before) created=\(g.created.now)/\(g.created.before) overdue=\(g.overdue) soon=\(g.dueSoon) "
+                + AgentCard.State.allCases.map { "\($0.rawValue)=\(s.agents?.column($0).count ?? 0) " }.joined() + "projects=\(s.projects.total)/\(s.projects.inTrouble) topics=\(s.topics.count) documents=\(s.documents.count) updates=\(s.updates.count)"
+        case "agents":
+            guard let h = home(f[0]) else { return "error usage: homes agents <home>[|<state>]" }
+            HomeAgents.openBoard(app, h, f.count > 1 ? AgentCard.State(rawValue: f[1]) : nil)
+            return "ok \(AgentFilterUI.work.filter.stored ?? "")"
+        case "metric":
+            guard f.count > 1, let h = home(f[0]), let m = HomeMetric(rawValue: f[1]) else { return "error usage: homes metric <home>|<metric>" }
+            guard let week = HomePageUI.shared.summary(app, h)?.weekStart else { return "error ask for the numbers first" }
+            let found = ws.homeIssues(m, team: h.teamId, weekStart: week)
+            return "\(found.count): " + found.prefix(20).map(ws.identifier).joined(separator: ", ")
+        case "layout":
+            guard let h = home(rest) else { return "error no home \(rest)" }
+            let l = HomePageUI.shared.layout(ws, h)
+            return l.rows().map { $0.map { $0.rawValue + (l.width($0) == .half ? "*" : "") }.joined(separator: " | ") }.joined(separator: "\n")
+        case "customize":
+            guard f.count > 1, let h = home(f[0]) else { return "error usage: homes customize <home>|on|done|cancel|reset" }
+            let p = HomePageUI.shared
+            switch f[1] {
+            case "on": show(h); p.arrange(ws, h)
+            case "done": p.save(ws)
+            case "cancel": p.cancel()
+            case "reset": p.draft = .standard
+            default: return "error usage: homes customize <home>|on|done|cancel|reset"
+            }
+            return "ok arranging=\(p.arranging != nil)"
+        case "widget":
+            guard f.count > 1, let k = HomeWidgetKind(rawValue: f[0]), HomePageUI.shared.arranging != nil else { return "error start with homes customize <home>|on" }
+            var l = HomePageUI.shared.draft
+            switch f[1] {
+            case "half": l.setWidth(k, .half)
+            case "full": l.setWidth(k, .full)
+            case "remove": l.remove(k)
+            case "add": l.add(k)
+            case "up": l.step(k, by: -1)
+            case "down": l.step(k, by: 1)
+            default:
+                guard let onto = HomeWidgetKind(rawValue: f[1]) else { return "error unknown change \(f[1])" }
+                l.move(k, onto: onto)
+            }
+            HomePageUI.shared.draft = l
+            return "ok " + l.widgets.map(\.name).joined(separator: " ")
+        case "weekly":
+            HomePageUI.shared.weekly = rest != "off"
             return "ok"
         case "fill":
             if ui.addingSection != nil { ui.sectionName = f[0]; return "ok" }

@@ -9,12 +9,20 @@ struct WorkOnIssueMenu: View {
     /// The open issue (the actions use `targetIssueIds`, which is the open issue in its view).
     let issueId: String
     @State private var access = IssueCodingAccess.shared
+    @State private var giving = false
 
     var body: some View {
         let ui = DevPrefsUI.shared
         let tools = app.workspace.mySettings.codingTools
         VStack(alignment: .leading, spacing: 4) {
             Menu {
+                #if os(macOS)
+                // The same as "New task" on the board of agents (AgentTaskEditor.swift).
+                if let issue = app.workspace.issues[issueId], !AgentSessionRules.agents(app.workspace.agentUsers, team: issue.teamId, me: app.workspace.meId).isEmpty {
+                    Button { giving = true } label: { Label("Give to agents…", systemImage: "person.2") }
+                    Divider()
+                }
+                #endif
                 // Built-in tools I switched on (ISS-39, AIAgentsViews.swift).
                 ForEach(app.workspace.enabledBuiltinTools) { t in
                     Button { app.openIssue(inBuiltin: t) } label: { Label("Open in \(t.title)", systemImage: t.runsInTerminal ? "apple.terminal" : "arrow.up.forward.app") }
@@ -36,7 +44,6 @@ struct WorkOnIssueMenu: View {
                 #endif
                 Divider()
                 Button { app.copyBranchName() } label: { Label("Copy git branch name", systemImage: "arrow.triangle.branch") }
-                Button { app.go(.settings(.codeReviews)) } label: { Label("Configure coding tools…", systemImage: "gearshape") }
             } label: {
                 HStack(spacing: 6) {
                     Image(systemName: "chevron.left.forwardslash.chevron.right").font(.system(size: 11, weight: .semibold))
@@ -48,6 +55,9 @@ struct WorkOnIssueMenu: View {
             }
             .menuStyle(.borderlessButton)
             .fixedSize()
+            #if os(macOS)
+            .sheet(isPresented: $giving) { AgentTaskEditor(item: nil, about: issueId) { _ in } }
+            #endif
             .help("Open in your last coding tool (⌘⌥.) · W then O lists them · hold ⌥ to keep the status")
             if let n = ui.notice, n.issueId == issueId { Text(n.text).font(.inter(11.5)).foregroundStyle(Color.cText3).lineLimit(2) }
         }
@@ -267,7 +277,7 @@ private struct CodingAccessSheet: View {
             Divider()
             HStack {
                 if model.message?.localizedCaseInsensitiveContains("GitHub") == true && !model.allowed {
-                    Button("Account settings") { model.close(); app.go(.settings(.account)) }.buttonStyle(.plain)
+                    Button("Connect GitHub") { model.close(); app.go(.settings(.integrations)) }.buttonStyle(.plain)
                 }
                 Spacer()
                 BarButton(title: "Close") { model.close() }.keyboardShortcut(.cancelAction)

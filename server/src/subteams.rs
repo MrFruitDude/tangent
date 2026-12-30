@@ -39,7 +39,7 @@ use std::collections::{HashMap, HashSet};
 /// Teams in one chain, the top-level team included.
 pub const MAX_LEVELS: usize = 5;
 /// The cycle schedule a sub-team takes from its parent.
-pub const CYCLE_FIELDS: &[&str] = &["cycles_enabled", "cycle_duration_weeks", "cycle_start_day", "cycle_cooldown_weeks", "upcoming_cycle_count", "cycle_first_start", "timezone"];
+pub const CYCLE_FIELDS: &[&str] = &["cycles_enabled", "cycles_off", "cycle_duration_weeks", "cycle_start_day", "cycle_cooldown_weeks", "upcoming_cycle_count", "cycle_first_start", "timezone"];
 /// The estimate settings an inheriting sub-team takes from its parent.
 pub const ESTIMATE_FIELDS: &[&str] = &["estimates_enabled", "estimate_scale", "estimate_extended", "estimate_allow_zero", "estimate_blank_as_one"];
 pub const SUBTEAM_ACCESS: &[&str] = &["restricted", "private"];
@@ -978,7 +978,9 @@ fn cascade_team(tx: &Transaction<'_>, ctx: &mut Ctx<'_>, m: &Mutation, before: &
         let Some(child) = read_row(tx, &schema::TEAMS, &c).map_err(db(m))? else { continue };
         let mut data = Map::new();
         for k in &cycles {
-            data.insert((*k).into(), after[*k].clone());
+            // Whether cycles were switched off follows from the switch itself (store.rs).
+            let k = if *k == "cycles_off" { "cycles_enabled" } else { *k };
+            data.insert(k.into(), after[k].clone());
         }
         if flag(&child, "inherit_estimates") {
             for k in &estimates {

@@ -201,11 +201,11 @@ public struct ReleaseNote: Record {
 extension Workspace {
     // MARK: Reading
 
-    public var releasePipelines: [String: ReleasePipeline] { indexed("releasePipelines") { rawRows(ReleasePipeline.entity).compactMapValues(ReleasePipeline.init(row:)) } }
-    public var releaseStages: [String: ReleaseStage] { indexed("releaseStages") { rawRows(ReleaseStage.entity).compactMapValues(ReleaseStage.init(row:)) } }
-    public var releases: [String: Release] { indexed("releases") { rawRows(Release.entity).compactMapValues(Release.init(row:)) } }
-    public var issueReleases: [String: IssueRelease] { indexed("issueReleases") { rawRows(IssueRelease.entity).compactMapValues(IssueRelease.init(row:)) } }
-    public var releaseNotes: [String: ReleaseNote] { indexed("releaseNotes") { rawRows(ReleaseNote.entity).compactMapValues(ReleaseNote.init(row:)) } }
+    public var releasePipelines: [String: ReleasePipeline] { indexed("releasePipelines", on: [ReleasePipeline.entity]) { rawRows(ReleasePipeline.entity).compactMapValues(ReleasePipeline.init(row:)) } }
+    public var releaseStages: [String: ReleaseStage] { indexed("releaseStages", on: [ReleaseStage.entity]) { rawRows(ReleaseStage.entity).compactMapValues(ReleaseStage.init(row:)) } }
+    public var releases: [String: Release] { indexed("releases", on: [Release.entity]) { rawRows(Release.entity).compactMapValues(Release.init(row:)) } }
+    public var issueReleases: [String: IssueRelease] { indexed("issueReleases", on: [IssueRelease.entity]) { rawRows(IssueRelease.entity).compactMapValues(IssueRelease.init(row:)) } }
+    public var releaseNotes: [String: ReleaseNote] { indexed("releaseNotes", on: [ReleaseNote.entity]) { rawRows(ReleaseNote.entity).compactMapValues(ReleaseNote.init(row:)) } }
 
     /// Pipelines in use, by name: the sidebar's Releases list and every picker.
     public var activePipelines: [ReleasePipeline] {

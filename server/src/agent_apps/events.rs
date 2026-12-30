@@ -118,6 +118,13 @@ fn prompt_context(c: &Connection, session: &Json, guidance: &[Json]) -> String {
             out.push_str("</thread>\n");
         }
     }
+    // The AGENTS.md of the issue's initiatives and project, as far as this agent may see them.
+    if let (Some(issue), Some(me)) = (s(session, "issue_id"), s(session, "app_user_id"))
+        && let Ok(access) = crate::access::Access::for_user(c, me)
+        && let Ok(Some(i)) = crate::agent_instructions::of_issue(c, &access, issue)
+    {
+        out.push_str(&format!("<agent-instructions>\n{}\n</agent-instructions>\n", crate::agent_instructions::text(&i)));
+    }
     for g in guidance {
         let kind = g["origin"]["type"].as_str().unwrap_or("organization");
         out.push_str(&format!("<guidance origin=\"{kind}\">{}</guidance>\n", g["body"].as_str().unwrap_or("")));

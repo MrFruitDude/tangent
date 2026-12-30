@@ -280,30 +280,30 @@ extension Workspace {
     // MARK: Reading
 
     public var customerSettings: CustomerSettings? {
-        indexed("customerSettings") { rawRows(CustomerSettings.entity)[CustomerSettings.rowId].flatMap(CustomerSettings.init(row:)) }
+        indexed("customerSettings", on: [CustomerSettings.entity]) { rawRows(CustomerSettings.entity)[CustomerSettings.rowId].flatMap(CustomerSettings.init(row:)) }
     }
 
     /// Customers are on, and this person may see them (guests never get the settings row).
     public var customersEnabled: Bool { customerSettings?.enabled == true && me?.isGuest != true }
 
     public var customers: [String: Customer] {
-        indexed("customers") { rawRows(Customer.entity).compactMapValues(Customer.init(row:)) }
+        indexed("customers", on: [Customer.entity]) { rawRows(Customer.entity).compactMapValues(Customer.init(row:)) }
     }
 
     public var customerRequests: [String: CustomerRequest] {
-        indexed("customerRequests") { rawRows(CustomerRequest.entity).compactMapValues(CustomerRequest.init(row:)) }
+        indexed("customerRequests", on: [CustomerRequest.entity]) { rawRows(CustomerRequest.entity).compactMapValues(CustomerRequest.init(row:)) }
     }
 
     public var customerTiers: [CustomerAttribute] {
-        indexed("customerTiers") { rawRows("customer_tiers").values.compactMap(CustomerAttribute.init(row:)).sorted { ($0.position, $0.name) < ($1.position, $1.name) } }
+        indexed("customerTiers", on: ["customer_tiers"]) { rawRows("customer_tiers").values.compactMap(CustomerAttribute.init(row:)).sorted { ($0.position, $0.name) < ($1.position, $1.name) } }
     }
 
     public var customerStatuses: [CustomerAttribute] {
-        indexed("customerStatuses") { rawRows("customer_statuses").values.compactMap(CustomerAttribute.init(row:)).sorted { ($0.position, $0.name) < ($1.position, $1.name) } }
+        indexed("customerStatuses", on: ["customer_statuses"]) { rawRows("customer_statuses").values.compactMap(CustomerAttribute.init(row:)).sorted { ($0.position, $0.name) < ($1.position, $1.name) } }
     }
 
     public var customerSubscriptions: [String: CustomerSubscription] {
-        indexed("customerSubscriptions") { rawRows(CustomerSubscription.entity).compactMapValues(CustomerSubscription.init(row:)) }
+        indexed("customerSubscriptions", on: [CustomerSubscription.entity]) { rawRows(CustomerSubscription.entity).compactMapValues(CustomerSubscription.init(row:)) }
     }
 
     public func customerTier(_ id: String?) -> CustomerAttribute? { id.flatMap { i in customerTiers.first { $0.id == i } } }

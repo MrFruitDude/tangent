@@ -1,94 +1,205 @@
 import AppKit
 import SwiftUI
+import TangentKit
 
-/// Present the menu supplied by the clicked view. Keep the NSMenu alive until
-/// dispatch so AppKit and SwiftUI retain their original targets and bindings.
+/// The one menu on screen: right-click menus, pull-down menus and pickers. Each level is a small
+/// window of its own, so a menu can reach past the edge of a sheet or a small window. Those
+/// windows never become key: typing stays where it was, and `KeyMonitor` sends keys here.
+///
+/// Rows come from an `NSMenu` (a view's own menu, or one MenuCapture.swift took before it opened)
+/// or from `PanelMenu`. With VoiceOver on, menus stay the system's.
 @MainActor @Observable
 final class DesktopContextMenu {
-    static weak var active: DesktopContextMenu?
-    private(set) var panels: [Panel] = []
-    private(set) var sourcePoint: CGPoint?
-    private var pending: Task<Void, Never>?
-    fileprivate weak var window: NSWindow?
-    private var bounds = CGRect.zero
-    private var prefix = ""
-    private var lastTyped = Date.distantPast
+    static let shared = DesktopContextMenu()
+    static var active: DesktopContextMenu? { shared.panels.isEmpty ? nil : shared }
 
-    @MainActor
-    struct Panel: Identifiable {
+    private(set) var panels: [Panel] = []
+    /// Where the menu was asked for, in its window from the top left. The row under it stays lit.
+    private(set) var sourcePoint: CGPoint?
+    @ObservationIgnored private var windows: [MenuPanelWindow] = []
+    @ObservationIgnored private weak var host: NSWindow?
+    @ObservationIgnored private var control: CGRect?
+    @ObservationIgnored private var closed: (@MainActor () -> Void)?
+    @ObservationIgnored private var pending: Task<Void, Never>?
+    @ObservationIgnored private var keys = MenuKeys()
+    @ObservationIgnored private var press: (at: CGPoint, inside: Bool, moved: Bool)?
+
+    @MainActor struct Panel: Identifiable {
         let id = UUID()
-        let menu: NSMenu
-        let items: [NSMenuItem]
+        let items: [PanelMenuItem]
+        /// On screen, y down from the top of the main display.
         let frame: CGRect
         let scrolls: Bool
+        let hasIcons: Bool
         var selected: Int?
         var scrollOffset: CGFloat = 0
 
-        func rowTop(_ index: Int) -> CGFloat {
-            items.prefix(index).reduce(6.5) { $0 + ($1.isSeparatorItem ? 12 : 32) } - scrollOffset
+        static let inset: CGFloat = 6
+        static func height(_ r: PanelMenuItem) -> CGFloat {
+            switch r.kind {
+            case .separator: 11
+            case .title: 26
+            case .command: r.subtitle == nil ? 30 : 44
+            }
+        }
+        static func size(_ rows: [PanelMenuItem]) -> CGSize {
+            let font = Typeface.platform(13), small = Typeface.platform(11.5)
+            func w(_ s: String, _ f: NSFont) -> CGFloat { (s as NSString).size(withAttributes: [.font: f]).width }
+            let icons = rows.contains { $0.icon != nil }
+            let width = rows.reduce(CGFloat(180)) { width, r in
+                guard r.kind != .separator else { return width }
+                var row = 2 * inset + 2 * MenuRow.padding + max(w(r.title, font) * 1.03 + 6, r.subtitle.map { w($0, small) } ?? 0)
+                if r.kind == .command, icons { row += MenuRow.icon + MenuRow.gap }
+                if let d = r.detail { row += 20 + w(d, small) }
+                if let s = r.shortcut { row += 26 + w(s, small) }
+                if r.tick != .none { row += 26 }
+                if r.children != nil { row += 24 }
+                return max(width, ceil(row))
+            }
+            return CGSize(width: min(width, 420), height: rows.reduce(2 * inset) { $0 + height($1) })
         }
 
-        init?(_ menu: NSMenu, point: CGPoint, bounds: CGRect, parent: CGRect? = nil) {
-            menu.update()
-            var rows: [NSMenuItem] = []
-            for item in menu.items where !item.isHidden && !item.isAlternate {
-                if item.isSeparatorItem {
-                    if rows.last?.isSeparatorItem == false { rows.append(item) }
-                } else {
-                    guard !item.title.isEmpty, item.view == nil else { return nil }
-                    rows.append(item)
-                }
+        func rowTop(_ index: Int) -> CGFloat { items.prefix(index).reduce(Self.inset) { $0 + Self.height($1) } - scrollOffset }
+        /// The row under a point on screen.
+        func row(at p: CGPoint) -> Int? {
+            guard frame.contains(p) else { return nil }
+            var y = frame.minY + Self.inset - scrollOffset
+            for (i, r) in items.enumerated() {
+                let h = Self.height(r)
+                if p.y >= y, p.y < y + h { return i }
+                y += h
             }
-            if rows.last?.isSeparatorItem == true { rows.removeLast() }
-            guard !rows.isEmpty else { return nil }
-            self.menu = menu
-            items = rows
-            let font = Typeface.platform(13)
-            let width = min(bounds.width, 420, rows.reduce(CGFloat(172)) { width, item in
-                let text = (item.title as NSString).size(withAttributes: [.font: font]).width
-                let end: CGFloat = item.submenu != nil ? 40 : item.keyEquivalent.isEmpty ? 21 : 76
-                return max(width, ceil(38 + text + end))
-            })
-            let full = rows.reduce(CGFloat(13)) { $0 + ($1.isSeparatorItem ? 12 : 32) }
-            let height = min(full, bounds.height)
-            scrolls = full > height
-            var x = point.x
-            if x + width > bounds.maxX { x = (parent?.minX ?? point.x) - width }
-            frame = CGRect(x: max(bounds.minX, min(x, bounds.maxX - width)),
-                           y: max(bounds.minY, min(point.y, bounds.maxY - height)), width: width, height: height)
+            return nil
         }
+        var choosable: [Int] { items.indices.filter { items[$0].choosable } }
+    }
+
+    /// A long list scrolls instead of filling the screen. An issue's whole right-click menu fits.
+    static let maxHeight: CGFloat = 660
+
+    // MARK: Opening
+
+    /// Opens below a control. `rect` is on screen, y down (`ScreenSpace`).
+    func open(_ rows: [PanelMenuItem], below rect: CGRect, in window: NSWindow, closed: (@MainActor () -> Void)? = nil) {
+        show(rows, in: window, control: rect, source: CGPoint(x: rect.midX, y: rect.midY), closed: closed) {
+            PanelPlacement.attached($0, to: rect, window: ScreenSpace.area(window), screen: ScreenSpace.screen(at: rect, window), maxHeight: Self.maxHeight)
+        }
+    }
+
+    /// Opens at the pointer.
+    func open(_ rows: [PanelMenuItem], at point: CGPoint, in window: NSWindow) {
+        show(rows, in: window, control: nil, source: point) {
+            PanelPlacement.at(CGPoint(x: point.x + 3, y: point.y), $0, window: ScreenSpace.area(window),
+                              screen: ScreenSpace.screen(at: CGRect(origin: point, size: .zero), window), maxHeight: Self.maxHeight)
+        }
+    }
+
+    /// Opens a `PanelMenu` from its button.
+    func open(_ rows: [PanelMenuItem], from anchor: PanelAnchor) {
+        guard let view = anchor.view, let window = view.window else { return }
+        if NSWorkspace.shared.isVoiceOverEnabled {
+            NativeMenu.make(PanelMenuItem.tidy(rows)).popUp(positioning: nil, at: NSPoint(x: 0, y: view.isFlipped ? view.bounds.maxY + 4 : -4), in: view)
+        } else {
+            open(rows, below: ScreenSpace.rect(of: view), in: window)
+        }
+    }
+
+    private func show(_ rows: [PanelMenuItem], in window: NSWindow, control: CGRect?, source: CGPoint, closed: (@MainActor () -> Void)? = nil,
+                      place: (CGSize) -> PanelPlacement.Spot) {
+        dismiss()
+        let rows = PanelMenuItem.tidy(rows)
+        guard !rows.isEmpty else { closed?(); return }
+        self.closed = closed
+        AgentHoverCard.shared.close()
+        host = window
+        self.control = control
+        if window.sheetParent == nil, !(window is PopoverPanelWindow) {
+            let frame = ScreenSpace.flip(window.frame)
+            sourcePoint = CGPoint(x: source.x - frame.minX, y: source.y - frame.minY)
+        }
+        keys = MenuKeys()
+        if NSEvent.pressedMouseButtons != 0 { press = (ScreenSpace.mouse, false, false) }
+        push(rows, place(Panel.size(rows)), selected: nil)
+    }
+
+    private func push(_ rows: [PanelMenuItem], _ spot: PanelPlacement.Spot, selected: Int?) {
+        guard let host else { return }
+        let panel = Panel(items: rows, frame: spot.frame, scrolls: spot.scrolls, hasIcons: rows.contains { $0.icon != nil }, selected: selected)
+        panels.append(panel)
+        let window = MenuPanelWindow(menus: self, level: panels.count - 1, frame: panel.frame, appearance: host.effectiveAppearance)
+        host.addChildWindow(window, ordered: .above)
+        windows.append(window)
+    }
+
+    private func trim(to count: Int) {
+        while windows.count > count {
+            let w = windows.removeLast()
+            w.parent?.removeChildWindow(w)
+            w.orderOut(nil)
+        }
+        if panels.count > count { panels.removeSubrange(count...) }
     }
 
     func dismiss() {
         pending?.cancel()
-        panels = []
-        window = nil
-        sourcePoint = nil
-        if Self.active === self { Self.active = nil }
+        trim(to: 0)
+        (host, control, sourcePoint, press) = (nil, nil, nil, nil)
+        let closed = closed
+        self.closed = nil
+        closed?()
     }
 
-    func handle(_ event: NSEvent, in window: NSWindow) -> NSEvent? {
-        let point = CGPoint(x: event.locationInWindow.x, y: window.frame.height - event.locationInWindow.y)
+    /// The window a menu belongs to closed, moved to the back or is being resized.
+    func dismiss(from window: NSWindow?) { if let window, window === host { dismiss() } }
+
+    // MARK: Pointer
+
+    /// Every mouse event of the app passes here first (`InAppPanels`). `nil` keeps it from the views.
+    func handle(_ event: NSEvent) -> NSEvent? {
+        let at = ScreenSpace.point(event)
         let secondary = event.type == .rightMouseDown || (event.type == .leftMouseDown && event.modifierFlags.contains(.control))
         if !panels.isEmpty {
-            if panels.contains(where: { $0.frame.contains(point) }) { return secondary ? nil : event }
-            dismiss()
-            if !secondary { return event.type == .scrollWheel ? event : nil }
+            let level = panels.lastIndex { $0.frame.contains(at) }
+            switch event.type {
+            case .leftMouseDown, .rightMouseDown, .otherMouseDown:
+                if level != nil {
+                    press = (at, true, false)
+                    // A click the automation sent through the window behind stays with the menu.
+                    return event.window is MenuPanelWindow ? event : nil
+                }
+                dismiss()
+                if !secondary { return nil }
+            case .leftMouseDragged, .rightMouseDragged:
+                if let p = press, !p.moved, hypot(p.at.x - at.x, p.at.y - at.y) > 4 { press?.moved = true }
+                pointer(at)
+                return event
+            case .leftMouseUp, .rightMouseUp:
+                let p = press
+                press = nil
+                if let level {
+                    // A click on a row, or a press on the control dragged here and let go.
+                    if let p, p.inside || p.moved, let row = panels[level].row(at: at) { choose(level, row) }
+                    return p?.inside == true && !(event.window is MenuPanelWindow) ? nil : event
+                }
+                if let p, p.moved, !p.inside, control?.contains(at) != true { dismiss() }
+                return event
+            case .scrollWheel:
+                if level == nil, event.momentumPhase.isEmpty, event.scrollingDeltaY != 0 || event.scrollingDeltaX != 0 { dismiss() }
+                return event
+            default:
+                return event
+            }
         }
-        guard secondary, !NSWorkspace.shared.isVoiceOverEnabled, let frame = window.contentView?.superview else { return event }
-        var view = frame.hitTest(frame.convert(event.locationInWindow, from: nil))
+        if MenuCapture.click(event) { return nil }
+        guard secondary, !NSWorkspace.shared.isVoiceOverEnabled, let window = event.window, !(window is MenuPanelWindow),
+              let frame = window.contentView?.superview ?? window.contentView else { return event }
+        var view = frame.hitTest(frame.superview?.convert(event.locationInWindow, from: nil) ?? event.locationInWindow)
         while let current = view {
             // Leave spelling, Services, text selection and custom editor menus to AppKit.
             if current is NSText || current is NSTextField { return event }
             if let menu = current.menu(for: event) {
-                bounds = CGRect(origin: .zero, size: window.frame.size).insetBy(dx: 6, dy: 6)
-                guard let panel = Panel(menu, point: CGPoint(x: point.x + 3, y: point.y), bounds: bounds) else { return event }
-                Self.active?.dismiss()
-                Self.active = self
-                self.window = window
-                sourcePoint = point
-                prefix = ""
-                panels = [panel]
+                guard let rows = NativeMenu.rows(menu) else { return event }
+                open(rows, at: at, in: window)
                 return nil
             }
             view = current.superview
@@ -96,250 +207,397 @@ final class DesktopContextMenu {
         return event
     }
 
+    /// The pointer moved, over a panel or not.
+    func pointer(_ at: CGPoint) {
+        guard let level = panels.lastIndex(where: { $0.frame.contains(at) }), let row = panels[level].row(at: at) else { return }
+        hover(level, row)
+    }
+
     func hover(_ level: Int, _ index: Int) {
         guard panels.indices.contains(level), panels[level].items.indices.contains(index) else { return }
-        pending?.cancel()
         let item = panels[level].items[index]
         let hasChild = panels.count > level + 1
-        if hasChild, panels[level].selected == index { return }
+        if panels[level].selected == index, hasChild || item.children == nil { pending?.cancel(); return }
         if !hasChild {
-            panels[level].selected = item.isEnabled ? index : nil
-            if item.submenu == nil { return }
+            if panels[level].selected == index { return }  // its submenu is on the way
+            panels[level].selected = item.choosable ? index : nil
         }
+        pending?.cancel()
+        guard hasChild || (item.children != nil && item.enabled) else { return }
         // Keep the parent highlighted during diagonal travel into its child.
         pending = Task { @MainActor [weak self] in
-            do { try await Task.sleep(for: .milliseconds(145)) } catch { return }
+            do { try await Task.sleep(for: .milliseconds(hasChild ? 145 : 90)) } catch { return }
             guard let self, panels.indices.contains(level) else { return }
-            panels[level].selected = item.isEnabled ? index : nil
+            panels[level].selected = item.choosable ? index : nil
             openChild(level, keyboard: false)
         }
     }
 
     private func openChild(_ level: Int, keyboard: Bool) {
-        panels.removeSubrange((level + 1)...)
+        trim(to: level + 1)
         let parent = panels[level]
-        guard let i = parent.selected, let menu = parent.items[i].submenu else { return }
-        let origin = CGPoint(x: parent.frame.maxX, y: parent.frame.minY + parent.rowTop(i) - 6.5)
-        guard var child = Panel(menu, point: origin, bounds: bounds, parent: parent.frame) else { return }
-        if keyboard { child.selected = child.items.firstIndex { !$0.isSeparatorItem && $0.isEnabled } }
-        panels.append(child)
+        guard let i = parent.selected, let children = parent.items[i].children, let host else { return }
+        let rows = PanelMenuItem.tidy(children())
+        guard !rows.isEmpty else { return }
+        // Its first row lines up with the row it came from.
+        let row = CGRect(x: parent.frame.minX, y: parent.frame.minY + parent.rowTop(i) - Panel.inset, width: parent.frame.width, height: Panel.height(parent.items[i]))
+        let spot = PanelPlacement.attached(Panel.size(rows), to: row, side: .trailing, gap: 2, window: ScreenSpace.area(host),
+                                           screen: ScreenSpace.screen(at: parent.frame, host), maxHeight: Self.maxHeight)
+        push(rows, spot, selected: keyboard ? rows.firstIndex { $0.choosable } : nil)
     }
 
     func choose(_ level: Int, _ index: Int) {
         guard panels.indices.contains(level), panels[level].items.indices.contains(index) else { return }
-        let panel = panels[level], item = panel.items[index]
-        guard item.isEnabled, !item.isSeparatorItem else { return }
+        let item = panels[level].items[index]
+        guard item.choosable else { return }
         pending?.cancel()
-        if item.submenu != nil {
+        if item.children != nil {
+            if panels[level].selected == index, panels.count > level + 1 { return }
             panels[level].selected = index
-            openChild(level, keyboard: true)
+            openChild(level, keyboard: false)
         } else {
             dismiss()
-            let target = panel.menu.index(of: item)
-            if target >= 0 { panel.menu.performActionForItem(at: target) }
+            item.action()
         }
     }
 
     func scrolled(_ level: Int, to offset: CGFloat) {
-        guard panels.indices.contains(level) else { return }
+        guard panels.indices.contains(level), panels[level].scrollOffset != offset else { return }
         panels[level].scrollOffset = offset
-        if panels.count > level + 1 { panels.removeSubrange((level + 1)...) }
+        trim(to: level + 1)
     }
+
+    // MARK: Keys
 
     func key(_ key: String, code: UInt16, modifiers: NSEvent.ModifierFlags) -> Bool {
         guard let panel = panels.last else { return false }
         pending?.cancel()
         let level = panels.count - 1
-        let available = panel.items.indices.filter { !panel.items[$0].isSeparatorItem && panel.items[$0].isEnabled }
+        let rows = panel.choosable
         switch code {
         case 53, 123:
-            if level > 0 { panels.removeLast() } else if code == 53 { dismiss() }
+            if level > 0 { trim(to: level) } else if code == 53 { dismiss() }
         case 124:
-            if let i = panel.selected, panel.items[i].submenu != nil { openChild(level, keyboard: true) }
+            if let i = panel.selected, panel.items[i].children != nil { openChild(level, keyboard: true) }
         case 36, 76, 49:
-            if let i = panel.selected { choose(level, i) }
+            guard let i = panel.selected else { break }
+            if panel.items[i].children != nil { openChild(level, keyboard: true) } else { choose(level, i) }
         case 125, 126:
-            guard !available.isEmpty else { return true }
-            let next = code == 125
-            let start = panel.selected.flatMap { available.firstIndex(of: $0) } ?? (next ? -1 : 0)
-            panels[level].selected = available[(start + (next ? 1 : -1) + available.count) % available.count]
+            panels[level].selected = MenuKeys.step(from: panel.selected, by: code == 125 ? 1 : -1, choosable: rows)
+        case 115, 116: panels[level].selected = rows.first
+        case 119, 121: panels[level].selected = rows.last
+        case 48: break
         default:
-            let mask: NSEvent.ModifierFlags = [.command, .control, .shift, .option]
-            if !key.isEmpty, let i = available.first(where: {
-                let item = panel.items[$0]
-                return item.keyEquivalent.lowercased() == key && item.keyEquivalentModifierMask.intersection(mask) == modifiers.intersection(mask)
-            }) { choose(level, i) }
-            else if !modifiers.isDisjoint(with: [.command, .control]) { dismiss(); return false }
-            else if !key.isEmpty {
-                prefix = (Date().timeIntervalSince(lastTyped) < 0.65 ? prefix : "") + key
-                lastTyped = Date()
-                if let i = available.first(where: { panel.items[$0].title.lowercased().hasPrefix(prefix) }) { panels[level].selected = i }
+            guard !key.isEmpty else { return true }
+            let hint = NativeMenu.shortcut(key, modifiers)
+            if !modifiers.isDisjoint(with: [.command, .control, .option]) || hint.count == 1, let i = rows.first(where: { panel.items[$0].shortcut == hint }) {
+                choose(level, i)
+            } else if !modifiers.isDisjoint(with: [.command, .control]) {
+                dismiss()
+                return false
+            } else if let i = keys.type(key, from: panel.selected, titles: rows.map { ($0, panel.items[$0].title) }) {
+                panels[level].selected = i
             }
         }
         return true
     }
 }
 
-/// The monitor belongs to this window only. No extra window, focus change or
-/// mouse tracking loop, and ordinary left clicks and drags pass through.
-private struct MenuWindow: NSViewRepresentable {
-    let menus: DesktopContextMenu
-    final class Anchor: NSView {
-        var token: Any?
-        override func hitTest(_ point: NSPoint) -> NSView? { nil }
-    }
-    func makeNSView(context: Context) -> Anchor {
-        let anchor = Anchor()
-        anchor.token = NSEvent.addLocalMonitorForEvents(matching: [.rightMouseDown, .leftMouseDown, .otherMouseDown, .scrollWheel]) { [weak anchor] event in
-            guard let window = anchor?.window, window === event.window else { return event }
-            return menus.handle(event, in: window)
+// MARK: - Native menus as rows
+
+/// Reads an `NSMenu` into rows, and makes one from rows for VoiceOver.
+@MainActor
+enum NativeMenu {
+    /// `nil` for a menu whose rows only AppKit can draw (one with custom views).
+    static func rows(_ menu: NSMenu) -> [PanelMenuItem]? {
+        // SwiftUI fills a submenu, or a split button's menu, only when asked for its rows.
+        if menu.items.isEmpty { menu.delegate?.menuNeedsUpdate?(menu) }
+        menu.update()
+        let hold = Hold(menu)
+        let items = menu.items.filter { !$0.isHidden && !$0.isAlternate }
+        guard !items.contains(where: { $0.view != nil }) else { return nil }
+        // Among values to pick from (a status, a person) a word is a name, not a command.
+        let values = items.split { $0.isSeparatorItem || $0.isSectionHeader }.filter { $0.contains { $0.state != .off } }.reduce(into: Set<ObjectIdentifier>()) { $0.formUnion($1.map(ObjectIdentifier.init)) }
+        let rows = items.compactMap { item -> PanelMenuItem? in
+            if item.isSeparatorItem { return .separator }
+            let title = item.title.trimmingCharacters(in: .whitespacesAndNewlines)
+            if item.isSectionHeader { return title.isEmpty ? nil : .title(title) }
+            guard !title.isEmpty || item.image != nil else { return nil }
+            var row = PanelMenuItem(title: title.replacingOccurrences(of: "\n", with: " "), subtitle: item.subtitle.flatMap { $0.isEmpty ? nil : $0 })
+            row.icon = item.image.map { .image($0, template: $0.isTemplate) }
+            if row.icon == nil { row.icon = MenuWording.glyph(title, amongValues: values.contains(ObjectIdentifier(item))).map(PanelMenuItem.Icon.glyph) }
+            row.shortcut = item.keyEquivalent.isEmpty ? nil : shortcut(item.keyEquivalent, item.keyEquivalentModifierMask)
+            row.tick = item.state == .on ? .on : item.state == .mixed ? .mixed : .none
+            row.enabled = item.isEnabled
+            row.destructive = isDestructive(item)
+            if let sub = item.submenu {
+                row.children = { hold.keep(sub); return NativeMenu.rows(sub) ?? [] }
+            } else {
+                row.action = {
+                    hold.keep(menu)
+                    let i = menu.index(of: item)
+                    if i >= 0 { menu.performActionForItem(at: i) }
+                    else if let action = item.action { NSApp.sendAction(action, to: item.target, from: item) }
+                }
+            }
+            return row
         }
-        return anchor
+        return rows.contains { $0.kind == .command } ? rows : nil
     }
-    func updateNSView(_ nsView: Anchor, context: Context) {}
-    static func dismantleNSView(_ nsView: Anchor, coordinator: ()) {
-        if let token = nsView.token { NSEvent.removeMonitor(token) }
+
+    /// SwiftUI drops a button's destructive role on the way to AppKit, so the wording decides.
+    private static func isDestructive(_ item: NSMenuItem) -> Bool {
+        item.submenu == nil && item.state == .off && MenuWording.isDestructive(item.title)
+    }
+
+    static func shortcut(_ key: String, _ flags: NSEvent.ModifierFlags) -> String {
+        let name = switch key {
+        case "\r": "↩"
+        case "\u{8}", "\u{7F}": "⌫"
+        case "\u{1B}": "esc"
+        case " ": "Space"
+        case "\u{F700}": "↑"
+        case "\u{F701}": "↓"
+        default: key.uppercased()
+        }
+        return (flags.contains(.control) ? "⌃" : "") + (flags.contains(.option) ? "⌥" : "")
+            + (flags.contains(.shift) || (key != key.lowercased()) ? "⇧" : "") + (flags.contains(.command) ? "⌘" : "") + name
+    }
+
+    static func make(_ rows: [PanelMenuItem]) -> NSMenu {
+        let menu = NSMenu()
+        menu.autoenablesItems = false
+        for r in rows {
+            switch r.kind {
+            case .separator: menu.addItem(.separator())
+            case .title: menu.addItem(.sectionHeader(title: r.title))
+            case .command:
+                let item = NSMenuItem(title: [r.title, r.detail].compactMap { $0 }.joined(separator: "  "), action: #selector(Target.fire), keyEquivalent: "")
+                let target = Target(r.action)
+                (item.target, item.representedObject) = (target, target)
+                item.isEnabled = r.enabled
+                item.subtitle = r.subtitle
+                item.state = r.tick == .on ? .on : r.tick == .mixed ? .mixed : .off
+                if let children = r.children { item.submenu = make(PanelMenuItem.tidy(children())) }
+                menu.addItem(item)
+            }
+        }
+        return menu
+    }
+
+    private final class Target: NSObject {
+        let action: @MainActor () -> Void
+        init(_ action: @escaping @MainActor () -> Void) { self.action = action }
+        @objc @MainActor func fire() { action() }
+    }
+
+    /// Menu items point at their targets weakly. A menu that never opened has nobody else to
+    /// keep them until a row is chosen.
+    @MainActor private final class Hold {
+        private var kept: [AnyObject] = []
+        init(_ menu: NSMenu) { keep(menu) }
+        func keep(_ menu: NSMenu) {
+            if !kept.contains(where: { $0 === menu }) { kept.append(menu) }
+            if let d = menu.delegate { kept.append(d) }
+            for i in menu.items { if let t = i.target { kept.append(t) } }
+        }
     }
 }
 
-struct DesktopContextOverlay: View {
+// MARK: - Windows
+
+/// Holds one level of a menu. Never key, so the text field or list behind keeps the keyboard.
+final class MenuPanelWindow: NSPanel {
+    override var canBecomeKey: Bool { false }
+    override var canBecomeMain: Bool { false }
+
+    init(menus: DesktopContextMenu, level: Int, frame: CGRect, appearance: NSAppearance) {
+        let outer = frame.insetBy(dx: -PanelSurface.margin, dy: -PanelSurface.margin)
+        super.init(contentRect: ScreenSpace.flip(outer), styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+        dressAsPanel(appearance)
+        let host = MenuHostView(rootView: MenuPanelView(menus: menus, level: level).padding(PanelSurface.margin))
+        host.sizingOptions = []
+        host.moved = { [weak menus] in menus?.pointer($0) }
+        contentView = host
+    }
+}
+
+extension NSPanel {
+    /// Clear, without the system's glass or shadow, and there as long as its window is.
+    func dressAsPanel(_ appearance: NSAppearance) {
+        isOpaque = false
+        backgroundColor = .clear
+        hasShadow = false
+        hidesOnDeactivate = false
+        isReleasedWhenClosed = false
+        animationBehavior = .none
+        self.appearance = appearance
+    }
+}
+
+/// Follows the pointer even while another window is key.
+private final class MenuHostView<Content: View>: NSHostingView<Content> {
+    var moved: ((CGPoint) -> Void)?
+    private var area: NSTrackingArea?
+
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        if let area { removeTrackingArea(area) }
+        let a = NSTrackingArea(rect: .zero, options: [.mouseMoved, .mouseEnteredAndExited, .activeAlways, .inVisibleRect], owner: self)
+        addTrackingArea(a)
+        area = a
+    }
+    override func mouseMoved(with event: NSEvent) { super.mouseMoved(with: event); moved?(ScreenSpace.point(event)) }
+    override func mouseEntered(with event: NSEvent) { super.mouseEntered(with: event); moved?(ScreenSpace.point(event)) }
+}
+
+/// Screen places with y growing downwards from the top of the main display, as `PanelPlacement` wants.
+@MainActor
+enum ScreenSpace {
+    private static var top: CGFloat { NSScreen.screens.first?.frame.maxY ?? 0 }
+    /// Between AppKit's space and this one, either way.
+    static func flip(_ r: CGRect) -> CGRect { CGRect(x: r.minX, y: top - r.maxY, width: r.width, height: r.height) }
+    static func point(_ event: NSEvent) -> CGPoint {
+        let p = event.window?.convertPoint(toScreen: event.locationInWindow) ?? NSEvent.mouseLocation
+        return CGPoint(x: p.x, y: top - p.y)
+    }
+    static var mouse: CGPoint { CGPoint(x: NSEvent.mouseLocation.x, y: top - NSEvent.mouseLocation.y) }
+    static func rect(of view: NSView, _ part: NSRect? = nil) -> CGRect {
+        view.window.map { flip($0.convertToScreen(view.convert(part ?? view.bounds, to: nil))) } ?? .zero
+    }
+    /// Where panels of a window should stay. A popover's panels may use the window behind it.
+    static func area(_ window: NSWindow) -> CGRect {
+        var w = window
+        while w is PopoverPanelWindow, let p = w.parent { w = p }
+        return flip(w.frame).insetBy(dx: 6, dy: 6)
+    }
+    static func screen(at rect: CGRect, _ window: NSWindow) -> CGRect {
+        let p = NSPoint(x: rect.midX, y: top - rect.midY)
+        let screen = NSScreen.screens.first { $0.frame.contains(p) } ?? window.screen ?? NSScreen.main
+        return screen.map { flip($0.visibleFrame).insetBy(dx: 4, dy: 4) } ?? flip(window.frame)
+    }
+}
+
+// MARK: - Drawing
+
+private struct MenuPanelView: View {
     let menus: DesktopContextMenu
-    @Environment(AppModel.self) private var app
+    let level: Int
 
     var body: some View {
-        ZStack(alignment: .topLeading) {
-            MenuWindow(menus: menus).allowsHitTesting(false)
-            ForEach(Array(menus.panels.enumerated()), id: \.element.id) { level, panel in
-                menu(panel, level: level)
-                    .frame(width: panel.frame.width, height: panel.frame.height)
-                    .background(RoundedRectangle(cornerRadius: 12).fill(Color.cPanelRaised)
-                        .shadow(color: .black.opacity(0.07), radius: 7, y: 3)
-                        .shadow(color: .black.opacity(0.04), radius: 1, y: 1))
-                    .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(Color.cBorder, lineWidth: Tokens.hairline))
-                    .contentShape(Rectangle())
-                    .offset(x: panel.frame.minX, y: panel.frame.minY)
-            }
+        if menus.panels.indices.contains(level) {
+            let panel = menus.panels[level]
+            list(panel)
+                .frame(width: panel.frame.width, height: panel.frame.height, alignment: .top)
+                .panelSurface()
         }
-        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didResignActiveNotification)) { _ in menus.dismiss() }
-        .onReceive(NotificationCenter.default.publisher(for: NSWindow.didResignKeyNotification)) { note in
-            if let window = note.object as? NSWindow, window === menus.window { menus.dismiss() }
-        }
-        .onReceive(NotificationCenter.default.publisher(for: NSWindow.willStartLiveResizeNotification)) { note in
-            if let window = note.object as? NSWindow, window === menus.window { menus.dismiss() }
-        }
-        .onChange(of: app.destination) { menus.dismiss() }
-        .onChange(of: app.accounts.activeId) { menus.dismiss() }
-        .onDisappear { menus.dismiss() }
     }
 
     @ViewBuilder
-    private func menu(_ panel: DesktopContextMenu.Panel, level: Int) -> some View {
-        let rows = VStack(spacing: 0) {
-            ForEach(Array(panel.items.enumerated()), id: \.offset) { index, item in
-                if item.isSeparatorItem {
-                    Rectangle().fill(Color.cSeparator).frame(height: Tokens.hairline).frame(height: 12)
-                } else {
-                    Button { menus.choose(level, index) } label: {
-                        ContextCommand(item: item, selected: panel.selected == index)
-                    }
-                    .buttonStyle(.plain).disabled(!item.isEnabled)
-                    .accessibilityLabel(item.title)
-                    .accessibilityAddTraits(item.state == .on ? .isSelected : [])
-                    .padding(.horizontal, 6.5)
-                    .onHover { inside in if inside { menus.hover(level, index) } }
-                    .id(index)
-                }
-            }
-        }.padding(.vertical, 6.5)
+    private func list(_ panel: DesktopContextMenu.Panel) -> some View {
+        let rows = ForEach(panel.items.indices, id: \.self) { i in
+            MenuRow(item: panel.items[i], selected: panel.selected == i, hasIcons: panel.hasIcons)
+                .frame(height: DesktopContextMenu.Panel.height(panel.items[i]))
+                .accessibilityAction { menus.choose(level, i) }
+                .id(i)
+        }
         if panel.scrolls {
             ScrollViewReader { proxy in
-                ScrollView { rows }
+                ScrollView { LazyVStack(spacing: 0) { rows }.padding(DesktopContextMenu.Panel.inset) }
                     .onScrollGeometryChange(for: CGFloat.self) { $0.contentOffset.y } action: { _, y in menus.scrolled(level, to: y) }
-                    .onChange(of: panel.selected) { _, i in if let i { proxy.scrollTo(i) } }
+                    .onAppear {
+                        // A long picker opens where its value is.
+                        if let i = panel.items.firstIndex(where: { $0.tick == .on }), !visible(i, panel) { proxy.scrollTo(i, anchor: .center) }
+                    }
+                    .onChange(of: panel.selected) { _, i in if let i, !visible(i, panel) { proxy.scrollTo(i) } }
             }
-        } else { rows }
+        } else {
+            VStack(spacing: 0) { rows }.padding(DesktopContextMenu.Panel.inset)
+        }
+    }
+
+    private func visible(_ i: Int, _ panel: DesktopContextMenu.Panel) -> Bool {
+        let y = panel.rowTop(i)
+        return y >= 0 && y + DesktopContextMenu.Panel.height(panel.items[i]) <= panel.frame.height
     }
 }
 
-private struct ContextCommand: View {
-    let item: NSMenuItem
+/// A command, a section title or a separator.
+struct MenuRow: View {
+    static let padding: CGFloat = 8, icon: CGFloat = 16, gap: CGFloat = 8
+    let item: PanelMenuItem
     let selected: Bool
-    private var shortcut: String {
-        guard !item.keyEquivalent.isEmpty else { return "" }
-        let flags = item.keyEquivalentModifierMask
-        return (flags.contains(.control) ? "⌃" : "") + (flags.contains(.option) ? "⌥" : "")
-            + (flags.contains(.shift) ? "⇧" : "") + (flags.contains(.command) ? "⌘" : "") + item.keyEquivalent.uppercased()
-    }
+    let hasIcons: Bool
 
     var body: some View {
+        switch item.kind {
+        case .separator:
+            Rectangle().fill(Color.cSeparator).frame(height: Tokens.hairline).frame(maxHeight: .infinity)
+                .padding(.horizontal, -DesktopContextMenu.Panel.inset).accessibilityHidden(true)
+        case .title:
+            Text(item.title).font(.inter(11.5, .medium)).foregroundStyle(Color.cText3).lineLimit(1)
+                .padding(.horizontal, Self.padding).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+                .accessibilityAddTraits(.isHeader)
+        case .command:
+            command
+        }
+    }
+
+    private var ink: Color {
+        if !item.enabled { return .cText3 }
+        return item.destructive ? .cMenuDestructive : .cText
+    }
+
+    private var command: some View {
         HStack(spacing: 0) {
-            icon.frame(width: 15, height: 16)
-                .foregroundStyle(selected ? Color.cText : Color.cText2)
-            Text(item.title).font(.inter(13)).tracking(0.06).lineLimit(1).truncationMode(.tail).padding(.leading, 8)
-                .foregroundStyle(selected ? Color.cText : Color.cText.opacity(0.91))
+            if hasIcons {
+                iconView.frame(width: Self.icon, height: Self.icon)
+                    .foregroundStyle(item.enabled && !item.destructive ? (selected ? Color.cText : Color.cText2) : ink)
+                    .opacity(item.enabled ? 1 : 0.6)
+                    .padding(.trailing, Self.gap)
+            }
+            VStack(alignment: .leading, spacing: 1) {
+                Text(item.title).font(.inter(13)).foregroundStyle(ink).lineLimit(1).truncationMode(.tail)
+                if let s = item.subtitle { Text(s).font(.inter(11.5)).foregroundStyle(Color.cText3).lineLimit(1) }
+            }
             Spacer(minLength: 4)
-            if item.submenu != nil {
-                Image(systemName: "triangle.fill").font(.system(size: 6))
-                    .rotationEffect(.degrees(90)).frame(width: 10).foregroundStyle(Color.cText3)
-            } else if !shortcut.isEmpty {
-                Text(shortcut).font(.inter(11, .medium)).foregroundStyle(Color.cText2)
-                    .padding(.horizontal, 4).frame(height: 18).background(Color.cKeycapFill, in: RoundedRectangle(cornerRadius: 4))
-                    .fixedSize()
+            if let d = item.detail { Text(d).font(.inter(11.5)).foregroundStyle(Color.cText3).lineLimit(1).fixedSize() }
+            if let s = item.shortcut {
+                Text(s).font(.inter(11, .medium)).foregroundStyle(Color.cText3)
+                    .padding(.horizontal, 5).frame(height: 18).background(Color.cKeycapFill, in: RoundedRectangle(cornerRadius: 4))
+                    .fixedSize().padding(.leading, 6)
+            }
+            if item.tick != .none {
+                Image(systemName: item.tick == .on ? "checkmark" : "minus").font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(item.enabled ? Color.cText : Color.cText3).frame(width: 16).padding(.leading, 8)
+            }
+            if item.children != nil {
+                Glyph(name: "chevron-right", size: 13).foregroundStyle(Color.cText3).padding(.leading, 8)
             }
         }
-        .padding(.horizontal, 8.5)
-        .frame(height: 32)
-        .background(selected ? Color.cMenuActive : .clear, in: RoundedRectangle(cornerRadius: 8))
+        .padding(.horizontal, Self.padding)
+        .frame(maxHeight: .infinity)
+        .background(selected ? Color.cMenuActive : .clear, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
         .contentShape(Rectangle())
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel([item.title, item.subtitle, item.detail].compactMap { $0 }.joined(separator: ", "))
+        .accessibilityAddTraits(item.tick == .on ? [.isButton, .isSelected] : .isButton)
     }
 
-    @ViewBuilder private var icon: some View {
-        if item.state != .off {
-            Image(systemName: item.state == .on ? "checkmark" : "minus").font(.system(size: 12, weight: .semibold))
-        } else if item.title == "Copy link" || item.title == "Copy URL" {
-            Glyph(name: "link", size: 15)
-        } else if item.title == "Open in new tab" {
-            ZStack(alignment: .bottomTrailing) {
-                RoundedRectangle(cornerRadius: 2.5).strokeBorder(lineWidth: 1.5).frame(width: 14, height: 8).padding(.bottom, 2)
-                Image(systemName: "plus").font(.system(size: 8, weight: .bold))
-                    .background(selected ? Color.cMenuActive : Color.cPanelRaised)
-            }
-        } else if item.title == "Discard all drafts" {
-            ZStack(alignment: .bottomTrailing) {
-                RoundedRectangle(cornerRadius: 2).strokeBorder(lineWidth: 1.5).frame(width: 13, height: 14)
-                    .overlay(alignment: .topLeading) {
-                        VStack(alignment: .leading, spacing: 1.75) {
-                            Capsule().frame(width: 6, height: 1.5)
-                            Capsule().frame(width: 4, height: 1.5)
-                        }.padding(3.5)
-                    }
-                Image(systemName: "xmark").font(.system(size: 7, weight: .heavy))
-                    .padding(1).background(selected ? Color.cMenuActive : Color.cPanelRaised)
-                    .offset(x: 2, y: 1)
-            }
-        } else if item.title == "Customize sidebar…" {
-            ZStack(alignment: .topTrailing) {
-                RoundedRectangle(cornerRadius: 3).strokeBorder(lineWidth: 1.5).frame(width: 14, height: 12)
-                    .overlay(alignment: .leading) { RoundedRectangle(cornerRadius: 2).frame(width: 5, height: 11) }
-                Capsule().frame(width: 2.5, height: 10)
-                    .padding(1).background(selected ? Color.cMenuActive : Color.cPanelRaised)
-                    .rotationEffect(.degrees(45)).offset(x: -1, y: -2)
-            }
-        } else if let symbol = Self.symbols[item.title] {
-            Image(systemName: symbol).resizable().scaledToFit().frame(width: 14, height: 14)
-                .fontWeight(.semibold)
-        } else if let image = item.image {
-            Image(nsImage: image).resizable().renderingMode(.template).scaledToFit().frame(width: 14, height: 14)
-        } else { Color.clear }
+    @ViewBuilder private var iconView: some View {
+        switch item.icon {
+        case .glyph(let name): Glyph(name: name, size: 15)
+        case .symbol(let name): Image(systemName: name).resizable().scaledToFit().frame(width: 14, height: 14)
+        case .image(let image, let template):
+            Image(nsImage: image).resizable().renderingMode(template ? .template : .original).scaledToFit().frame(width: 14, height: 14)
+        case .view(let v): v
+        case nil: Color.clear
+        }
     }
+}
 
-    private static let symbols = [
-        "Visibility": "eye.fill", "Badge": "app.badge",
-        "Mark all as read": "checkmark.circle", "New issue": "plus", "Archive": "archivebox",
-        "Add to favorites": "star", "Remove from favorites": "star.slash", "Remove favorite": "star.slash",
-        "Move to": "folder", "Move up": "arrow.up", "Move down": "arrow.down", "New folder…": "folder.badge.plus",
-        "Projects": "cube", "Cycles": "arrow.triangle.2.circlepath", "Views": "square.3.layers.3d",
-        "Members": "person.2", "Teams": "person.3", "Team settings": "gearshape", "Copy team key": "doc.on.doc",
-        "Rename…": "pencil", "Delete folder": "trash", "Explore teams": "person.3"
-    ]
+private extension Color {
+    /// Red that reads on the white panel and on the dark one.
+    static let cMenuDestructive = Color(PlatformColor.dynamic(0xC52828, 0xF2777A))
 }

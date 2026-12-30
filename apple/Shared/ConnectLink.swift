@@ -45,7 +45,10 @@ final class LinkDelegate: NSObject, NSApplicationDelegate {
     @MainActor static var model: AppModel?
 
     func application(_ application: NSApplication, open urls: [URL]) {
-        MainActor.assumeIsolated { urls.forEach { Self.model?.handle($0) } }
+        MainActor.assumeIsolated {
+            if BackgroundMode.shared.isActive { BackgroundMode.shared.open() }
+            urls.forEach { Self.model?.handle($0) }
+        }
     }
 }
 #endif

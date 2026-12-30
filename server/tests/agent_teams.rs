@@ -301,7 +301,7 @@ async fn the_feed_tells_of_teams_made_changed_and_joined() {
     let harbor = w.agent(&w.ada_key, "Harbor").await;
     w.call(&w.ada_key, "create_team", json!({"name": "Design", "description": "How it looks.", "agent": harbor})).await.unwrap();
     w.call(&w.ada_key, "update_team", json!({"team": "Design", "color": "#112233", "agent": harbor})).await.unwrap();
-    let feed = |user: String| w.store.with_conn(|c| tangent_server::agent_activity::page(c, &user, None, None, 50)).unwrap().unwrap()["entries"].as_array().unwrap().clone();
+    let feed = |user: String| tangent_server::agent_activity::page(&w.store, &user, &Default::default(), (None, None), None, 50).unwrap().unwrap()["entries"].as_array().unwrap().clone();
     let entries = feed(w.ada.clone());
     let told: Vec<_> = entries.iter().map(|e| (e["kind"].as_str().unwrap(), e["entity"].as_str().unwrap(), e["target"]["entity"].as_str().unwrap(), e["target"]["title"].as_str().unwrap())).collect();
     assert_eq!(told[0], ("changed", "teams", "teams", "Design"));

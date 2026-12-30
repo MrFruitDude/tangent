@@ -1,8 +1,12 @@
 import Foundation
 import Observation
 
-/// The in-memory replica the UI reads from. All reads are synchronous dictionary lookups;
-/// writes apply instantly (optimistically) and queue in the outbox for the sync engine.
+/// What the UI reads from. All reads are synchronous dictionary lookups; writes apply instantly
+/// (optimistically) and queue in the outbox for the sync engine.
+///
+/// The server has the only full copy. Here are the rows lists, boards and counts need; an
+/// issue's or page's text, comments and agent activity are in memory only while it is open
+/// (`Workspace+Details.swift`). Check `hasDetail` before you show their absence as a fact.
 @MainActor
 @Observable
 public final class Workspace {
@@ -83,8 +87,13 @@ public final class Workspace {
     /// Posted after every change to the replica (`revision`), for views outside SwiftUI's
     /// observation, such as editors drawing mention chips with live titles.
     public static let didChange = Notification.Name("TangentWorkspaceDidChange")
+    func bumpRevision() { revision &+= 1 }
     /// Bumps when users, teams, states, labels, cycles or projects change (things row rendering depends on).
     public private(set) var metaRevision = 0
+    /// Whether the rows here have every field this server's rows have. False until the server has
+    /// said so, and while they are fetched again after it was updated. Until then a field that is
+    /// nil is not known: show a quiet placeholder, not "none" and not "your server is too old".
+    public internal(set) var rowsAreCurrent = false
     public var meId: String?
     public var lastError: String?
     /// The workspace's initiatives switch (`GET /api/workspace/initiatives`), which the apps set
@@ -94,7 +103,32 @@ public final class Workspace {
     /// Changes only when a server write can invalidate a loaded archive page.
     public private(set) var archiveRevision = 0
     @ObservationIgnored private var archiveReaders: [String: Set<UUID>] = [:]
-    @ObservationIgnored private var raw: [String: [String: Row]] = [:]
+    /// Rows of the entities that have no typed table above.
+    @ObservationIgnored private var loose: [String: [String: Row]] = [:]
+    /// Typed rows changed here that the server has not answered yet, as shown (nil: deleted
+    /// here). Every other typed row is read from the store when its fields are needed.
+    @ObservationIgnored private var edited: [String: [String: Row?]] = [:]
+    /// Counts changes per entity, so a derived table is rebuilt only when its rows changed.
+    @ObservationIgnored private var changes: [String: Int] = [:]
+    /// Details (`Workspace+Details.swift`): on this disk; in memory, by when they were last
+    /// used; who needs them; being fetched, with what arrived meanwhile; and why one failed.
+    @ObservationIgnored var cached: [String: LocalStore.Detail] = [:]
+    @ObservationIgnored var resident: [String: Double] = [:]
+    @ObservationIgnored var holders: [String: Set<UUID>] = [:]
+    @ObservationIgnored var fetching: [String: Fetch] = [:]
+    @ObservationIgnored var failures: [String: String] = [:]
+    @ObservationIgnored var onNeedDetail: ((DetailRef) -> Void)?
+    /// Comments that just arrived for issues that are not on this device: an alert quotes them.
+    @ObservationIgnored var passing: [Comment] = []
+    /// Moves when a detail arrives, leaves or fails.
+    public internal(set) var detailRevision = 0
+    /// Ops that arrive while a bootstrap is on its way: the bootstrap may be older than they are.
+    @ObservationIgnored var duringBootstrap: [Op]?
+    /// What the server found for a search (`Workspace+Search.swift`).
+    @ObservationIgnored var textMatches: [TextQuery: TextMatches] = [:]
+    @ObservationIgnored var onNeedText: ((TextQuery) -> Void)?
+    /// Moves when the server's answer to a search arrives.
+    public internal(set) var textRevision = 0
     @ObservationIgnored let store: LocalStore
     @ObservationIgnored var onLocalMutation: (() -> Void)?
     /// Full-text issue search and this device's recents (`Workspace+Search.swift`).
@@ -105,9 +139,8 @@ public final class Workspace {
         self.store = store
         recents = SearchRecents(store: store)
         meId = store.meta("me_id").flatMap { $0.isEmpty ? nil : $0 }
-        for (entity, rows) in store.loadAll() {
-            for row in rows { if let id = row["id"]?.string { raw[entity, default: [:]][id] = row; decode(entity, id) } }
-        }
+        cached = store.lean ? store.details() : [:]
+        store.eachRow { entity, row in if let id = row["id"]?.string { fill(entity, id, row) } }
         overlayOutbox()
         revision += 1
     }
@@ -124,11 +157,16 @@ public final class Workspace {
 
     // MARK: Applying server data
 
-    /// Replace the whole replica with a server bootstrap.
+    /// Replace every row with a server bootstrap. Unsent edits stay and show on top.
     public func replaceAll(entities: [String: [Row]], seq: Int) {
+        replaceAll(lean: false, seq: seq) { put in for (entity, rows) in entities { for row in rows { put(entity, row) } } }
+    }
+
+    func replaceAll(lean: Bool, seq: Int, details: [DetailReply] = [], rows: (_ put: (String, Row) -> Void) -> Void) {
         archiveReaders.removeAll()
         archiveRevision &+= 1
-        raw = [:]
+        loose = [:]; edited = [:]; changes = [:]; indexCache = [:]
+        cached = [:]; resident = [:]; failures = [:]; passing = []; textMatches = [:]
         users = [:]; teams = [:]; states = [:]; labels = [:]; issues = [:]; comments = [:]
         cycles = [:]; projects = [:]; views = [:]; subscriptions = [:]; notifications = [:]; attachments = [:]; githubInstallations = [:]
         projectStatuses = [:]; projectRelations = [:]
@@ -142,19 +180,27 @@ public final class Workspace {
         documents = [:]; documentShares = [:]; documentSubscriptions = [:]
         info = nil
         store.transaction {
-            store.clearRecords()
-            for (entity, rows) in entities {
-                for row in rows {
-                    guard let id = row["id"]?.string else { continue }
-                    raw[entity, default: [:]][id] = row
-                    store.put(entity: entity, id: id, row: row)
-                    decode(entity, id)
-                }
+            store.startOver(lean: lean)
+            rows { entity, row in
+                guard let id = row["id"]?.string else { return }
+                store.put(entity: entity, id: id, row: row)
+                fill(entity, id, row)
             }
             store.setMeta("last_seq", String(seq))
         }
+        lastSeqCache = seq
+        // An answer read before this moment missed what happened in between: it is fetched again.
+        for key in fetching.keys { fetching[key]!.since = max(fetching[key]!.since, seq) }
+        for reply in details { _ = takeDetails(reply) }
         overlayOutbox()
+        store.shrink()
         revision += 1
+        detailRevision += 1
+        // A live socket may have moved past the moment this bootstrap was read.
+        if let late = duringBootstrap?.filter({ $0.seq > seq }) {
+            duringBootstrap = nil
+            apply(ops: late)
+        }
     }
 
     /// Apply authoritative ops from the server, in seq order.
@@ -163,6 +209,7 @@ public final class Workspace {
     /// names the rows ("entity/id") that the acknowledged edits of a mutate response wrote.
     public func apply(ops: [Op], advance: Bool = true, acknowledged: Set<String> = []) {
         guard !ops.isEmpty else { return }
+        if advance { duringBootstrap?.append(contentsOf: ops) }
         let pending = store.outbox()
         var touched = Set<String>()
         var fresh: [InboxNotification] = []
@@ -170,22 +217,15 @@ public final class Workspace {
             // Either way, never apply an op the ordered stream has already passed: it would
             // overwrite newer state that came from another device.
             for op in ops where op.seq > lastSeqCache {
-                if op.entity == Issue.entity && (op.data?["archive_ref"]?.bool == true || raw[op.entity]?[op.id]?["archive_ref"]?.bool == true) {
+                if op.entity == Issue.entity && (op.data?["archive_ref"]?.bool == true || (issues[op.id]?.archivedAt != nil && current(op.entity, op.id)?["archive_ref"]?.bool == true)) {
                     archiveReaders.removeValue(forKey: op.id)
                     archiveRevision &+= 1
                 }
-                if op.kind == "delete" || op.data == nil {
-                    raw[op.entity]?[op.id] = nil
-                    store.delete(entity: op.entity, id: op.id)
-                } else if let data = op.data {
-                    if op.entity == InboxNotification.entity, notifications[op.id] == nil,
-                       let n = InboxNotification(row: data), n.userId == meId, n.readAt == nil, n.deletedAt == nil {
-                        fresh.append(n)
-                    }
-                    raw[op.entity, default: [:]][op.id] = data
-                    store.put(entity: op.entity, id: op.id, row: data)
+                if op.entity == InboxNotification.entity, op.kind != "delete", let data = op.data, notifications[op.id] == nil,
+                   let n = InboxNotification(row: data), n.userId == meId, n.readAt == nil, n.deletedAt == nil {
+                    fresh.append(n)
                 }
-                decode(op.entity, op.id)
+                take(op)
                 touched.insert(op.entity + "/" + op.id)
                 if advance { lastSeqCache = op.seq }
             }
@@ -207,14 +247,14 @@ public final class Workspace {
                         archiveReaders.removeValue(forKey: op.id)
                         archiveRevision &+= 1
                     }
-                    raw[op.entity, default: [:]][op.id] = stored
-                    decode(op.entity, op.id)
+                    show(op.entity, op.id, stored)
                     touched.insert(op.entity + "/" + op.id)
                 }
             }
         }
         // Keep this device's not-yet-acknowledged edits on top of server rows.
         for m in pending where touched.contains(m.entity + "/" + m.id) { applyLocally(m, persist: false) }
+        trimResident()
         revision += 1
         if !fresh.isEmpty { onNewNotifications?(fresh) }
     }
@@ -225,30 +265,88 @@ public final class Workspace {
 
     @ObservationIgnored private lazy var lastSeqCache: Int = lastSeq
 
-    /// Lookup tables derived from the replica, rebuilt when `revision` moves on.
+    /// Lookup tables derived from the rows, rebuilt when `revision` moves on, or, for a table
+    /// made of the rows of `entities` alone, only when one of those changed.
     @ObservationIgnored private var indexCache: [String: (revision: Int, value: Any)] = [:]
 
-    func indexed<T>(_ key: String, build: () -> T) -> T {
-        if let hit = indexCache[key], hit.revision == revision, let v = hit.value as? T { return v }
+    func indexed<T>(_ key: String, on entities: [String] = [], build: () -> T) -> T {
+        let now = revision  // Read either way: views watch it.
+        let mark = entities.isEmpty ? now : entities.reduce(0) { $0 &+ (changes[$1] ?? 0) }
+        if let hit = indexCache[key], hit.revision == mark, let v = hit.value as? T { return v }
         let v = build()
-        indexCache[key] = (revision, v)
+        indexCache[key] = (mark, v)
         return v
     }
 
+    /// Lets go of everything that can be worked out again (Tangent went to the background).
+    public func releaseMemory() {
+        indexCache = [:]
+        searchIndex.clear()
+        textMatches = [:]
+        for owner in resident.keys where holders[owner] == nil && !hasUnsentEdits(owner) { evict(owner) }
+        store.releaseMemory()
+    }
+
     func resetSeqCache() { lastSeqCache = lastSeq }
+
+    // MARK: Rows
+
+    /// The entities `decode` has a table for. Their rows aren't kept as JSON in memory as well.
+    private static let typedEntities: Set<String> = [
+        User.entity, UserSettings.entity, Team.entity, WorkflowState.entity, Label.entity, Issue.entity, RecurringIssue.entity, Comment.entity, Cycle.entity,
+        Project.entity, SavedView.entity, IssueSubscription.entity, InboxNotification.entity, Attachment.entity, GitHubInstallation.entity, IssueRelation.entity,
+        Milestone.entity, ProjectLink.entity, ProjectLabel.entity, ProjectStatusDef.entity, ProjectRelation.entity, Favorite.entity, ThreadSubscription.entity,
+        UserPreference.entity, TeamMember.entity, CycleSnapshot.entity, ProjectUpdate.entity, ProjectSubscription.entity, Reaction.entity, AgentIdentity.entity,
+        CustomEmoji.entity, IssueTemplate.entity, Draft.entity, Reminder.entity, Initiative.entity, InitiativeProject.entity, InitiativeUpdate.entity,
+        ViewSubscription.entity, ViewPreference.entity, Document.entity, DocumentShare.entity, DocumentSubscription.entity, WorkspaceInfo.entity,
+        AgentTeam.entity,
+    ]
+
+    /// A row as it stands here: the server's, plus edits on their way.
+    func current(_ entity: String, _ id: String) -> Row? {
+        if let mine = edited[entity]?[id] { return mine }
+        return Self.typedEntities.contains(entity) ? store.row(entity: entity, id: id) : loose[entity]?[id]
+    }
+
+    /// Shows a row of the index, as launch and a bootstrap do for all of them.
+    private func fill(_ entity: String, _ id: String, _ row: Row) {
+        if !Self.typedEntities.contains(entity) { loose[entity, default: [:]][id] = row }
+        decode(entity, id, row)
+    }
+
+    /// Shows a row the store has (nil: it is gone), or with `local` a change of this device's.
+    /// The parts of a detail that is not in memory stay out of it.
+    func show(_ entity: String, _ id: String, _ row: Row?, local: Bool = false) {
+        if Self.typedEntities.contains(entity) {
+            if local { edited[entity, default: [:]].updateValue(row, forKey: id) } else { edited[entity]?.removeValue(forKey: id) }
+        }
+        let visible = row.flatMap { visiblePart(entity, id, $0) }
+        if !Self.typedEntities.contains(entity) { loose[entity, default: [:]][id] = visible }
+        changes[entity, default: 0] &+= 1
+        decode(entity, id, visible)
+    }
+
+    /// Forgets a local change to a row that is not shown.
+    func forgetEdit(_ entity: String, _ id: String) { edited[entity]?.removeValue(forKey: id) }
+
+    /// Takes a child of a detail out of memory.
+    func hide(_ entity: String, _ id: String) {
+        loose[entity]?[id] = nil
+        changes[entity, default: 0] &+= 1
+        decode(entity, id, nil)
+    }
 
     private func overlayOutbox() {
         for m in store.outbox() { applyLocally(m, persist: false) }
     }
 
-    private func decode(_ entity: String, _ id: String) {
-        let row = raw[entity]?[id]
+    private func decode(_ entity: String, _ id: String, _ row: Row?) {
         if Self.metaEntities.contains(entity) { metaRevision &+= 1 }
         switch entity {
         case User.entity: users[id] = row.flatMap(User.init(row:)).map(displayed)
         case UserSettings.entity:
             userSettings[id] = row.flatMap(UserSettings.init(row:))
-            for uid in users.keys { users[uid] = raw[User.entity]?[uid].flatMap(User.init(row:)).map(displayed) }
+            for uid in users.keys { users[uid] = current(User.entity, uid).flatMap(User.init(row:)).map(displayed) }
             metaRevision &+= 1
         case Team.entity: teams[id] = row.flatMap(Team.init(row:))
         case WorkflowState.entity: states[id] = row.flatMap(WorkflowState.init(row:))
@@ -311,56 +409,58 @@ public final class Workspace {
     /// Show server-owned fields (timestamps, owner) on a just-created row before the server's
     /// op arrives. Never sent to the server.
     func patchLocal(entity: String, id: String, _ fields: Row) {
-        guard var row = raw[entity]?[id] else { return }
+        guard var row = current(entity, id) else { return }
         for (k, v) in fields where row[k] == nil || row[k] == .null { row[k] = v }
-        raw[entity]?[id] = row
-        decode(entity, id)
+        show(entity, id, row, local: true)
     }
 
     /// The stored row as it stands locally (server row plus pending edits), for undo.
-    func rawRow(_ entity: String, _ id: String) -> Row? { raw[entity]?[id] }
+    func rawRow(_ entity: String, _ id: String) -> Row? { current(entity, id) }
     /// Every stored row of an entity the replica keeps no typed table for (`ProjectTemplates.swift`).
-    func rawRows(_ entity: String) -> [String: Row] { raw[entity] ?? [:] }
+    func rawRows(_ entity: String) -> [String: Row] {
+        assert(!Self.typedEntities.contains(entity), "\(entity) has a typed table")
+        return loose[entity] ?? [:]
+    }
 
     /// Like `patchLocal`, but replacing values: a local edit's own time (`Workspace+Templates.swift`).
     func overwriteLocal(entity: String, id: String, _ fields: Row) {
-        guard var row = raw[entity]?[id] else { return }
+        guard var row = current(entity, id) else { return }
         for (k, v) in fields { row[k] = v }
-        raw[entity]?[id] = row
-        decode(entity, id)
+        show(entity, id, row, local: true)
     }
 
     // MARK: Local mutations
 
-    private func applyLocally(_ m: Mutation, persist: Bool) {
+    func applyLocally(_ m: Mutation, persist: Bool) {
+        // Kept first: an edit that is on screen is on disk.
+        if persist, ["create", "update", "delete"].contains(m.kind), m.kind != "update" || current(m.entity, m.id) != nil, !store.enqueue(m) {
+            lastError = "This change could not be saved on this device. Free up some space, then try again."
+        }
         switch m.kind {
         case "create":
             // Merge: if the server row already exists (its op arrived before our ack),
             // keep server-assigned fields such as the issue number.
-            var row = raw[m.entity]?[m.id] ?? [:]
+            let known = current(m.entity, m.id)
+            var row = known ?? [:]
             for (k, v) in m.data { row[k] = v }
             row["id"] = .string(m.id)
-            raw[m.entity, default: [:]][m.id] = row
+            if known == nil { beginOwnDetail(m) }
+            show(m.entity, m.id, row, local: true)
         case "update":
-            guard var row = raw[m.entity]?[m.id] else { return }
+            guard var row = current(m.entity, m.id) else { return }
             if m.entity == Issue.entity && row["archive_ref"]?.bool == true && m.data["archived_at"] == .null {
                 // Never turn a reference into an editable issue with a blank body.
                 // A cold restore waits for the full row in the server acknowledgment.
-                guard let loaded = issues[m.id], !loaded.isArchiveReference else {
-                    if persist { store.enqueue(m) }
-                    return
-                }
+                guard let loaded = issues[m.id], !loaded.isArchiveReference else { return }
                 row["description"] = .string(loaded.description)
                 row.removeValue(forKey: "archive_ref")
             }
             for (k, v) in m.data { row[k] = v }
-            raw[m.entity]?[m.id] = row
+            show(m.entity, m.id, row, local: true)
         case "delete":
-            raw[m.entity]?[m.id] = nil
+            show(m.entity, m.id, nil, local: true)
         default: return
         }
-        decode(m.entity, m.id)
-        if persist { store.enqueue(m) }
     }
 
     /// Applies `mutations` locally and queues them. Several written together are one batch
@@ -393,7 +493,7 @@ public final class Workspace {
         default: return true
         }
         for key in keys {
-            for id in [raw[m.entity]?[m.id]?[key]?.string, m.data[key]?.string].compactMap({ $0 }) {
+            for id in [current(m.entity, m.id)?[key]?.string, m.data[key]?.string].compactMap({ $0 }) {
                 if key == "project_id" || key == "related_project_id" {
                     if projects[id]?.archivedAt != nil { return false }
                 } else if inactiveInitiatives[id] != nil { return false }
@@ -461,10 +561,7 @@ public final class Workspace {
     /// Locally visible but server-owned fields of a just-created issue; never sent.
     func stampNewIssue(_ id: String) {
         let now = JSON.string(Dates.now())
-        guard var row = raw[Issue.entity]?[id] else { return }
-        for (k, v) in ["created_at": now, "updated_at": now, "creator_id": JSON.from(meId)] as Row { row[k] = v }
-        raw[Issue.entity]?[id] = row
-        decode(Issue.entity, id)
+        overwriteLocal(entity: Issue.entity, id: id, ["created_at": now, "updated_at": now, "creator_id": JSON.from(meId)])
     }
 
     public func updateIssues(_ ids: [String], _ fields: Row) {
@@ -490,12 +587,7 @@ public final class Workspace {
     public func addComment(issueId: String, body: String) -> String {
         let id = UUID().uuidString.lowercased()
         submit([Mutation(entity: Comment.entity, id: id, kind: "create", data: ["issue_id": .string(issueId), "body": .string(body)])])
-        if var row = raw[Comment.entity]?[id] {
-            row["user_id"] = .from(meId)
-            row["created_at"] = .string(Dates.now())
-            raw[Comment.entity]?[id] = row
-            decode(Comment.entity, id)
-        }
+        overwriteLocal(entity: Comment.entity, id: id, ["user_id": .from(meId), "created_at": .string(Dates.now())])
         return id
     }
 
@@ -736,12 +828,12 @@ public enum Fuzzy {
 }
 
 extension Workspace {
-    /// Keep the compact row in raw and SQLite. Multiple windows can hold the same body.
+    /// Keep the compact row in SQLite. Multiple windows can hold the same body.
     func retainArchive(_ ids: [String], reader: UUID) -> [String] {
         releaseArchive(reader: reader, keeping: Set(ids))
         var missing: [String] = []
         for id in ids {
-            guard let issue = issues[id], raw[Issue.entity]?[id]?["archive_ref"]?.bool == true else { continue }
+            guard let issue = issues[id], current(Issue.entity, id)?["archive_ref"]?.bool == true else { continue }
             if issue.isArchiveReference { missing.append(id) }
             else { archiveReaders[id, default: []].insert(reader) }
         }
@@ -753,7 +845,7 @@ extension Workspace {
         var received = 0
         for row in rows {
             guard let full = Issue(row: row), !full.isArchiveReference, full.archivedAt != nil, full.trashedAt == nil,
-                  let reference = raw[Issue.entity]?[full.id], reference["archive_ref"]?.bool == true,
+                  let reference = current(Issue.entity, full.id), reference["archive_ref"]?.bool == true,
                   reference["archived_at"] == row["archived_at"], reference["updated_at"] == row["updated_at"],
                   reference["team_id"] == row["team_id"], issues[full.id]?.archivedAt != nil else { continue }
             archiveReaders[full.id, default: []].insert(reader)
@@ -775,8 +867,8 @@ extension Workspace {
             archiveReaders[id]?.remove(reader)
             guard archiveReaders[id]?.isEmpty == true else { continue }
             archiveReaders[id] = nil
-            if raw[Issue.entity]?[id]?["archive_ref"]?.bool == true {
-                decode(Issue.entity, id)
+            if let row = current(Issue.entity, id), row["archive_ref"]?.bool == true {
+                decode(Issue.entity, id, row)
                 changed = true
             }
         }

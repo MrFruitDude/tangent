@@ -54,12 +54,3 @@ import Testing
     #expect(AgentSessionRules.agents(all, team: "t", me: "me").map(\.id) == ["mine", "open"])
     #expect(AgentSessionRules.agents(all, team: "t").map(\.id) == ["open"])
 }
-
-@Test func multiplayerSuggestionsIgnoreSelfReferencesAndUnknownIDs() throws {
-    let candidates = [RelatedWork.Candidate(id: "a", title: "Checkout"), .init(id: "b", title: "Orders")]
-    let matches = try RelatedWork.parse(Data("""
-    {"pairs":[{"a":1,"b":0,"reason":"Orders"},{"a":0,"b":1,"reason":"same"},
-    {"a":0,"b":0,"reason":"self"},{"a":1,"b":5,"reason":"missing"},{"a":-1,"b":0,"reason":"unknown"}]}
-    """.utf8), candidates: candidates)
-    #expect(matches == [RelatedWork(first: "a", second: "b", reason: "Orders")])
-}

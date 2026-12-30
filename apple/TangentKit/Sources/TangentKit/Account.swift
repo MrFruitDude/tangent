@@ -478,7 +478,11 @@ public enum AccountAPI {
         public var provider: String
         public var login: String
         public var createdAt: String
-        enum CodingKeys: String, CodingKey { case id, provider, login, createdAt = "created_at" }
+        /// `gh`, `token` or `app`: how I signed in.
+        public var via: String?
+        /// `connected`, or `reconnect` once GitHub refused the sign-in.
+        public var status: String?
+        enum CodingKeys: String, CodingKey { case id, provider, login, createdAt = "created_at", via, status }
     }
 
     public struct Provider: Decodable, Equatable, Sendable {
@@ -486,11 +490,14 @@ public enum AccountAPI {
         public var name: String
         public var available: Bool
         public var purpose: String?
+        /// The server takes a sign-in I already have (`connectGitHub(_:token:cli:)`).
+        public var token: Bool?
     }
 
     public struct Identities: Decodable, Equatable, Sendable {
         public var identities: [Identity]
         public var providers: [Provider]?
+        public init(identities: [Identity], providers: [Provider]?) { self.identities = identities; self.providers = providers }
     }
 
     static func body(_ o: [String: Any]) throws -> Data { try JSONSerialization.data(withJSONObject: o) }

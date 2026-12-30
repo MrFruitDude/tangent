@@ -335,18 +335,8 @@ fn view(c: &Connection, reader: &Reader<'_>, url: &str, key: &str) -> Option<Pre
 /// `(issues, open issues)` a saved view shows to whoever holds `access`.
 fn view_counts(c: &Connection, access: &Access, view: &Json, viewer: Option<&str>) -> Option<(usize, usize)> {
     let filter = crate::viewfilter::ViewFilter::parse(view.get("filters").unwrap_or(&json!({}))).ok()?;
-    let mut entities = serde_json::Map::new();
-    for entity in [&schema::ISSUES, &schema::WORKFLOW_STATES, &schema::ISSUE_RELATIONS, &schema::ATTACHMENTS, &schema::TEAMS, &schema::TEAM_MEMBERS, &schema::ISSUE_SUBSCRIPTIONS, &schema::LABELS, &schema::PROJECTS, &schema::PROJECT_LABELS, &schema::CYCLES] {
-        let mut rows = crate::access::rows_for(c, access, entity, "", []).ok()?;
-        if entity.name == "issues" {
-            rows.retain(|r| r["trashed_at"].is_null() && r["archived_at"].is_null());
-        }
-        entities.insert(entity.name.into(), Json::Array(rows));
-    }
-    for entity in [&crate::customers::CUSTOMER_REQUESTS, &crate::customers::CUSTOMERS, &crate::releases::ISSUE_RELEASES, &crate::releases::RELEASES] {
-        entities.insert(entity.name.into(), Json::Array(crate::access::rows_for(c, access, entity, "", []).ok()?));
-    }
-    let snap = crate::viewfilter::Snapshot::from_entities(&Json::Object(entities), viewer);
+    let entities = crate::saved_views::view_entities(c, access).ok()?;
+    let snap = crate::viewfilter::Snapshot::from_entities(&entities, viewer);
     let now = crate::compat::db::now_ms();
     let mut matching = snap.matching(&filter, now, &jiff::tz::TimeZone::UTC);
     if let Some(team) = view["team_id"].as_str() {

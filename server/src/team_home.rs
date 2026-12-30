@@ -3,13 +3,15 @@
 //!
 //! - **Sections** (`home_sections`): named groups on a home, in `sort_order`. A home is a team's
 //!   (`team_id`) or the workspace's (`team_id` null).
-//! - **Resources** (`home_resources`): a page (`document_id`) or a link (`url`, `label`) on a home,
-//!   optionally in one of its sections (`section_id`). Exactly one of the page and the URL.
-//!   - A team home holds the team's pages, its projects' pages and its issues' pages; the
-//!     workspace home holds workspace pages. A page shows once per home. A page that leaves the
-//!     place that put it there leaves the home (with its sub-pages), and so does a page whose
-//!     project drops the team or whose issue moves to another team; a deleted page leaves every
-//!     home.
+//! - **Resources** (`home_resources`): one thing on a home, optionally in one of its sections
+//!   (`section_id`): a page (`document_id`), an issue, a project, a view, or a link (`url`,
+//!   `label`).
+//!   - A home holds what its readers can open. The workspace home: what every member sees. A
+//!     team home: the pages of the team, its projects, its issues and the workspace, and issues,
+//!     projects and shared views the team sees. A thing shows once per home. A page that leaves
+//!     the place that put it there leaves the home (with its sub-pages), and so does a page whose
+//!     project drops the team or whose issue moves to another team. A deleted thing leaves
+//!     every home.
 //!   - **Pinning**: `pinned` puts a resource in the home's Pinned strip, last (`pin_order` is
 //!     the home's highest plus one). Unpinning clears `pin_order`; reordering sets it between two
 //!     neighbours.
@@ -42,8 +44,11 @@ pub static HOME_RESOURCES: Entity = Entity {
         w("team_id", Text),
         w("cycle_id", Text),
         w("section_id", Text),
-        // A page or a link: exactly one.
+        // A page, an issue, a project, a view or a link: exactly one.
         w("document_id", Text),
+        w("issue_id", Text),
+        w("project_id", Text),
+        w("view_id", Text),
         w("url", Text),
         w("label", Text),
         w("pinned", Bool),
@@ -87,6 +92,13 @@ CREATE INDEX IF NOT EXISTS home_resources_document ON home_resources(document_id
 /// Tables, and the page's cycle (`documents.cycle_id`). Runs after `documents::migrate`.
 pub(crate) fn migrate(conn: &Connection) -> rusqlite::Result<()> {
     conn.execute_batch(MIGRATIONS)?;
+    for (column, table) in [("issue_id", "issues"), ("project_id", "projects"), ("view_id", "views")] {
+        let has: i64 = conn.query_row("SELECT COUNT(*) FROM pragma_table_info('home_resources') WHERE name = ?1", [column], |r| r.get(0))?;
+        if has == 0 {
+            conn.execute_batch(&format!("ALTER TABLE home_resources ADD COLUMN {column} TEXT REFERENCES {table}(id) ON DELETE CASCADE"))?;
+        }
+        conn.execute_batch(&format!("CREATE INDEX IF NOT EXISTS home_resources_{column} ON home_resources({column}) WHERE {column} IS NOT NULL"))?;
+    }
     let has: i64 = conn.query_row("SELECT COUNT(*) FROM pragma_table_info('documents') WHERE name = 'cycle_id'", [], |r| r.get(0))?;
     if has == 0 {
         conn.execute_batch("ALTER TABLE documents ADD COLUMN cycle_id TEXT REFERENCES cycles(id) ON DELETE SET NULL")?;
@@ -131,24 +143,64 @@ fn next_in(tx: &Transaction<'_>, table: &str, column: &str, team: Option<&str>, 
     tx.query_row(&sql, rusqlite::params_from_iter(args.iter()), |r| r.get(0))
 }
 
-/// Whether page `doc` belongs on the home of `team` (None: the workspace home): its top page lives
-/// in the workspace, or in the team, one of the team's projects or one of its issues.
+/// The things besides pages and links that go on a home.
+const THINGS: &[(&str, &str, &str)] = &[("issue_id", "issues", "issue"), ("project_id", "projects", "project"), ("view_id", "views", "view")];
+
+/// Whether everyone who reads the home of `team` (None: the workspace home) can open `row`.
+fn readers_see(conn: &Connection, entity: &str, row: &Json, team: Option<&str>) -> rusqlite::Result<bool> {
+    // A team's own readers see the public teams too, unless they are guests: those just don't
+    // get the rows they may not open.
+    Access::outsider_with(conn, team)?.sees_row(conn, entity, row)
+}
+
+/// Whether page `doc` goes on the home of `team`: a page of the team, of one of its projects or
+/// issues, or of the workspace. On the workspace home (`team` None) every page all members see.
 pub fn page_belongs(conn: &Connection, doc: &str, team: Option<&str>) -> rusqlite::Result<bool> {
     let Some(row) = read_row(conn, &documents::DOCUMENTS, doc)? else { return Ok(false) };
-    let top = documents::chain(conn, &row)?.top;
-    Ok(match (Place::of(&top), team) {
-        (Place::Workspace, None) => true,
-        (Place::Team(t), Some(team)) => t == team,
-        (Place::Project(p), Some(team)) => {
+    let Some(team) = team else { return readers_see(conn, "documents", &row, None) };
+    Ok(match Place::of(&documents::chain(conn, &row)?.top) {
+        Place::Workspace => true,
+        Place::Team(t) => t == team,
+        Place::Project(p) => {
             let ids: Option<String> = conn.query_row("SELECT team_ids FROM projects WHERE id = ?1", [&p], |r| r.get(0)).optional()?;
             ids.and_then(|s| serde_json::from_str::<Vec<String>>(&s).ok()).is_some_and(|v| v.iter().any(|t| t == team))
         }
-        (Place::Issue(i), Some(team)) => {
+        Place::Issue(i) => {
             let t: Option<String> = conn.query_row("SELECT team_id FROM issues WHERE id = ?1", [&i], |r| r.get(0)).optional()?;
             t.as_deref() == Some(team)
         }
         _ => false,
     })
+}
+
+/// An issue, a project or a view put on a home: it is there, and all readers can open it.
+fn check_thing(tx: &Transaction<'_>, ctx: &Ctx<'_>, m: &Mutation, team: Option<&str>, column: &str, entity: &'static str, name: &str, id: &str) -> Result<(), MutationError> {
+    let missing = || format!("that {name} does not exist");
+    let Some(row) = read_row(tx, crate::schema::entity(entity).expect("a synced entity"), id).map_err(db(m))? else { return fail(m, missing()) };
+    if ["trashed_at", "deleted_at", "archived_at"].iter().any(|k| row[*k].is_string()) {
+        return fail(m, format!("that {name} was deleted or archived"));
+    }
+    if !ctx.actor_id.is_empty() && !Access::for_user(tx, ctx.actor_id).map_err(db(m))?.sees_row(tx, entity, &row).map_err(db(m))? {
+        return fail(m, missing());
+    }
+    if entity == "views" && row["shared"].as_bool() != Some(true) {
+        return fail(m, "share the view first: only you can open it");
+    }
+    if !readers_see(tx, entity, &row, team).map_err(db(m))? {
+        return fail(m, format!("not everyone who sees this page can open that {name}"));
+    }
+    once(tx, m, team, column, id, name)
+}
+
+/// A thing shows once per home.
+fn once(tx: &Transaction<'_>, m: &Mutation, team: Option<&str>, column: &str, id: &str, name: &str) -> Result<(), MutationError> {
+    let (filter, mut args) = home_filter(team, None);
+    let n = args.len() + 1;
+    args.push(id.to_string());
+    let there: i64 = tx
+        .query_row(&format!("SELECT COUNT(*) FROM home_resources WHERE {filter} AND {column} = ?{n}"), rusqlite::params_from_iter(args.iter()), |r| r.get(0))
+        .map_err(db(m))?;
+    if there > 0 { fail(m, format!("that {name} is already on this home")) } else { Ok(()) }
 }
 
 fn check_section(tx: &Transaction<'_>, m: &Mutation, section: Option<&str>, team: Option<&str>, cycle: Option<&str>) -> Result<(), MutationError> {
@@ -215,34 +267,26 @@ pub(crate) fn before_create(tx: &Transaction<'_>, ctx: &mut Ctx<'_>, m: &Mutatio
             }
             let team = s(data, "team_id").map(str::to_string);
             check_team(tx, m, team.as_deref())?;
-            let (doc, url) = (s(data, "document_id").map(str::to_string), s(data, "url").is_some());
-            if doc.is_some() == url {
-                return fail(m, "a resource is a page (document_id) or a link (url), not both");
+            let doc = s(data, "document_id").map(str::to_string);
+            let things: Vec<_> = THINGS.iter().filter_map(|(column, entity, name)| s(data, column).map(|id| (*column, *entity, *name, id.to_string()))).collect();
+            if usize::from(doc.is_some()) + usize::from(s(data, "url").is_some()) + things.len() != 1 {
+                return fail(m, "a resource is one thing: a page (document_id), an issue, a project, a view or a link (url)");
             }
-            if let Some(doc) = &doc {
+            if let Some((column, entity, name, id)) = things.first() {
+                if cycle.is_some() {
+                    return fail(m, "a cycle resource is a link");
+                }
+                check_thing(tx, ctx, m, team.as_deref(), column, entity, name, id)?;
+                data.remove("label");
+            } else if let Some(doc) = &doc {
                 let Some(page) = read_row(tx, &documents::DOCUMENTS, doc).map_err(db(m))? else { return fail(m, "that page does not exist") };
                 if !ctx.actor_id.is_empty() && !documents::rights(tx, ctx.actor_id, &page).map_err(db(m))?.0 {
                     return fail(m, "that page does not exist");
                 }
                 if !page_belongs(tx, doc, team.as_deref()).map_err(db(m))? {
-                    return fail(
-                        m,
-                        if team.is_some() {
-                            "only the team's pages, and pages of its projects and issues, go on a team home"
-                        } else {
-                            "only workspace pages go on the workspace home"
-                        },
-                    );
+                    return fail(m, if team.is_some() { "only pages of the team, its projects and issues, and of the workspace go on a team's page" } else { "not everyone in the workspace can open that page" });
                 }
-                let (filter, mut args) = home_filter(team.as_deref(), None);
-                let n = args.len() + 1;
-                args.push(doc.clone());
-                let dup: i64 = tx
-                    .query_row(&format!("SELECT COUNT(*) FROM home_resources WHERE {filter} AND document_id = ?{n}"), rusqlite::params_from_iter(args.iter()), |r| r.get(0))
-                    .map_err(db(m))?;
-                if dup > 0 {
-                    return fail(m, "that page is already on this home");
-                }
+                once(tx, m, team.as_deref(), "document_id", doc, "page")?;
                 data.remove("label");
             } else {
                 crate::store::structure::check_link(m, data, None)?;
@@ -297,7 +341,7 @@ pub(crate) fn before_update(tx: &Transaction<'_>, _ctx: &mut Ctx<'_>, m: &Mutati
             }
         }
         "home_resources" => {
-            for k in ["team_id", "cycle_id", "document_id"] {
+            for k in ["team_id", "cycle_id", "document_id", "issue_id", "project_id", "view_id"] {
                 if changes(k, data) {
                     return fail(m, "a resource cannot move to another home or change what it points at");
                 }
@@ -305,9 +349,9 @@ pub(crate) fn before_update(tx: &Transaction<'_>, _ctx: &mut Ctx<'_>, m: &Mutati
             let team = before["team_id"].as_str();
             let cycle = before["cycle_id"].as_str();
             check_cycle_edit(tx, m, cycle)?;
-            if before["document_id"].is_string() {
+            if !before["url"].is_string() {
                 if data.contains_key("url") {
-                    return fail(m, "a page resource has no URL");
+                    return fail(m, "only a link has a URL");
                 }
                 data.remove("label");
             } else {
@@ -372,6 +416,7 @@ pub(crate) fn after_document_write(tx: &Transaction<'_>, ctx: &mut Ctx<'_>, m: &
             "WITH RECURSIVE tree(id) AS (SELECT ?1 UNION SELECT d.id FROM documents d JOIN tree ON d.parent_id = tree.id) \
              SELECT h.id, h.team_id, h.document_id FROM home_resources h WHERE h.document_id IN (SELECT id FROM tree)",
             &m.id,
+            None,
             mid,
         )?;
     }
@@ -393,10 +438,16 @@ pub(crate) fn after_document_write(tx: &Transaction<'_>, ctx: &mut Ctx<'_>, m: &
 }
 
 /// Delete the page resources `sql` lists (`id, team_id, document_id`, `?1` bound to `arg`) whose
-/// page no longer belongs on that home ([`page_belongs`]), each with an op.
-fn prune_homes(tx: &Transaction<'_>, ctx: &mut Ctx<'_>, sql: &str, arg: &str, mid: Option<&str>) -> rusqlite::Result<()> {
+/// page no longer belongs on that home ([`page_belongs`]), each with an op. With `moved`, only
+/// pages that live there.
+fn prune_homes(tx: &Transaction<'_>, ctx: &mut Ctx<'_>, sql: &str, arg: &str, moved: Option<&Place>, mid: Option<&str>) -> rusqlite::Result<()> {
     let homes: Vec<(String, Option<String>, String)> = tx.prepare(sql)?.query_map([arg], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?.collect::<Result<_, _>>()?;
     for (id, team, doc) in homes {
+        if let Some(moved) = moved
+            && read_row(tx, &documents::DOCUMENTS, &doc)?.map(|row| documents::chain(tx, &row)).transpose()?.is_none_or(|c| Place::of(&c.top) != *moved)
+        {
+            continue;
+        }
         if !page_belongs(tx, &doc, team.as_deref())? {
             delete_cascading(tx, ctx, &HOME_RESOURCES, &id, mid)?;
         }
@@ -424,8 +475,9 @@ pub(crate) fn after_place_change(tx: &Transaction<'_>, ctx: &mut Ctx<'_>, m: &Mu
         }
         _ => return Ok(()),
     };
+    let moved = if entity.name == "projects" { Place::Project(m.id.clone()) } else { Place::Issue(m.id.clone()) };
     for team in left {
-        prune_homes(tx, ctx, "SELECT id, team_id, document_id FROM home_resources WHERE team_id = ?1 AND document_id IS NOT NULL AND cycle_id IS NULL", &team, mid)?;
+        prune_homes(tx, ctx, "SELECT id, team_id, document_id FROM home_resources WHERE team_id = ?1 AND document_id IS NOT NULL AND cycle_id IS NULL", &team, Some(&moved), mid)?;
     }
     Ok(())
 }

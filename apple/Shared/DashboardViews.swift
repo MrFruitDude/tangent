@@ -78,20 +78,21 @@ final class DashboardsUI {
 
 // MARK: - Views page tabs
 
-/// The Views page: saved views, and dashboards (INS-12).
+/// The Views page: saved views of issues and of projects, and dashboards once there are some (INS-12).
 struct ViewsPageTabs: View {
     @Environment(AppModel.self) private var app
     let teamId: String?
 
     var body: some View {
-        // The Views and Dashboards tabs sit in the directory's own bar, as pills with counts,
+        // The tabs sit in the directory's own bar, as pills with counts,
         // like the Initiatives and Projects pages: one row, not a tab strip over a toolbar.
         if DashboardsUI.shared.tab == .views { ViewsDirectory(teamId: teamId, tabs: AnyView(ViewsPagePills(teamId: teamId))) }
         else { DashboardsDirectory(teamId: teamId, tabs: AnyView(ViewsPagePills(teamId: teamId))) }
     }
 }
 
-/// "Views n" and "Dashboards n", the Views page's two tabs.
+/// "Issues" and "Projects", what a view lists. Dashboards follow quietly once the page has one:
+/// the first is made from a view's Insights panel.
 struct ViewsPagePills: View {
     @Environment(AppModel.self) private var app
     let teamId: String?
@@ -99,12 +100,16 @@ struct ViewsPagePills: View {
     var body: some View {
         let ws = app.workspace
         let ui = DashboardsUI.shared
-        let views = ws.viewDirectory(team: teamId).count
+        let editor = ViewEditorUI.shared
         let dashboards = ws.dashboardSections(team: teamId).reduce(0) { $0 + $1.dashboards.count }
         HStack(spacing: 5) {
-            ForEach(DashboardsUI.Tab.allCases, id: \.self) { t in
-                TabPill(title: t == .views ? "Views \(views)" : "Dashboards \(dashboards)", on: ui.tab == t) { ui.tab = t }
-                    .pointTarget("automation|views-tab|\(t.rawValue)")
+            ForEach([SavedView.Kind.issues, .projects], id: \.self) { k in
+                TabPill(title: k == .issues ? "Issues" : "Projects", on: ui.tab == .views && editor.listKind == k) { ui.tab = .views; editor.listKind = k }
+                    .pointTarget("automation|views-tab|\(k.rawValue)")
+            }
+            if dashboards > 0 || ui.tab == .dashboards {
+                TabPill(title: "Dashboards", on: ui.tab == .dashboards) { ui.tab = .dashboards }
+                    .pointTarget("automation|views-tab|dashboards")
             }
         }
     }

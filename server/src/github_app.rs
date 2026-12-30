@@ -179,6 +179,23 @@ pub struct Host {
 }
 
 impl Host {
+    /// github.com without a registered app: enough for people who sign in themselves.
+    pub(crate) fn public_github(store: &Store) -> Host {
+        Host {
+            id: String::new(),
+            kind: "github".into(),
+            domain: "github.com".into(),
+            app_id: String::new(),
+            app_slug: None,
+            private_key: String::new(),
+            webhook_secret: String::new(),
+            client_id: None,
+            client_secret: None,
+            api_url: store.github_api(),
+            web_url: "https://github.com".into(),
+        }
+    }
+
     pub fn is_server(&self) -> bool {
         self.kind == "ghes"
     }
@@ -1022,7 +1039,7 @@ async fn get_diff(State(st): State<CompatState>, headers: HeaderMap, Query(q): Q
     let Some(number) = q.get("number").and_then(|n| n.parse::<i64>().ok()).filter(|n| *n > 0) else { return error(StatusCode::BAD_REQUEST, "number is the pull request's number") };
     let (host, inst) = match code_target(&st, &headers, &repo) {
         Ok(t) => t,
-        Err(r) => return r,
+        Err(refusal) => return own_diff(&st, &headers, &repo, number).await.unwrap_or(refusal),
     };
     match call(&st.store, &host, inst, reqwest::Method::GET, &format!("/repos/{repo}/pulls/{number}"), "application/vnd.github.diff", None).await {
         Ok(diff) => {
@@ -1031,6 +1048,23 @@ async fn get_diff(State(st): State<CompatState>, headers: HeaderMap, Query(q): Q
         }
         Err(e) => error(StatusCode::BAD_GATEWAY, format!("GitHub: {e}")),
     }
+}
+
+/// The same diff read with the person's own GitHub sign-in, where GitHub shows it to them; `None`
+/// when they have none.
+async fn own_diff(st: &CompatState, headers: &HeaderMap, repo: &str, number: i64) -> Option<Response> {
+    let (owner, name) = repo.split_once('/')?;
+    let t = crate::pr_detail::target(st, headers, owner, name, &number.to_string(), None).await.ok()?;
+    if t.connection().is_some() {
+        return None;
+    }
+    Some(match crate::pr_changes::raw(st, &t, &format!("{}/pulls/{number}", t.base()), "application/vnd.github.diff", CODE_MAX).await {
+        Ok((bytes, truncated)) => {
+            let diff = String::from_utf8_lossy(&bytes);
+            reply(StatusCode::OK, json!({ "repo": repo, "number": number, "truncated": truncated, "rows": crate::pr_detail::diff_rows(&diff), "diff": diff }))
+        }
+        Err(e) => t.refused(st, &e),
+    })
 }
 
 fn valid_path(p: &str) -> bool {

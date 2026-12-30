@@ -5,19 +5,22 @@ extension AppModel {
     /// Drops issues into a section (a board column or list group), or one swimlane cell of it,
     /// before `beforeId` when given. In manual or priority order the drop also places them,
     /// rewriting the shared rank. Board drags, bulk moves and automation all come here.
-    func drop(_ ids: [String], into sectionId: String, lane laneId: String? = nil, before beforeId: String? = nil) {
+    /// `place: false` joins the column and leaves the rank alone. `priority` also takes on that
+    /// priority (⌘ on a board in priority order).
+    func drop(_ ids: [String], into sectionId: String, lane laneId: String? = nil, before beforeId: String? = nil,
+              place: Bool = true, priority: Priority? = nil) {
         guard let target = sections.first(where: { $0.id == sectionId }) else { return }
         let source = sections.first { s in s.issues.contains { $0.id == ids.first } }
         let lane = laneId.flatMap { l in target.lanes.first { $0.id == l } }
         let laneFrom = source?.lanes.first { l in l.issues.contains { $0.id == ids.first } }
         let ordered = lane?.issues ?? target.issues
         var index: Int?
-        if dropRank != nil {
+        if place, dropRank != nil {
             let rest = ordered.filter { !ids.contains($0.id) }
             index = beforeId.flatMap { b in rest.firstIndex { $0.id == b } } ?? rest.count
         }
         workspace.move(ids, to: target.value, from: source?.value, ordered: ordered, index: index,
-                       lane: lane?.value, laneFrom: laneFrom?.value, rank: dropRank ?? .manual)
+                       lane: lane?.value ?? priority.map { .priority($0) }, laneFrom: laneFrom?.value, rank: dropRank ?? .manual)
     }
 }
 
@@ -28,11 +31,28 @@ struct BoardView: View {
     @Environment(AppModel.self) private var app
     let sections: [IssueSection]
     var compact = false
+    #if os(macOS)
+    @State private var drag = BoardDrag()
+    #endif
 
     var body: some View {
+        #if os(macOS)
+        board
+            .overlay { BoardLiftedCard() }
+            .environment(drag)
+            .gesture(DragGesture(minimumDistance: 4, coordinateSpace: .global)
+                .onChanged { drag.moved($0, app: app) }
+                .onEnded { _ in drag.ended(app: app) })
+            .modifier(BoardTestPointer())
+        #else
+        board
+        #endif
+    }
+
+    private var board: some View {
         let (shown, hidden) = sections.splitHidden(app.display)
         let lanes = app.workspace.swimlanes(shown)
-        ScrollViewReader { proxy in
+        return ScrollViewReader { proxy in
             ScrollView(.horizontal) {
                 HStack(alignment: .top, spacing: compact ? 10 : 8) {
                     if lanes.isEmpty {
@@ -212,6 +232,21 @@ struct CardStack: View {
 
     var body: some View {
         let ws = app.workspace
+        #if os(macOS)
+        let zone = BoardDrag.Zone(section: section.id, lane: laneId)
+        // Each slot carries its own spacing, so a card that leaves takes it along.
+        LazyVStack(spacing: 0) {
+            ForEach(issues) { issue in
+                BoardCardSlot(id: issue.id, zone: zone) {
+                    BoardCard(issue: issue, model: IssueRowModel(issue: issue, in: ws), fields: RowFields(app.display),
+                              showStatus: app.display.grouping != .status && app.display.subGrouping != .status)
+                }
+                .id(issue.id)
+            }
+            BoardEndGap(zone: zone)
+            Color.clear.frame(height: tail)
+        }
+        #else
         LazyVStack(spacing: 6) {
             ForEach(issues) { issue in
                 BoardCard(issue: issue, model: IssueRowModel(issue: issue, in: ws), fields: RowFields(app.display),
@@ -227,6 +262,7 @@ struct CardStack: View {
             // Space at the end takes drops "at the bottom".
             Color.clear.frame(height: tail)
         }
+        #endif
     }
 }
 
@@ -242,6 +278,7 @@ struct BoardColumn: View {
             ScrollView(.vertical) {
                 CardStack(section: section, issues: section.issues).padding(.bottom, 12)
             }
+            .boardOrderNote(section.id)
         }
         .padding(.horizontal, compact ? 6 : 8)
         .frame(width: compact ? 300 : 340)
@@ -252,6 +289,7 @@ struct BoardColumn: View {
             app.drop(ids, into: section.id)
             return true
         } isTargeted: { targeted = $0 }
+        .boardDrop(section.id)
     }
 }
 
@@ -337,6 +375,7 @@ struct SwimlaneCell: View {
 
     var body: some View {
         CardStack(section: section, laneId: lane.id, issues: lane.cells[section.id] ?? [], tail: 28)
+            .boardOrderNote(section.id, lane: lane.id)
             .padding(.horizontal, 6).padding(.top, 6)
             .frame(minHeight: 64, maxHeight: .infinity, alignment: .top)
             .background(RoundedRectangle(cornerRadius: 10).fill(targeted ? Color.cSelected.opacity(0.6) : Color.cGroupHeader.opacity(0.55)))
@@ -346,6 +385,7 @@ struct SwimlaneCell: View {
                 app.drop(ids, into: section.id, lane: lane.id)
                 return true
             } isTargeted: { targeted = $0 }
+            .boardDrop(section.id, lane: lane.id)
     }
 }
 
@@ -393,6 +433,7 @@ private struct HiddenColumnRow: View {
             app.drop(ids, into: section.id)
             return true
         } isTargeted: { targeted = $0 }
+        .boardDrop(section.id, folded: true) { targeted = $0 }
     }
 }
 
@@ -402,6 +443,8 @@ struct BoardCard: View {
     let model: IssueRowModel
     let fields: RowFields
     let showStatus: Bool
+    /// Drawn under the pointer while it is dragged.
+    var lifted = false
     @State private var hover = false
 
     var body: some View {
@@ -472,11 +515,12 @@ struct BoardCard: View {
         }
         .padding(.horizontal, 12).padding(.vertical, 10)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(RoundedRectangle(cornerRadius: 8).fill(selected ? Color.cSelected : (hover ? Color.cHover : Color.cPanelRaised)))
+        .background(RoundedRectangle(cornerRadius: 8).fill(selected && !lifted ? Color.cSelected : (hover ? Color.cHover : Color.cPanelRaised)))
         // The keyboard cursor reads as a firm outline, a selection as a filled card.
         .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(focused ? Color.cText3 : (selected ? Color.cBorderStrong : Color.cBorder), lineWidth: focused ? 1.5 : 1))
         .shadow(color: .black.opacity(compactPlatform ? 0.04 : 0), radius: 1, y: 1)
         .contentShape(RoundedRectangle(cornerRadius: 8))
+        .onAppear { app.sync.prefetch([.issue(issue.id)]) }
         .onHover { h in
             hover = h
             if h { app.boardUI.hoveredIssueId = issue.id } else if app.boardUI.hoveredIssueId == issue.id { app.boardUI.hoveredIssueId = nil }
@@ -484,11 +528,13 @@ struct BoardCard: View {
         .onTapGesture { open() }
         // The list row's right-click menu, for this card or the selection holding it.
         .contextMenu { IssueContextMenuItems(issueId: issue.id) }
+        #if !os(macOS)
         .draggable(DragPayload.encode(selected ? app.selection : [issue.id])) {
             Text(app.selection.count > 1 && selected ? "\(app.selection.count) issues" : model.identifier)
                 .font(.inter(12.5, .medium)).padding(.horizontal, 10).frame(height: 26)
                 .background(Color.cPanelRaised, in: RoundedRectangle(cornerRadius: 6))
         }
+        #endif
     }
 
     private var compactPlatform: Bool {

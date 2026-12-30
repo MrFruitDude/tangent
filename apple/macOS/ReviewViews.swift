@@ -3,7 +3,10 @@ import AppKit
 import TangentKit
 
 // Reviews (REV-01..REV-07, REV-21, REV-23, REV-24, REV-39, REV-40): the sidebar's Reviews page.
-// Two tabs (Awaiting review, Authored) in my saved order, grouped and subgrouped, sorted and
+// Connecting GitHub (GitHubConnectionCard.swift) fills it; the server reads GitHub for me, and the
+// page asks it to look again while it is open. What a row shows follows T3 Code's pull request
+// list (`apps/web/src/components/pullRequest/PullRequestListRow.tsx`, MIT License, Copyright (c)
+// 2026 T3 Tools Inc.). Two tabs (Awaiting review, Authored) in my saved order, grouped and subgrouped, sorted and
 // filtered, with the fields I pick; snooze from a row's menu; a pull request's details beside
 // the list with reviewer suggestions (working hours first); and my review settings
 // (personal reviews, team requests, auto-ready drafts, review notifications).
@@ -35,6 +38,7 @@ final class ReviewsUI {
 
     var settingsOpen = false
     var setup: ReviewsAPI.Setup?
+    @ObservationIgnored private var setupFrom: ServerConfig?
     var candidates: [ReviewsAPI.Candidate] = []
     var candidatesFor: String?
     var notice: String?
@@ -62,14 +66,40 @@ final class ReviewsUI {
     func load(_ app: AppModel) async {
         restore(app)
         guard let c = app.sync.config else { return }
-        setup = try? await ReviewsAPI.setup(c)
+        if let s = try? await ReviewsAPI.setup(c), c == app.sync.config { setup = s }
+    }
+
+    /// Ask the server to read my pull requests now. The rows arrive by sync; the answer says how it
+    /// went. Quiet: the list never waits for it.
+    func read(_ app: AppModel) async {
+        guard let c = app.sync.config else { return }
+        do {
+            let s = try await ReviewsAPI.refresh(c, mine: true)
+            guard c == app.sync.config else { return }
+            if let s { setup = s } else { await load(app) }
+        } catch { await load(app) }
+    }
+
+    /// While the page is open: look right away, then every minute.
+    func follow(_ app: AppModel) async {
+        // Another workspace has its own answer.
+        if setupFrom != app.sync.config { (setupFrom, setup) = (app.sync.config, nil) }
+        await load(app)
+        while !Task.isCancelled {
+            if setup?.readsForMe == true { await read(app) }
+            do { try await Task.sleep(for: .seconds(60)) } catch { return }
+        }
     }
 
     func refresh(_ app: AppModel) async {
-        guard let c = app.sync.config else { return }
+        guard let c = app.sync.config, !refreshing else { return }
         refreshing = true
         defer { refreshing = false }
-        do { try await ReviewsAPI.refresh(c); notice = nil } catch { notice = "Couldn't refresh: \(error.localizedDescription)" }
+        do {
+            let s = try await ReviewsAPI.refresh(c)
+            if c == app.sync.config, let s { setup = s }
+            notice = nil
+        } catch { notice = (error as? Membership.Failure)?.message ?? "Your Tangent server didn’t answer. Check your connection, then try again." }
     }
 
     func loadCandidates(_ app: AppModel, _ id: String) async {
@@ -88,13 +118,16 @@ final class ReviewsUI {
         } catch { notice = ReviewsAPI.failureNotice(error) }
     }
 
-    /// Opens a pull request by address (REV-21): selects it in Reviews when it is in my list.
+    /// Opens a pull request by address (REV-21): selects it in Reviews when it is in my list, else
+    /// opens it from GitHub.
     func open(_ app: AppModel, repo: String, number: Int) {
         app.go(.reviews)
         restore(app)
         guard let pr = app.workspace.pullRequest(repo: repo, number: number) else {
-            notice = "\(repo)#\(number) isn't in your reviews."
+            // Not on my list, but GitHub may still show it to me: the view says if not.
             selected = nil
+            notice = nil
+            Task { await PRDetailUI.shared.open(PRRef(repo: repo, number: number, host: nil), app) }
             return
         }
         query.tab = app.workspace.reviewTab(pr) ?? query.tab
@@ -131,7 +164,8 @@ struct ReviewsPage: View {
                 ForEach(settings.tabOrder, id: \.self) { tab in
                     var q = ui.query
                     let _ = q.tab = tab
-                    let count = ws.reviewItems(q).count
+                    // What waits on me, not what I reviewed before and only follow.
+                    let count = ws.reviewItems(q).filter { tab == .authored || $0.waitsOnMe }.count
                     // Drag a pill onto the other to reorder (REV-03); the menu still works.
                     Pill(label: count > 0 ? "\(tab.title)  \(count)" : tab.title, on: ui.query.tab == tab) { ui.query.tab = tab; ui.selected = nil }
                         .draggable(ReviewTabDrag(tab: tab.rawValue)) { Pill(label: tab.title, on: true) {} }
@@ -149,16 +183,19 @@ struct ReviewsPage: View {
                 ReviewSearchField(text: $bui.query.text)
                 ReviewFilterMenu()
                 ReviewDisplayMenu()
-                BarButton(title: ui.refreshing ? "Refreshing…" : "Refresh", glyph: "rotate-ccw") { Task { await ui.refresh(app) } }
+                BarButton(title: ui.refreshing ? "Refreshing…" : "Refresh", glyph: "rotate-ccw") { Task { await ui.refresh(app) } }.disabled(ui.refreshing)
                 BarButton(title: "Settings", glyph: "settings") { ui.settingsOpen.toggle(); if ui.settingsOpen { Task { await ui.load(app) } } }
             }
             if let n = ui.notice {
                 Text(n).font(.inter(12.5)).foregroundStyle(Color.cText2).padding(.horizontal, Tokens.pageEdge).frame(maxWidth: .infinity, minHeight: 30, alignment: .leading)
                     .background(Color.cGroupHeader)
             }
+            let empty = !ws.pullRequests.values.contains { $0.userId == ws.meId }
+            // Something to do about GitHub, above a list that stays readable.
+            if settings.enabled, !empty, let s = ui.setup, s.needsReconnect || s.sync?.message != nil { ReviewsTrouble(setup: s) }
             if ui.query.hasFilters { ReviewFilterChips() }
             HStack(spacing: 0) {
-                if !settings.enabled { ReviewsSetupEmpty() } else { ReviewList() }
+                if !settings.enabled || (empty && ui.setup.map { !$0.ready } ?? false) { ReviewsSetupEmpty() } else { ReviewList() }
                 // My review settings beside the list (REV-02, REV-03, REV-06, REV-23, REV-24).
                 if ui.settingsOpen {
                     Rectangle().fill(Color.cSeparator).frame(width: Tokens.hairline)
@@ -169,7 +206,7 @@ struct ReviewsPage: View {
                 }
             }
         }
-        .task { await ui.load(app) }
+        .task(id: app.accounts.activeId) { await ui.follow(app) }
         .sheet(item: $bui.rangeField) { f in ReviewDateRangeSheet(field: f) }
     }
 }
@@ -230,24 +267,49 @@ struct ReviewDateRangeSheet: View {
     }
 }
 
-/// Before personal reviews are on: what they need, and the switch.
+/// Before there is a list: connect GitHub right here, or turn Reviews back on.
 struct ReviewsSetupEmpty: View {
     @Environment(AppModel.self) private var app
 
     var body: some View {
-        let ui = ReviewsUI.shared
-        let linked = ui.setup?.githubLogin != nil
-        let missingCode = ui.setup?.missing.contains("code_access") ?? false
-        PageEmpty(
-            glyph: "git-pull-request", title: "Review pull requests in Tangent",
-            detail: linked
-                ? (missingCode ? "Your GitHub account @\(ui.setup?.githubLogin ?? "") is connected. An admin still needs to open repositories to code access in Settings › Integrations › GitHub." : "Pull requests you wrote, were asked to review or joined, from repositories open to code access. Only you see your list.")
-                : GitHubLinkCopy.turnOnReviews,
-            art: .reviews,
-            actionTitle: linked ? "Turn on personal reviews" : "Connect GitHub"
-        ) {
-            if linked { app.workspace.setReviewSettings(["enabled": true]) } else { app.go(.settings(.account)) }
+        if ReviewsUI.shared.setup?.ready == true {
+            PageEmpty(glyph: "git-pull-request", title: "Reviews is off", detail: "Turn it on to see the pull requests that wait on your review and the ones you wrote. Only you see your list.",
+                      art: .reviews, actionTitle: "Turn on Reviews") {
+                app.workspace.setReviewSettings(["enabled": true])
+                Task { await ReviewsUI.shared.read(app) }
+            }
+        } else {
+            PageEmpty(glyph: "git-pull-request", title: "Review pull requests in Tangent", detail: "See what waits on your review and what you wrote, and comment, approve and merge without leaving Tangent.",
+                      art: .reviews, footer: AnyView(GitHubConnectionCard(stacked: true).environment(app)))
         }
+    }
+}
+
+/// GitHub didn't let Tangent read my list: why, and the way on.
+struct ReviewsTrouble: View {
+    @Environment(AppModel.self) private var app
+    let setup: ReviewsAPI.Setup
+
+    var body: some View {
+        let hub = GitHubConnection.shared
+        HStack(spacing: 8) {
+            Glyph(name: "circle-alert", size: 14).foregroundStyle(Color(hexString: "#D9822B"))
+            Text(hub.problem ?? setup.sync?.message ?? "GitHub no longer accepts your sign-in. Reconnect GitHub to go on.").font(.inter(12.5)).foregroundStyle(Color.cText).lineLimit(2)
+            Spacer(minLength: 12)
+            if setup.needsReconnect {
+                // With this Mac's sign-in in one click; else where the other ways are.
+                if let a = hub.accounts?.first(where: { $0.login.caseInsensitiveCompare(setup.githubLogin ?? "") == .orderedSame }) {
+                    BarButton(title: hub.connecting == nil ? "Reconnect" : "Reconnecting…") { Task { await hub.connect(app, a) } }.disabled(hub.connecting != nil)
+                } else {
+                    BarButton(title: "Reconnect") { app.go(.settings(.integrations)); app.settingsScrollTarget = "integrations-github" }
+                }
+            } else {
+                BarButton(title: ReviewsUI.shared.refreshing ? "Trying…" : "Try again") { Task { await ReviewsUI.shared.refresh(app) } }.disabled(ReviewsUI.shared.refreshing)
+            }
+        }
+        .padding(.horizontal, Tokens.pageEdge).frame(minHeight: 40).background(Color.cGroupHeader)
+        .task(id: setup.needsReconnect) { if setup.needsReconnect { await hub.refresh(app) } }
+        .accessibilityIdentifier("reviews-trouble")
     }
 }
 
@@ -415,9 +477,11 @@ struct ReviewList: View {
         let ws = app.workspace
         let ui = ReviewsUI.shared
         let groups = ws.reviewGroups(ui.query)
-        if groups.isEmpty {
+        if groups.isEmpty, ui.setup?.firstRead == true, !ui.query.hasFilters {
+            PageEmpty(glyph: "git-pull-request", title: "Reading your pull requests", detail: "They appear here as GitHub sends them.", art: .reviews)
+        } else if groups.isEmpty {
             PageEmpty(glyph: "git-pull-request", title: ui.query.tab == .authored ? "No pull requests of yours" : "Nothing waiting on your review",
-                      detail: ui.query.hasFilters ? "No pull request matches these filters." : (ui.query.tab == .authored ? "Pull requests you open on GitHub show here." : "Pull requests you're asked to review, or have joined, show here."),
+                      detail: ui.query.hasFilters ? "No pull request matches these filters." : (ui.query.tab == .authored ? "Pull requests you open on GitHub show here." : "Pull requests you're asked to review show here."),
                       art: ui.query.hasFilters ? .filtered : .reviews)
         } else {
             ScrollView {
@@ -444,73 +508,119 @@ struct ReviewList: View {
     }
 }
 
+/// One pull request: what it is on the first line; where, whose and what it is about on the
+/// second; what it waits for, its size and its age on the right. A click opens it.
 struct ReviewRow: View {
     @Environment(AppModel.self) private var app
     let pr: PullRequest
+
+    static let good = Color(hexString: "#2F9E6E"), bad = Color(hexString: "#E5484D"), waiting = Color(hexString: "#D9822B")
 
     var body: some View {
         let ui = ReviewsUI.shared
         let q = ui.query
         let ws = app.workspace
-        let status = pr.status
-        PageRow(selected: ui.selected == pr.id, action: { ui.selected = ui.selected == pr.id ? nil : pr.id }) {
-            Glyph(name: "git-pull-request", size: 14).foregroundStyle(status.color).help(status.title)
+        PageRow(selected: ui.selected == pr.id, height: 56, action: { Task { await ui.openReview(pr, app) } }) {
+            Glyph(name: "git-pull-request", size: 15).foregroundStyle(stateColor)
+                .overlay(alignment: .bottomTrailing) {
+                    // Conflicts sit on the state, as they stop everything else.
+                    if pr.mergeState == .conflicts && !pr.isFinished {
+                        Circle().fill(Self.bad).frame(width: 7, height: 7).overlay(Circle().strokeBorder(Color.cPanel, lineWidth: 1)).offset(x: 3, y: 2)
+                    }
+                }
+                .help(pr.draft && !pr.isFinished ? "Draft" : pr.state.capitalized)
+                .accessibilityLabel(pr.draft && !pr.isFinished ? "Draft" : pr.state.capitalized)
             VStack(alignment: .leading, spacing: 3) {
                 HStack(spacing: 6) {
-                    if q.showRepository { Text(pr.reference).font(.inter(12.5)).foregroundStyle(Color.cText3).lineLimit(1).fixedSize() }
                     Text(pr.title).font(.inter(13.5, .medium)).foregroundStyle(Color.cText).lineLimit(1)
-                    if pr.draft { Tag(text: "Draft") }
-                    if pr.teamRequested && !pr.requested, let t = pr.teamRequests.first(where: \.mine) { Tag(text: "Team: \(t.name)") }
+                    Text("#\(String(pr.number))").font(.inter(12.5)).foregroundStyle(Color.cText3).fixedSize()
+                    if pr.teamRequested && !pr.requested, let t = pr.teamRequests.first(where: \.mine) { Tag(text: t.name).help("Your team \(t.name) was asked") }
                     if pr.isSnoozed() { Tag(text: snoozeText(pr)) }
+                    if q.showLabels {
+                        ForEach(pr.labels.prefix(2), id: \.self) { l in
+                            HStack(spacing: 4) {
+                                Circle().fill(Color(hexString: "#" + l.color)).frame(width: 7, height: 7)
+                                Text(l.name).font(.inter(11.5)).foregroundStyle(Color.cText2).lineLimit(1)
+                            }
+                            .padding(.horizontal, 7).frame(height: 18)
+                            .overlay(Capsule().strokeBorder(Color.cBorder, lineWidth: 1))
+                        }
+                    }
                 }
-                if q.showPreview && !pr.preview.isEmpty {
-                    Text(pr.preview.replacingOccurrences(of: "\n", with: " ")).font(.inter(12)).foregroundStyle(Color.cText3).lineLimit(1)
+                HStack(spacing: 6) {
+                    if q.showRepository { Text(pr.repo).lineLimit(1) }
+                    author(ws)
+                    if let i = pr.issueIds.lazy.compactMap({ ws.issues[$0] }).first {
+                        // Inside the row's button, so a tap of its own.
+                        Text(ws.identifier(i)).foregroundStyle(Color.cText2).fixedSize().help(i.title)
+                            .highPriorityGesture(TapGesture().onEnded { app.open(i.id) })
+                            .accessibilityAddTraits(.isLink)
+                    }
+                    if q.showPreview && !pr.preview.isEmpty { Text(pr.preview.replacingOccurrences(of: "\n", with: " ")).lineLimit(1) }
                 }
+                .font(.inter(12)).foregroundStyle(Color.cText3)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            if q.showLabels {
-                ForEach(pr.labels.prefix(3), id: \.self) { l in
-                    HStack(spacing: 4) {
-                        Circle().fill(Color(hexString: "#" + l.color)).frame(width: 7, height: 7)
-                        Text(l.name).font(.inter(11.5)).foregroundStyle(Color.cText2)
-                    }
-                    .padding(.horizontal, 7).frame(height: 20)
-                    .overlay(Capsule().strokeBorder(Color.cBorder, lineWidth: 1))
-                }
-            }
-            if q.showChecks, let c = pr.checks {
-                HStack(spacing: 3) {
-                    Image(systemName: c == "failure" ? "xmark.circle.fill" : c == "pending" ? "circle.dashed" : "checkmark.circle.fill")
-                        .font(.system(size: 11)).foregroundStyle(c == "failure" ? Color(hexString: "#EB5757") : c == "pending" ? Color(hexString: "#F2C94C") : Color(hexString: "#4CB782"))
-                    if c == "failure" { Text("\(pr.failingChecks.count) failing").font(.inter(11.5)).foregroundStyle(Color(hexString: "#EB5757")) }
-                }
-                .help(c == "failure" ? "Failing: " + pr.failingChecks.joined(separator: ", ") : "Checks \(c)")
-            }
+            if q.showChecks { checks }
+            if let w = waitsFor { Text(w.0).font(.inter(12)).foregroundStyle(w.1).fixedSize() }
             if q.showSize {
-                Text("+\(pr.additions) −\(pr.deletions)").font(.inter(11.5)).foregroundStyle(Color.cText3).monospacedDigit().fixedSize()
-                    .help("\(pr.sizeBucket.title) · \(pr.changedFiles) files")
-            }
-            HStack(spacing: -4) {
-                ForEach(pr.reviewers.prefix(3), id: \.login) { r in
-                    Group {
-                        if let u = r.userId.flatMap({ ws.users[$0] }) { Avatar(user: u, size: 18) } else { initials(r.login) }
-                    }
-                    .overlay(Circle().strokeBorder(Color.cPanel, lineWidth: 1.5))
-                    .help("\(r.login): \(r.state.replacingOccurrences(of: "_", with: " "))")
+                HStack(spacing: 5) {
+                    Text("+\(pr.additions)").foregroundStyle(Self.good)
+                    Text("−\(pr.deletions)").foregroundStyle(Self.bad)
                 }
+                .font(.inter(12)).monospacedDigit().fixedSize().frame(minWidth: 84, alignment: .trailing)
+                .help("\(pr.changedFiles) file\(pr.changedFiles == 1 ? "" : "s") changed")
             }
-            HStack(spacing: 5) {
-                if let u = pr.authorId.flatMap({ ws.users[$0] }) { Avatar(user: u, size: 18) } else { initials(pr.authorLogin) }
-            }
-            .help(pr.authorLogin)
             Text(pr.updatedAt.map(DateText.short) ?? "").font(.inter(12)).foregroundStyle(Color.cText3).frame(width: 46, alignment: .trailing)
+                .help(pr.createdAt.map { "Opened \(DateText.relative($0))" } ?? "")
         }
         .contextMenu { ReviewRowMenu(pr: pr) }
+        .pointTarget("review|row|\(pr.number)")
     }
 
-    private func initials(_ login: String) -> some View {
-        Circle().fill(Color.cText3.opacity(0.35)).frame(width: 18, height: 18)
-            .overlay(Text(String(login.prefix(1)).uppercased()).font(.inter(8.5, .semibold)).foregroundStyle(Color.cText))
+    private var stateColor: Color {
+        switch pr.state {
+        case "merged": ReviewStatus.merged.color
+        case "closed": Self.bad
+        default: pr.draft ? Color.cText3 : Self.good
+        }
+    }
+
+    @ViewBuilder private func author(_ ws: Workspace) -> some View {
+        HStack(spacing: 4) {
+            if let u = pr.authorId.flatMap({ ws.users[$0] }) { Avatar(user: u, size: 14) } else { PRAvatar(login: pr.authorLogin, size: 14) }
+            Text(pr.authorLogin.replacingOccurrences(of: "[bot]", with: "")).lineLimit(1)
+            if pr.authorBot { Text("bot") }
+        }
+    }
+
+    @ViewBuilder private var checks: some View {
+        if let c = pr.checks {
+            let failed = c == "failure"
+            HStack(spacing: 4) {
+                Image(systemName: failed ? "xmark.circle.fill" : c == "pending" ? "circle.dashed" : "checkmark.circle.fill").font(.system(size: 11))
+                    .foregroundStyle(failed ? Self.bad : c == "pending" ? Self.waiting : Self.good)
+                if failed && !pr.failingChecks.isEmpty { Text("\(pr.failingChecks.count) failing").font(.inter(12)).foregroundStyle(Self.bad) }
+            }
+            .fixedSize()
+            .help(failed ? (pr.failingChecks.isEmpty ? "Checks failed" : "Failed: " + pr.failingChecks.joined(separator: ", ")) : c == "pending" ? "Checks are running" : "All checks passed")
+            .accessibilityElement(children: .ignore).accessibilityLabel(failed ? "Checks failed" : c == "pending" ? "Checks running" : "Checks passed")
+        }
+    }
+
+    /// The one thing it waits for: what stops it first.
+    private var waitsFor: (String, Color)? {
+        if pr.state == "merged" { return ("Merged", Color.cText3) }
+        if pr.isFinished { return ("Closed", Color.cText3) }
+        if pr.draft { return ("Draft", Color.cText3) }
+        if pr.mergeState == .conflicts { return ("Conflicts", Self.bad) }
+        switch pr.status {
+        case .changesRequested: return ("Changes requested", Self.bad)
+        case .queued: return ("In merge queue", Color.cText2)
+        case .approved: return pr.mergeState == .clean ? ("Ready to merge", Self.good) : ("Approved", Self.good)
+        case .reviewRequired: return ("Needs review", Self.waiting)
+        default: return pr.mergeState == .clean && pr.authored ? ("Ready to merge", Self.good) : nil
+        }
     }
 
     private func snoozeText(_ pr: PullRequest) -> String {
@@ -590,7 +700,7 @@ struct ReviewDetailPane: View {
                         }
                     }
                 }
-                if !pr.authored || true {
+                if !pr.isFinished {
                     section("Suggested reviewers") {
                         if ui.candidatesFor != pr.id {
                             Button("Show suggestions") { Task { await ui.loadCandidates(app, pr.id) } }.font(.inter(12.5))
@@ -649,9 +759,9 @@ struct ReviewSettingsSheet: View {
             .padding(.bottom, 16)
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
-                    SettingsSection(title: "Personal reviews", detail: "Review pull requests in Tangent. Needs your connected GitHub account and repositories open to code access.") {
-                        SettingsRow(label: "Personal reviews", detail: ui.setup?.githubLogin.map { "GitHub @\($0)" } ?? GitHubLinkCopy.first) {
-                            Toggle("Personal reviews", isOn: Binding(get: { s.enabled }, set: { ws.setReviewSettings(["enabled": .bool($0)]) })).toggleStyle(.tangentSwitch).labelsHidden().controlSize(.small)
+                    SettingsSection(title: "Reviews", detail: "The pull requests that wait on you and the ones you wrote. Only you see your list.") {
+                        SettingsRow(label: "Show my pull requests", detail: ui.setup?.githubLogin.map { "GitHub @\($0)" } ?? GitHubLinkCopy.first) {
+                            Toggle("Show my pull requests", isOn: Binding(get: { s.enabled }, set: { ws.setReviewSettings(["enabled": .bool($0)]) })).toggleStyle(.tangentSwitch).labelsHidden().controlSize(.small)
                                 .disabled(ui.setup?.githubLogin == nil && !s.enabled)
                         }
                         SettingsRow(label: "First tab", detail: "Which tab Reviews opens on") {

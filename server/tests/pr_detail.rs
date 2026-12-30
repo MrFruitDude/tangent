@@ -429,7 +429,7 @@ async fn rev08_detail_reads_activity_checks_stack_and_metadata() {
 }
 
 /// Without a connected account Tangent reads as the app installation; guests get nothing; and
-/// with code access off nothing is asked of GitHub.
+/// with code access off only people with their own GitHub sign-in read on, as themselves.
 #[tokio::test]
 async fn rev08_reads_as_the_app_and_respects_access() {
     let a = app().await;
@@ -442,12 +442,15 @@ async fn rev08_reads_as_the_app_and_respects_access() {
     assert_eq!(s, StatusCode::FORBIDDEN);
     a.ok("PUT", "/api/github/code-access", json!({"repo": "tangent-dev/tangent", "enabled": false}), None).await;
     a.clear();
-    let (s, v) = a.maya("GET", PR, json!(null)).await;
-    assert_eq!(s, StatusCode::FORBIDDEN, "{v}");
-    assert!(v["error"]["message"].as_str().unwrap().contains("Code access is off"));
+    let (s, v) = a.http("GET", PR, None, None).await;
+    assert_eq!((s, &v["error"]["code"]), (StatusCode::FORBIDDEN, &json!("github_not_connected")), "{v}");
     assert!(a.calls.lock().unwrap().is_empty(), "no call to GitHub");
-    let (s, _) = a.maya("GET", "/api/github/pr/nobody/else/1", json!(null)).await;
-    assert_eq!(s, StatusCode::FORBIDDEN);
+    let (s, v) = a.maya("GET", PR, json!(null)).await;
+    assert_eq!((s, &v["acting_as"]["mode"]), (StatusCode::OK, &json!("user")), "{v}");
+    assert!(a.calls.lock().unwrap().iter().all(|c| c.auth == "Bearer ghu_maya"), "GitHub decides what Maya sees");
+    // What GitHub doesn't show her says so.
+    let (s, v) = a.maya("GET", "/api/github/pr/nobody/else/1", json!(null)).await;
+    assert_eq!((s, &v["error"]["code"]), (StatusCode::NOT_FOUND, &json!("github_no_access")), "{v}");
 }
 
 /// REV-10: new threads on a diff line, replies and emoji reactions are written to GitHub as
@@ -485,7 +488,7 @@ async fn rev10_inline_threads_replies_and_reactions_are_mirrored() {
     assert_eq!(reply.body["body"], "Looks right.\n\n_— Ada Admin (via Tangent)_");
     let (s, v) = a.http("POST", &format!("{PR}/reactions"), Some(json!({"comment_id": 502, "kind": "review_comment", "content": "heart"})), None).await;
     assert_eq!(s, StatusCode::FORBIDDEN, "{v}");
-    assert!(v["error"]["message"].as_str().unwrap().contains("Connect your GitHub account"));
+    assert!(v["error"]["message"].as_str().unwrap().contains("Connect GitHub in Settings"));
     assert!(a.calls("POST", "/reactions").is_empty());
 }
 
@@ -696,10 +699,10 @@ async fn reactions_can_be_removed_as_the_person() {
     let (s, v) = a.maya("DELETE", &format!("{PR}/reactions"), json!({"comment_id": 502, "kind": "review_comment", "reaction_id": 77})).await;
     assert_eq!((s, v["removed"].as_bool()), (StatusCode::OK, Some(true)), "{v}");
     assert_eq!(a.calls("DELETE", "/reactions/").pop().unwrap().path, "/repos/tangent-dev/tangent/pulls/comments/502/reactions/77");
-    // Ada has no connected account: refused, pointing at Settings › Account.
+    // Ada has no connected account: refused, pointing at Settings.
     let (s, v) = a.http("DELETE", &format!("{PR}/reactions"), Some(json!({"comment_id": 301, "kind": "comment", "content": "+1"})), None).await;
     assert_eq!(s, StatusCode::FORBIDDEN, "{v}");
-    assert!(v["error"]["message"].as_str().unwrap().contains("Settings › Account › Connected accounts"), "{v}");
+    assert!(v["error"]["message"].as_str().unwrap().contains("Connect GitHub in Settings"), "{v}");
     assert_eq!(a.calls("DELETE", "/reactions/").len(), 2);
 }
 

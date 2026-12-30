@@ -30,6 +30,9 @@ final class RichEmbedCache {
         return nil
     }
 
+    /// Forgets every embed; each loads again when drawn.
+    func releaseMemory() { embeds = [:]; problems = [:] }
+
     func isLoading(_ url: String) -> Bool { pending.contains(url) }
     func problem(_ url: String) -> String? { problems[url] }
 

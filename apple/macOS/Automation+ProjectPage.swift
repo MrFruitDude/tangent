@@ -78,7 +78,7 @@ extension Automation {
         case "hover":
             guard let pid else { return "error open a project first" }
             if rest == "none" { page.hover[pid] = nil; return "ok" }
-            let weeks = ProjectGraphData(ws, projectId: pid).weeks
+            let weeks = ProjectGraphData(ws, projectId: pid).line
             guard let i = Int(rest), weeks.indices.contains(i) else { return "error week index 0..<\(weeks.count)" }
             page.hover[pid] = weeks[i].start
             return "ok week of \(Self.day(weeks[i].start))"
@@ -86,14 +86,14 @@ extension Automation {
             guard let pid else { return "error open a project first" }
             if let k = ProgressBreakdown(rawValue: rest) { page.breakdown = k }
             return ws.progressBreakdown(project: pid, by: page.breakdown).map { s in
-                let name = page.breakdown == .assignees ? (s.key.flatMap { ws.users[$0]?.name } ?? "No assignee") : (s.key.flatMap { ws.labels[$0]?.name } ?? "No label")
+                let name = ProgressBreakdownList.title(s, page.breakdown, ws)
                 return "\(name) \(Int(s.done))/\(Int(s.total))"
             }.joined(separator: ", ")
         case "breakdown-pick":
             guard let pid else { return "error open a project first" }
             let shares = ws.progressBreakdown(project: pid, by: page.breakdown)
             let match = shares.first { s in
-                let name = page.breakdown == .assignees ? (s.key.flatMap { ws.users[$0]?.name } ?? "No assignee") : (s.key.flatMap { ws.labels[$0]?.name } ?? "No label")
+                let name = ProgressBreakdownList.title(s, page.breakdown, ws)
                 return name.lowercased() == rest.lowercased()
             }
             guard let s = match else { return "error no row '\(rest)'" }

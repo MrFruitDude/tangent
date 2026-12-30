@@ -197,6 +197,22 @@ struct IssueTableView: NSViewRepresentable {
             table.scrollRowToVisible(i)
         }
 
+        /// Fetches the text of the issues on screen once scrolling settles, so a click opens at once.
+        private var prefetchSoon: DispatchWorkItem?
+        private func prefetchVisible() {
+            prefetchSoon?.cancel()
+            let item = DispatchWorkItem { [weak self] in
+                MainActor.assumeIsolated {
+                    guard let self, let table = self.table else { return }
+                    let shown = table.rows(in: table.visibleRect)
+                    guard shown.length > 0 else { return }
+                    self.app?.sync.prefetch((shown.location..<shown.location + shown.length).compactMap { self.issueId(at: $0).map(DetailRef.issue) })
+                }
+            }
+            prefetchSoon = item
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.12, execute: item)
+        }
+
         func numberOfRows(in tableView: NSTableView) -> Int { rows.count }
 
         func tableView(_ tableView: NSTableView, heightOfRow row: Int) -> CGFloat {
@@ -213,6 +229,7 @@ struct IssueTableView: NSViewRepresentable {
             view.identifier = id
             view.coordinator = self
             view.index = row
+            prefetchVisible()
             view.needsDisplay = true
             return view
         }

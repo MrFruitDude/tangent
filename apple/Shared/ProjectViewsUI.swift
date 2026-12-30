@@ -6,7 +6,41 @@ import TangentKit
 // initiative views on the Initiatives page (VIEW-03). The rules are in the kit
 // (ProjectViewOptions.swift) and on the server (server/src/project_views.rs).
 
+/// Which properties project rows and cards show, and whether the board keeps empty columns. Part of
+/// the project list's display, beside `ProjectUIState`.
+@MainActor @Observable
+final class ProjectFieldsUI {
+    static let shared = ProjectFieldsUI()
+    var fields = ProjectField.allCases
+    var showEmptyColumns = true
+
+    func toggle(_ f: ProjectField) {
+        // Kept in one order, so switching one off and on again is no change.
+        fields = ProjectField.allCases.filter { $0 == f ? !fields.contains(f) : fields.contains($0) }
+    }
+}
+
+extension EnvironmentValues {
+    /// The properties a project list shows. Search results and other lists show all of them.
+    @Entry var projectFields = Set(ProjectField.allCases)
+}
+
 extension ProjectUIState {
+    /// Stored options as the page writes them, with every default filled in.
+    static func normalized(_ d: ProjectViewDisplay) -> ProjectViewDisplay {
+        let probe = ProjectUIState()
+        probe.apply(d, fields: nil)
+        var out = probe.display(layout: d.layout.flatMap(ProjectLayout.init(rawValue:)) ?? .list)
+        out.properties = Self.fields(d).map(\.rawValue)
+        out.showEmptyGroups = d.showEmptyGroups ?? true
+        return out
+    }
+
+    private static func fields(_ d: ProjectViewDisplay) -> [ProjectField] {
+        guard let p = d.properties else { return ProjectField.allCases }
+        return ProjectField.allCases.filter { p.contains($0.rawValue) }
+    }
+
     /// `list` inside the completed window, in the chosen order.
     func arranged(_ list: [Project], in ws: Workspace, now: Date = Date()) -> [Project] {
         ws.orderProjects(ws.projects(list, completed: completed, now: now), by: ordering, reverse: reverse)
@@ -20,11 +54,18 @@ extension ProjectUIState {
         if grouping == .labelGroup { d.groupLabelGroupId = labelGroupId }
         if !labelGroupColumns.isEmpty { d.labelGroupColumns = labelGroupColumns }
         d.latestUpdate = latestUpdate?.token
+        d.properties = ProjectFieldsUI.shared.fields.map(\.rawValue)
+        d.showEmptyGroups = ProjectFieldsUI.shared.showEmptyColumns
         return d
     }
 
     /// Takes on a saved view's display options (missing ones fall back to the defaults).
-    func apply(_ d: ProjectViewDisplay) {
+    func apply(_ d: ProjectViewDisplay) { apply(d, fields: .shared) }
+
+    /// `fields`: where the shown properties go (nil: nowhere, to compare options only).
+    private func apply(_ d: ProjectViewDisplay, fields: ProjectFieldsUI?) {
+        fields?.fields = Self.fields(d)
+        fields?.showEmptyColumns = d.showEmptyGroups ?? true
         grouping = d.grouping.flatMap(ProjectGrouping.init(rawValue:)) ?? .none
         ordering = d.ordering.flatMap(ProjectOrdering.init(rawValue:)) ?? .manual
         reverse = d.reverse ?? false
@@ -38,7 +79,7 @@ extension ProjectUIState {
     }
 
     func toggle(_ p: TimelineProperty) {
-        if let i = timelineProperties.firstIndex(of: p) { timelineProperties.remove(at: i) } else { timelineProperties.append(p) }
+        timelineProperties = TimelineProperty.allCases.filter { $0 == p ? !timelineProperties.contains(p) : timelineProperties.contains($0) }
     }
 }
 
@@ -53,9 +94,9 @@ extension AppModel {
     /// Whether the page's display differs from the open tab's saved one.
     var projectTabDisplayChanged: Bool {
         guard let id = projectUI.viewTab, let v = workspace.views[id], let d = ViewJSON.decode(ProjectViewDisplay.self, v.displayJSON) else { return false }
-        let probe = ProjectUIState()
-        probe.apply(d)
-        return probe.display(layout: ProjectLayout(rawValue: d.layout ?? "") ?? projectLayout) != projectUI.display(layout: projectLayout)
+        var saved = d
+        if saved.layout.flatMap(ProjectLayout.init(rawValue:)) == nil { saved.layout = projectLayout.rawValue }
+        return ProjectUIState.normalized(saved) != projectUI.display(layout: projectLayout)
     }
 }
 
@@ -101,6 +142,65 @@ struct ProjectDisplayMenuItems: View {
             Button("Save display to “\(v.name)”") { app.saveProjectTabDisplay() }
         }
     }
+}
+
+/// A project view's display options: layout, grouping, order, finished projects and what rows,
+/// cards or timeline bars show.
+struct ProjectDisplayPanel: View {
+    @Environment(AppModel.self) private var app
+
+    var body: some View {
+        @Bindable var ui = app.projectUI
+        @Bindable var shown = ProjectFieldsUI.shared
+        let ws = app.workspace
+        let layout = app.projectLayout
+        VStack(alignment: .leading, spacing: 14) {
+            HStack(spacing: 6) {
+                ForEach(ProjectLayout.allCases, id: \.self) { l in
+                    DisplayLayoutButton(title: l.title, glyph: l == .list ? "list" : l == .board ? "ribbon.board" : "chart-gantt", on: layout == l) { app.projectLayout = l }
+                }
+            }
+            VStack(spacing: 8) {
+                // The board's columns are the statuses.
+                if layout != .board {
+                    DisplayOption(title: "Grouping", selection: $ui.grouping, cases: groupings) { g in
+                        g == .labelGroup ? ws.projectLabels[ui.labelGroupId ?? ""]?.name ?? g.title : g == .none ? "No grouping" : g.title
+                    }
+                }
+                DisplayOption(title: "Ordering", selection: $ui.ordering, cases: ProjectOrdering.allCases) { $0.title }
+                DisplayToggle(title: "Reverse order", on: $ui.reverse)
+                    .disabled(ui.ordering == .manual).opacity(ui.ordering == .manual ? 0.5 : 1)
+                DisplayOption(title: "Completed projects", selection: $ui.completed, cases: CompletedProjects.allCases) { $0.title }
+                if layout == .board { DisplayToggle(title: "Show empty columns", on: $shown.showEmptyColumns) }
+                if layout == .timeline {
+                    DisplayOption(title: "Zoom", selection: $ui.zoom, cases: TimelineZoom.allCases) { $0.title }
+                    DisplayOption(title: "Show cycles", selection: $ui.cycleTeamId, cases: [nil] + cycleTeams.map(\.id)) { id in
+                        id.flatMap { ws.teams[$0]?.name } ?? "None"
+                    }
+                }
+            }
+            Divider()
+            VStack(alignment: .leading, spacing: 8) {
+                Text("Display properties").font(.inter(12.5, .medium)).foregroundStyle(Color.cText2)
+                FlowLayout(spacing: 6) {
+                    if layout == .timeline {
+                        ForEach(TimelineProperty.allCases, id: \.self) { p in DisplayChip(title: p.title, on: ui.timelineProperties.contains(p)) { ui.toggle(p) } }
+                    } else {
+                        ForEach(ProjectField.allCases, id: \.self) { f in DisplayChip(title: f.title, on: shown.fields.contains(f)) { shown.toggle(f) } }
+                    }
+                }
+            }
+        }
+        .padding(14)
+        .frame(width: 300)
+        .background(Color.cPanelRaised)
+    }
+
+    private var groupings: [ProjectGrouping] {
+        ProjectGrouping.allCases.filter { ($0 != .labelGroup || app.projectUI.grouping == .labelGroup) && ($0 != .customer || app.workspace.customersEnabled) }
+    }
+
+    private var cycleTeams: [Team] { app.workspace.sortedTeams.filter { !app.workspace.cycles(team: $0.id).isEmpty } }
 }
 
 /// A group header's leading icon: the person, health, status, priority or initiative.

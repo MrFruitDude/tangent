@@ -24,6 +24,9 @@ public final class SyncEngine {
     }
 
     public private(set) var status: Status = .offline
+    /// Goes up when the board of agents may look different (server/src/agent_board.rs), also after
+    /// a connection was lost: something may have been missed.
+    public private(set) var agentsRevision = 0
     public let workspace: Workspace
     public private(set) var config: ServerConfig?
 
@@ -33,6 +36,25 @@ public final class SyncEngine {
     @ObservationIgnored private var flushing = false
     @ObservationIgnored private var flushAgain = false
     @ObservationIgnored private let clientId: String
+    /// A refused edit left the rows here out of step and the refetch failed: fetch on reconnect.
+    @ObservationIgnored private var mustBootstrap = false
+    @ObservationIgnored private var bootstrapping: (id: UUID, config: ServerConfig?, task: Task<Void, Error>)?
+    /// Which fields this server's rows have, as a fingerprint (nil: an older server).
+    @ObservationIgnored private var rowFields: String?
+    /// Details to fetch ahead of need, latest first, and text being searched (`SyncEngine+Details.swift`).
+    @ObservationIgnored var ahead: [DetailRef] = []
+    @ObservationIgnored var aheadTask: Task<Void, Never>?
+    @ObservationIgnored var urgent: [DetailRef] = []
+    @ObservationIgnored var askedText: TextQuery?
+    @ObservationIgnored var textTask: Task<Void, Never>?
+
+    /// Keeps no copies of answers on disk and no cookies: the cache here is the only one.
+    public static let plainSession: URLSession = {
+        let c = URLSessionConfiguration.ephemeral
+        c.urlCache = nil
+        c.httpCookieStorage = nil
+        return URLSession(configuration: c)
+    }()
 
     public init(workspace: Workspace, session: URLSession = .shared) {
         self.workspace = workspace
@@ -44,18 +66,21 @@ public final class SyncEngine {
             workspace.store.setMeta("client_id", clientId)
         }
         workspace.onLocalMutation = { [weak self] in self?.flush() }
+        workspace.onNeedDetail = { [weak self] in self?.need($0) }
+        workspace.onNeedText = { [weak self] in self?.needText($0) }
     }
 
     // MARK: Connection
 
     public func connect(_ config: ServerConfig) {
         // A new server or a new token (possibly another person on the same server) starts
-        // over: the old replica holds someone else's private rows and unsent edits.
+        // over: the rows here are someone else's. Unsent edits are set aside, not deleted: they
+        // show and send again once the server says this is the person who made them (`loadMe`).
         let account = Self.account(config)
         let changedServer = self.config.map { $0 != config } ?? (workspace.store.meta("account") != account)
         self.config = config
         if changedServer {
-            workspace.store.clearOutbox()
+            workspace.store.setOwner(Self.unknownOwner + account)
             workspace.store.setMeta("last_seq", "0")
             workspace.store.setMeta("account", account)
             workspace.store.setMeta("me_id", "")
@@ -68,6 +93,9 @@ public final class SyncEngine {
         runTask = Task { [weak self] in await self?.runLoop(forceBootstrap: changedServer) }
     }
 
+    /// Who edits belong to between signing in and the server's answer.
+    private static let unknownOwner = "?"
+
     /// Which server and token the replica belongs to; the token only as a hash.
     static func account(_ config: ServerConfig) -> String {
         config.url.absoluteString + "#" + SHA256.hash(data: Data(config.token.utf8)).prefix(8).map { String(format: "%02x", $0) }.joined()
@@ -75,6 +103,14 @@ public final class SyncEngine {
 
     public func disconnect() {
         runTask?.cancel()
+        // Forgotten too: a reconnect must not wait for a cancelled one.
+        bootstrapping?.task.cancel()
+        bootstrapping = nil
+        workspace.duringBootstrap = nil
+        aheadTask?.cancel()
+        textTask?.cancel()
+        askedText = nil
+        ahead = []
         socket?.cancel(with: .goingAway, reason: nil)
         status = .offline
     }
@@ -87,9 +123,16 @@ public final class SyncEngine {
             status = .connecting
             do {
                 try await loadMe()
-                if needsBootstrap {
+                // A full copy from before, and a server that can now keep it: let go of it.
+                if !needsBootstrap, !workspace.isLean { needsBootstrap = try await serverIsLean() }
+                // An updated server gave its rows new fields, which the rows here lack.
+                let current = rowFields == nil || rowFields == workspace.store.meta("row_fields")
+                if !current { needsBootstrap = true }
+                if workspace.rowsAreCurrent != current { workspace.rowsAreCurrent = current }
+                if needsBootstrap || mustBootstrap {
                     try await bootstrap()
                     needsBootstrap = false
+                    mustBootstrap = false
                 }
                 flush()
                 try await listen()
@@ -132,16 +175,19 @@ public final class SyncEngine {
         }
     }
 
-    func send(_ req: URLRequest) async throws -> Data {
+    func send(_ req: URLRequest) async throws -> Data { try await sendForResponse(req).0 }
+
+    private func sendForResponse(_ req: URLRequest) async throws -> (Data, HTTPURLResponse) {
         let (data, response) = try await session.data(for: req)
-        let code = (response as? HTTPURLResponse)?.statusCode ?? 0
+        guard let http = response as? HTTPURLResponse else { throw SyncError.badResponse(0) }
+        let code = http.statusCode
         if code == 401 { throw SyncError.unauthorized }
         if code == 422 {
             struct E: Decodable { struct Inner: Decodable { var message: String }; var error: Inner }
             throw SyncError.rejected((try? JSONDecoder().decode(E.self, from: data))?.error.message ?? "Rejected")
         }
         guard (200..<300).contains(code) else { throw SyncError.badResponse(code) }
-        return data
+        return (data, http)
     }
 
     /// The answer and its status, for calls that explain a refusal in the body (401 still
@@ -155,29 +201,68 @@ public final class SyncEngine {
 
     private func loadMe() async throws {
         guard let req = request("/api/me") else { return }
-        let row = try JSONCoding.decoder.decode(Row.self, from: try await send(req))
+        let (data, response) = try await sendForResponse(req)
+        rowFields = response.value(forHTTPHeaderField: "x-tangent-rows")
+        let row = try JSONCoding.decoder.decode(Row.self, from: data)
         if let id = row["id"]?.string {
             workspace.meId = id
             workspace.store.setMeta("me_id", id)
+            let owner = LocalStore.owner(server: config?.url.absoluteString ?? "", user: id), before = workspace.store.owner
+            if before != owner { workspace.store.setOwner(owner, adopting: before.isEmpty || before.hasPrefix(Self.unknownOwner) ? before : nil) }
         }
     }
 
+    /// Fetches every row again. Asked for twice at once (a refused edit during a reconnect), both
+    /// wait for the same one: a second one would forget the ops the first is keeping, and whichever
+    /// answer came last could be the older.
     public func bootstrap() async throws {
-        guard let req = request("/api/bootstrap?archive_index=true") else { return }
-        let data = try await send(req)
-        guard let boot = FastJSON.parse(data)?.object, let seq = boot["seq"]?.int, let entities = boot["entities"]?.object else {
-            throw SyncError.badResponse(200)
+        if let running = bootstrapping, running.config == config { return try await running.task.value }
+        bootstrapping?.task.cancel()
+        let id = UUID()
+        let task = Task { [weak self] () throws -> Void in
+            defer { if self?.bootstrapping?.id == id { self?.bootstrapping = nil; self?.workspace.duringBootstrap = nil } }
+            try await self?.fetchEverything()
         }
+        bootstrapping = (id, config, task)
+        workspace.duringBootstrap = []
+        try await task.value
+    }
+
+    private func fetchEverything() async throws {
+        guard var req = request("/api/bootstrap?archive_index=true&lean=true") else { return }
+        req.timeoutInterval = 120
+        let account = config
+        let data = try await send(req)
+        guard let head = FastJSON.bootstrapHead(data) else { throw SyncError.badResponse(200) }
+        // What is open stays open: its text and comments arrive together with the new rows.
+        var open: [DetailReply] = []
+        if head.lean {
+            var refs = workspace.held()
+            workspace.beginFetch(refs)
+            do {
+                while !refs.isEmpty {
+                    let reply = try await details(Array(refs.prefix(64)))
+                    open.append(reply)
+                    refs = reply.later + refs.dropFirst(64)
+                }
+            } catch {
+                workspace.detailsFailed(workspace.held(), "Can’t reach the server. This opens once you’re back online.")
+                throw error
+            }
+        }
+        guard config == account, !Task.isCancelled else { throw CancellationError() }
         workspace.store.setMeta("archive_index", "1")
-        workspace.replaceAll(entities: entities.mapValues { $0.array?.compactMap(\.object) ?? [] }, seq: seq)
-        workspace.resetSeqCache()
+        workspace.store.setMeta("row_fields", rowFields)
+        workspace.rowsAreCurrent = true
+        workspace.replaceAll(lean: head.lean, seq: head.seq, details: open) { put in FastJSON.bootstrapRows(data, put) }
+        for ref in workspace.awaited() { need(ref) }
     }
 
     private func listen() async throws {
         guard let config else { return }
         var comps = URLComponents(url: config.url.appendingPathComponent("api/sync"), resolvingAgainstBaseURL: false)!
         comps.scheme = config.url.scheme == "https" ? "wss" : "ws"
-        comps.queryItems = [URLQueryItem(name: "archive_index", value: "true"), URLQueryItem(name: "since", value: String(workspace.lastSeq)), URLQueryItem(name: "token", value: config.token)]
+        comps.queryItems = [URLQueryItem(name: "archive_index", value: "true"), URLQueryItem(name: "agents", value: "true"), URLQueryItem(name: "since", value: String(workspace.lastSeq)), URLQueryItem(name: "token", value: config.token)]
         let task = session.webSocketTask(with: comps.url!)
         socket = task
         task.resume()
@@ -185,13 +270,14 @@ public final class SyncEngine {
 
         let pinger = Task { [weak task] in
             while !Task.isCancelled {
-                try? await Task.sleep(nanoseconds: 20_000_000_000)
+                // Keeps proxies from closing a quiet socket; the system may move it to a
+                // moment the machine is awake anyway.
+                try? await Task.sleep(for: .seconds(40), tolerance: .seconds(10))
                 task?.sendPing { _ in }
             }
         }
         defer { pinger.cancel() }
 
-        struct Frame: Decodable { var type: String; var ops: [Op]? }
         while !Task.isCancelled {
             let message = try await task.receive()
             let data: Data
@@ -200,12 +286,17 @@ public final class SyncEngine {
             case .data(let d): data = d
             @unknown default: continue
             }
-            guard let frame = try? JSONCoding.decoder.decode(Frame.self, from: data) else { continue }
-            if frame.type == "ready" {
+            guard let frame = FastJSON.parse(data)?.object else { continue }
+            if frame["type"]?.string == "ready" {
                 status = .live
+                agentsRevision += 1
                 flush()
-            } else if let ops = frame.ops {
-                workspace.apply(ops: ops)
+                for ref in workspace.awaited() { need(ref) }
+                prefetch(workspace.likelyNext())
+            } else if frame["type"]?.string == "agents" {
+                agentsRevision += 1
+            } else if let ops = frame["ops"]?.array {
+                workspace.apply(ops: ops.compactMap(Op.init(json:)))
             }
         }
     }
@@ -304,7 +395,7 @@ public final class SyncEngine {
                 if let message = r.errors.last { workspace.lastError = message }
                 workspace.store.removeFromOutbox(Set(r.settled))
                 if r.offline { return }
-                try? await bootstrap()
+                do { try await bootstrap() } catch { mustBootstrap = true }
             } catch {
                 return // offline: keep the outbox, retry on reconnect
             }
@@ -369,14 +460,13 @@ public final class SyncEngine {
 
     private func post(_ mutations: [Mutation]) async throws {
         struct Body: Encodable { var client_id: String; var mutations: [Mutation] }
-        struct Response: Decodable { var ops: [Op] }
         // The batch id is the outbox's bookkeeping, not the server's.
         let wire = mutations.map { var m = $0; m.batch = nil; return m }
         guard let req = request("/api/mutate?archive_index=true", method: "POST", body: JSONCoding.encode(Body(client_id: clientId, mutations: wire))) else { return }
-        let res = try JSONCoding.decoder.decode(Response.self, from: try await send(req))
+        guard let ops = FastJSON.parse(try await send(req))?.object?["ops"]?.array?.compactMap(Op.init(json:)) else { throw SyncError.badResponse(200) }
         // Acknowledged: drop these from the outbox before applying so overlays don't reapply them.
         workspace.store.removeFromOutbox(Set(mutations.map(\.mutation_id)))
-        workspace.apply(ops: res.ops, advance: false, acknowledged: Set(mutations.map { $0.entity + "/" + $0.id }))
+        workspace.apply(ops: ops, advance: false, acknowledged: Set(mutations.map { $0.entity + "/" + $0.id }))
     }
 }
 
@@ -424,7 +514,8 @@ extension SyncEngine {
 
     public func searchArchive(_ text: String, reader: UUID) async throws {
         let prefixes = Self.archivePrefixes(text)
-        guard !prefixes.isEmpty, workspace.issues.values.contains(where: { $0.archivedAt != nil && workspace.rawRow(Issue.entity, $0.id)?["archive_ref"]?.bool == true }) else { return }
+        // With lean sync every search asks the server, archived issues included.
+        guard !workspace.isLean, !prefixes.isEmpty, workspace.issues.values.contains(where: { $0.archivedAt != nil && workspace.rawRow(Issue.entity, $0.id)?["archive_ref"]?.bool == true }) else { return }
         for start in stride(from: 0, to: prefixes.count, by: 64) {
             var args: Row = ["prefixes": .array(prefixes[start...].prefix(64).map(JSON.string))]
             while true {

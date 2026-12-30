@@ -149,6 +149,11 @@ public struct Team: Record {
     /// IANA time zone name, e.g. "Europe/Zurich". Cycles start and end at midnight in it.
     public var timezone: String
     public var cyclesEnabled: Bool
+    /// Someone switched cycles off here. False: they never ran, so the Cycles page offers to
+    /// start them. Nil on a server from before the difference.
+    public var cyclesOff: Bool?
+    /// Whether the team's Cycles page is in the sidebar and menus.
+    public var showsCycles: Bool { cyclesEnabled || cyclesOff == false }
     public var cycleDurationWeeks: Int
     /// 0 = Sunday … 6 = Saturday.
     public var cycleStartDay: Int
@@ -259,6 +264,7 @@ public struct Team: Record {
         self.description = row["description"]?.string.flatMap { $0.isEmpty ? nil : $0 }
         self.timezone = row["timezone"]?.string ?? "UTC"
         self.cyclesEnabled = row["cycles_enabled"]?.bool ?? false
+        self.cyclesOff = row["cycles_off"]?.bool
         self.cycleDurationWeeks = row["cycle_duration_weeks"]?.int ?? 2
         self.cycleStartDay = row["cycle_start_day"]?.int ?? 1
         self.cycleCooldownWeeks = row["cycle_cooldown_weeks"]?.int ?? 0
@@ -451,6 +457,9 @@ public struct Issue: Record {
     public static let entity = "issues"
     /// Identifier and reporting fields only. The description has not been fetched.
     public var isArchiveReference = false
+    /// The description is on the server but not in memory: `description` is empty and says
+    /// nothing. Show a quiet placeholder, never "No description" (`Workspace+Details.swift`).
+    public var isTextMissing = false
     public let id: String
     public var teamId: String
     public var number: Int?
@@ -514,9 +523,10 @@ public struct Issue: Record {
     public var delegateId: String? = nil
 
     public init?(row: Row) {
-        guard let id = row["id"]?.string, let teamId = row["team_id"]?.string, let title = row["title"]?.string,
-              let stateId = row["state_id"]?.string else { return nil }
+        guard let id = row["id"]?.string, let teamId = Shared.id(row["team_id"]), let title = row["title"]?.string,
+              let stateId = Shared.id(row["state_id"]) else { return nil }
         self.isArchiveReference = row["archive_ref"]?.bool == true
+        self.isTextMissing = isArchiveReference || row["body_ref"] != nil
         self.id = id
         self.teamId = teamId
         self.number = row["number"]?.int
@@ -524,17 +534,17 @@ public struct Issue: Record {
         self.description = row["description"]?.string ?? ""
         self.stateId = stateId
         self.priority = Priority(rawValue: row["priority"]?.int ?? 0) ?? .none
-        self.assigneeId = row["assignee_id"]?.string
+        self.assigneeId = Shared.id(row["assignee_id"])
         self.pendingAssigneeEmail = row["pending_assignee_email"]?.string
-        self.creatorId = row["creator_id"]?.string
+        self.creatorId = Shared.id(row["creator_id"])
         self.estimate = row["estimate"]?.int
         self.dueDate = row["due_date"]?.string
         self.parentId = row["parent_id"]?.string
-        self.cycleId = row["cycle_id"]?.string
+        self.cycleId = Shared.id(row["cycle_id"])
         self.cycleAddedAt = Dates.parse(row["cycle_added_at"]?.string)
-        self.projectId = row["project_id"]?.string
-        self.milestoneId = row["milestone_id"]?.string
-        self.labelIds = row["label_ids"]?.array?.compactMap(\.string) ?? []
+        self.projectId = Shared.id(row["project_id"])
+        self.milestoneId = Shared.id(row["milestone_id"])
+        self.labelIds = row["label_ids"]?.array?.compactMap { Shared.id($0) } ?? []
         self.sortOrder = row["sort_order"]?.double ?? 0
         self.prioritySortOrder = row["priority_sort_order"]?.double ?? self.sortOrder
         self.createdAt = Dates.parse(row["created_at"]?.string) ?? Date()
@@ -545,8 +555,8 @@ public struct Issue: Record {
         self.archivedAt = Dates.parse(row["archived_at"]?.string)
         self.createdAs = OutsideAuthor(row["created_as"])
         self.createdVia = OutsideAuthor(row["created_via"])
-        self.agentId = row["agent_id"]?.string
-        self.templateId = row["template_id"]?.string
+        self.agentId = Shared.id(row["agent_id"])
+        self.templateId = Shared.id(row["template_id"])
         self.source = row["source"]?.string
         self.snoozedUntil = Dates.parse(row["snoozed_until"]?.string)
         self.snoozedBy = row["snoozed_by"]?.string
@@ -557,8 +567,8 @@ public struct Issue: Record {
         self.slaBreachesAt = Dates.parse(row["sla_breaches_at"]?.string)
         self.slaMediumRiskAt = Dates.parse(row["sla_medium_risk_at"]?.string)
         self.slaHighRiskAt = Dates.parse(row["sla_high_risk_at"]?.string)
-        self.slaRuleId = row["sla_rule_id"]?.string
-        self.delegateId = row["delegate_id"]?.string
+        self.slaRuleId = Shared.id(row["sla_rule_id"])
+        self.delegateId = Shared.id(row["delegate_id"])
     }
 }
 
@@ -625,7 +635,7 @@ public struct Comment: Record {
         self.documentId = row["document_id"]?.string
         guard issueId != nil || projectUpdateId != nil || projectId != nil || initiativeId != nil || initiativeUpdateId != nil || documentId != nil else { return nil }
         self.id = id
-        self.userId = row["user_id"]?.string
+        self.userId = Shared.id(row["user_id"])
         self.body = body
         self.parentId = row["parent_id"]?.string
         self.createdAt = Dates.parse(row["created_at"]?.string) ?? Date()

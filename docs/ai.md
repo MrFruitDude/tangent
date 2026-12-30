@@ -5,6 +5,35 @@ providers, choose the coding model, see usage and set spend limits in **Settings
 **Settings › Usage**. Everything below is also plain HTTP; the provider, usage and limit
 endpoints are for admins only.
 
+## The Tangent agent on your own subscription
+
+On a Mac, the agent panel (⌘J) runs on a plan you already pay for: Claude through Claude Code,
+ChatGPT through Codex, or another agent that speaks the
+[Agent Client Protocol](https://agentclientprotocol.com). Connect them in **Settings › Tangent
+Agent**. The model runs through that program on your Mac. No API key and no server-side model is needed.
+
+- **Sign-in** stays with the program. Tangent never reads or stores it, and doesn't pass on API
+  keys it finds in your shell, so the plan pays and not a key.
+- **Tools**: Claude and Codex get Tangent's tools and nothing else: no shell, no files, no web, and
+  none of the tool servers, hooks or skills you set up for coding. Codex still reads your personal
+  `AGENTS.md`; Tangent tells it that file isn't about these chats. Other agents keep their own
+  tools. Tangent refuses every permission they ask for except its own tools, and says so before you
+  connect one.
+- **Chats** are kept on that Mac, in `~/Library/Application Support/Tangent/Agent`.
+
+The app gives the program a token for `/mcp` (`server/src/agent/local.rs`):
+
+- `POST /api/agent/local-session {provider, model?, effort?, harness?, machine?}` answers
+  `{token, agent, name, expires_at}`. It follows the workspace's agent switch and guest rule.
+- The token works on `/mcp` only, for two hours. It ends early when you sign out of the app that
+  asked for it, are suspended, or may no longer use agents. `DELETE /api/agent/local-session`, sent
+  with the token, ends it at once.
+- What is written with it is signed by one agent per person and provider, such as "Claude for Sam",
+  without the model having to introduce itself.
+
+`GET /api/agent/settings` says in `model_ready` whether the server can also answer by itself, with
+an API key. Answers to `@Tangent` in comments and in Slack still need that.
+
 ## Providers
 
 A connection is one provider an admin adds: `openai` (the Responses API), `anthropic` (the

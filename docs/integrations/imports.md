@@ -2,22 +2,8 @@
 
 Admins bring a team's issues in from Jira (API or CSV export), GitHub Issues, Asana, Shortcut,
 another Linear workspace, or any tool through Tangent's CSV template. The Mac app's
-**Settings › Import** walks through it; everything below is also plain HTTP
+**Settings › Data** walks through it; everything below is also plain HTTP
 (`server/src/imports/`).
-
-## Try Linear alongside Tangent
-
-On Mac, open **Linear** in the sidebar or **Settings › Integrations › Linear**.
-Create a personal key with read access in [Linear settings](https://linear.app/settings/account/security).
-Enter it in Tangent, choose **Load teams**, select one or more teams and choose **Connect**.
-Use **Teams** to adjust the selection and the workspace menu to add another workspace,
-replace its key or disconnect. Open an issue in Linear to edit it.
-
-This view reads directly from Linear. The Mac stores the key and selection in Keychain for
-the active Tangent account. Issues stay in memory. No issues are imported or written back.
-The first 50 results refresh every two minutes while the list is active. **Load more**
-pauses automatic refresh while browsing older issues. Search filters loaded rows.
-Use the refresh button to return to the latest page.
 
 ## Steps
 
@@ -97,7 +83,7 @@ against recorded responses in `server/tests/fixtures/import/<source>/`
 
 ## Choose Linear teams
 
-In **Settings → Import / Export**, start a Linear import, enter the
+In **Settings → Connectors → Linear**, choose **Connect Linear**, enter the
 source API key and click **Load teams**. Search by name or key. Selecting
 all teams includes shared workspace issue and project views. You can also type team keys
 directly, separated by commas, or enter `all`. The picker shows only

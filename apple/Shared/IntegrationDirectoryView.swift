@@ -22,7 +22,7 @@ struct ConnectorSearch: View {
 
 // MARK: Integration directory (INT-83)
 
-/// The directory at the top of Settings › Integrations: every listing from the server's
+/// The directory at the top of Settings › Advanced › Other services: every listing from the server's
 /// catalog, searchable and filtered by category, with its health and where setup starts.
 struct IntegrationDirectorySection: View {
     @Environment(AppModel.self) private var app
@@ -37,7 +37,7 @@ struct IntegrationDirectorySection: View {
         let state = app.integrationDirectory
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 12) {
-                Text("Integrations").font(.inter(22, .semibold)).foregroundStyle(Color.cText)
+                Text("Other services").font(.inter(22, .semibold)).foregroundStyle(Color.cText)
                 Spacer()
                 if let url = state.directory?.marketplaceURL {
                     Button { openURL(url) } label: { Label("Marketplace", systemImage: "arrow.up.right") }
@@ -45,13 +45,8 @@ struct IntegrationDirectorySection: View {
                 }
                 Button { Task { await app.loadIntegrationDirectory() } } label: {
                     Image(systemName: "arrow.clockwise").frame(width: 24, height: 24)
-                }.buttonStyle(.plain).help("Refresh integrations").accessibilityLabel("Refresh integrations")
+                }.buttonStyle(.plain).help("Refresh").accessibilityLabel("Refresh")
             }.padding(.bottom, 20)
-            SettingsSection(title: "Tangent MCP", detail: "Paste the setup prompt into your agent to connect this workspace and install both skills.") {
-                MCPSetupPanel(server: app.sync.serverURL)
-                    .padding(.horizontal, 14).padding(.vertical, 12)
-            }
-            .id("integrations-mcp")
             if let error = state.error {
                 Text(error).font(.inter(12.5)).foregroundStyle(Color.cText3).padding(.top, 12)
             }
@@ -63,18 +58,7 @@ struct IntegrationDirectorySection: View {
                 }
                 let limit = showAll ? entries.count : max(18, (entries.firstIndex { $0.id == state.expanded } ?? 0) + 1)
                 let visible = Array(entries.prefix(limit))
-                let linear = showsLinear
-                #if os(macOS)
-                if linear {
-                    HStack(spacing: 12) {
-                        ConnectorMark(name: "Linear", size: 28)
-                        Text("Linear").font(.inter(13.5, .medium))
-                        Spacer()
-                        BarButton(title: "Open", glyph: "arrow-up-right") { app.go(.linearFeed) }
-                    }.padding(.horizontal, 4).frame(height: 52)
-                }
-                #endif
-                if entries.isEmpty && !linear {
+                if entries.isEmpty {
                     HStack(spacing: 12) {
                         Text(filter == .connected ? "No connected apps" : filter == .attention ? "Nothing needs attention" : "No matches")
                             .foregroundStyle(Color.cText2)
@@ -103,16 +87,6 @@ struct IntegrationDirectorySection: View {
                 Task { await app.loadIntegrationDirectory() }
             }
         }
-    }
-
-    private var showsLinear: Bool {
-        #if os(macOS)
-        let state = app.integrationDirectory
-        let query = state.query.trimmingCharacters(in: .whitespacesAndNewlines)
-        return filter == .all && state.category == nil && (query.isEmpty || "Linear".localizedCaseInsensitiveContains(query))
-        #else
-        return false
-        #endif
     }
 
     private func controls(_ d: IntegrationDirectory) -> some View {
@@ -345,7 +319,7 @@ private struct DirectorySetupPanel: View {
         let method = entry.setup?.method
         let base = server.absoluteString.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
         if method == "key" || (method == "oauth" && entry.reviewed == nil) { endpoint(base + "/graphql") }
-        if method == "mcp" { MCPSetupPanel(server: server) }
+        if method == "mcp" { CodingAgentSetup() }
         if method == "links" {
             let teams = app.workspace.sortedTeams
             let selected = teams.first { $0.key == teamKey } ?? teams.first

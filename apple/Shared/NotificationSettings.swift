@@ -32,6 +32,9 @@ struct NotificationSettings: View {
     /// off, never showed "Push isn't set up" (round 4). Setting this state after the load
     /// always redraws the page, and the page takes the status as an input.
     @State private var loaded: DeliveryStatus?
+    #if os(macOS)
+    @State private var badge = DockBadge.enabled
+    #endif
 
     var body: some View {
         Group {
@@ -70,6 +73,14 @@ struct NotificationSettings: View {
                 .overlay(alignment: .bottom) { if i < NotificationChannel.allCases.count - 1 { SettingsDivider() } }
             }
         }
+        #if os(macOS)
+        SettingsSection(title: "This Mac") {
+            SettingsRow(label: "Unread badge on the Dock icon", detail: "Show how many inbox items are unread on Tangent's icon.", last: true) {
+                Toggle("Unread badge on the Dock icon", isOn: $badge).labelsHidden().toggleStyle(.tangentSwitch).controlSize(.small)
+                    .onChange(of: badge) { _, v in DockBadge.enabled = v }
+            }
+        }
+        #endif
         if PulseUI.shared.settings.enabled, app.workspace.me?.isGuest != true { PulseSummarySection() }  // PulseViews.swift (INBOX-23)
         ServerMailSection()
     }

@@ -104,7 +104,7 @@ public enum Shortcuts {
         Shortcut(.goProjects, "Go to projects", .navigation, "g", "p"),
         Shortcut(.goViews, "Go to views", .navigation, "g", "v"),
         Shortcut(.goArchive, "Go to archive", .navigation, "g", "x"),
-        Shortcut(.goSettings, "Go to settings", .navigation, "g", "s"),
+        Shortcut(.goSettings, "Go to preferences", .navigation, "g", "s"),
         Shortcut(.goDrafts, "Go to drafts", .navigation, "g", "d"),
         Shortcut(.goCustomers, "Go to customers", .navigation, "g", "q"),
         Shortcut(.goReviews, "Go to reviews", .navigation, "g", "r"),

@@ -163,6 +163,15 @@ public struct ProjectViewDisplay: Codable, Hashable, Sendable {
     /// server's project filter has no such condition; the server stores it as an unknown key, so
     /// it does not take part in the server's own evaluation of followed views.
     public var latestUpdate: String? = nil
+    /// The `ProjectField`s rows and cards show (nil: all), and whether the board keeps columns
+    /// without projects (nil: yes).
+    public var properties: [String]? = nil
+    public var showEmptyGroups: Bool? = nil
+
+    enum CodingKeys: String, CodingKey, CaseIterable {
+        case grouping, layout, ordering, reverse, completed, timelineZoom, timelineProperties, cycleTeamId
+        case groupLabelGroupId, labelGroupColumns, latestUpdate, properties, showEmptyGroups
+    }
 
     public init(grouping: String? = nil, layout: String? = nil, ordering: String? = nil, reverse: Bool? = nil, completed: String? = nil,
                 timelineZoom: String? = nil, timelineProperties: [String]? = nil, cycleTeamId: String? = nil) {

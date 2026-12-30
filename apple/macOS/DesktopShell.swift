@@ -84,14 +84,37 @@ final class SyncBacklogWatch {
     @ObservationIgnored private var clock = SyncBacklogClock()
     @ObservationIgnored private var task: Task<Void, Never>?
 
-    /// Starts the timer once (the app's launch).
+    @ObservationIgnored private var started = false
+
+    /// Follows edits and the connection (the app's launch). The clock runs only while something
+    /// is waiting or wrong: an idle Tangent doesn't wake up for this.
     func start(_ app: AppModel) {
+        guard !started else { return }
+        started = true
+        NotificationCenter.default.addObserver(forName: Workspace.didChange, object: app.workspace, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { if app.workspace.pendingCount > 0 || self?.pending != 0 { self?.run(app) } }
+        }
+        follow(app)
+    }
+
+    private func follow(_ app: AppModel) {
+        withObservationTracking { _ = (app.sync.status, app.needsConnection, app.accounts.activeId) } onChange: { [weak self] in
+            DispatchQueue.main.async { MainActor.assumeIsolated { self?.follow(app) } }
+        }
+        run(app)
+    }
+
+    private func run(_ app: AppModel) {
         guard task == nil else { return }
         task = Task { @MainActor [weak self] in
-            while !Task.isCancelled {
-                self?.tick(app)
-                try? await Task.sleep(for: .milliseconds(500))
+            while let self, !Task.isCancelled {
+                self.tick(app)
+                // Settled: nothing to send, nothing to show. A lost connection changes nothing
+                // further by itself either; its next change starts this again.
+                if self.pending == 0, self.label == nil { break }
+                try? await Task.sleep(for: .milliseconds(500), tolerance: .milliseconds(200))
             }
+            self?.task = nil
         }
     }
 
@@ -115,7 +138,7 @@ struct DesktopAppSettingsRows: View {
     var body: some View {
         SettingsRow(label: "Update automatically", detail: updates.managed
                     ? "Managed by your organization. \(updates.statusText)"
-                    : "Download new versions in the background and install them when Tangent quits. \(updates.statusText)") {
+                    : "Download new versions in the background and install them when Tangent quits. \(updates.statusText)", last: true) {
             HStack(spacing: 8) {
                 if case .ready = updates.phase {
                     Button("Restart to update") { updates.restartToUpdate() }.controlSize(.small)
@@ -128,10 +151,6 @@ struct DesktopAppSettingsRows: View {
             }
         }
         .accessibilityIdentifier("desktop-updates")
-        SettingsRow(label: "Open links in the app", detail: "Issue, project and page addresses opened in this browser go straight to Tangent. Set per browser on your server's page.") {
-            Button("Open in browser…") { app.openInAppPreferencePage() }.controlSize(.small).disabled(app.sync.config == nil)
-        }
-        .accessibilityIdentifier("desktop-open-links")
     }
 }
 

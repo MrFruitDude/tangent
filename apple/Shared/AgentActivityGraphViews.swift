@@ -9,14 +9,17 @@ import TangentKit
 final class AgentActivityGraphUI {
     enum Trouble: Equatable { case oldServer, failed }
 
-    /// What a graph shows: whose account, which agent, which period.
-    private struct Asked: Hashable { var account: String; var agent: String?; var period: AgentActivityPeriod }
+    /// What a graph shows: whose account, which agent, what the filter takes, which period.
+    private struct Asked: Hashable { var account: String; var agent: String?; var filter: AgentFilter; var period: AgentActivityPeriod }
 
     static let shared = AgentActivityGraphUI()
 
     private(set) var graph: AgentActivityGraph?
     private(set) var trouble: Trouble?
-    private(set) var period = AgentActivityPeriod.standard
+    /// The one chosen here, unless the page's filter has one: then the graph shows what the list does.
+    var period: AgentActivityPeriod { filter.period ?? own }
+    private var own = AgentActivityPeriod.standard
+    private var filter = AgentFilter()
     /// The bucket under the pointer or the finger.
     var picked: Int?
     /// The line whose name the pointer is on (`Line.who`).
@@ -30,7 +33,7 @@ final class AgentActivityGraphUI {
     @ObservationIgnored private var read: (at: Date, revision: Int)?
 
     /// The graph is there, but still the one of the period chosen before.
-    var isBehind: Bool { graph != nil && shown?.period != period }
+    var isBehind: Bool { graph != nil && (shown?.period != period || shown?.filter != filter) }
     /// The period of the graph shown ends now.
     var isUpToNow: Bool { if case .custom(_, .some) = shown?.period ?? period { false } else { true } }
 
@@ -47,7 +50,7 @@ final class AgentActivityGraphUI {
 
     func choose(_ new: AgentActivityPeriod) {
         guard new != period else { return }
-        (period, picked) = (new, nil)
+        (own, picked) = (new, nil)
         if let viewer, !AppModel.automated { UserDefaults.standard.set(new.stored, forKey: Self.key(viewer)) }
     }
 
@@ -57,20 +60,21 @@ final class AgentActivityGraphUI {
         guard me != viewer else { return }
         viewer = me
         (graph, shown, trouble, picked) = (nil, nil, nil, nil)
-        period = (AppModel.automated ? nil : AgentActivityPeriod(stored: UserDefaults.standard.string(forKey: Self.key(me)))) ?? .standard
+        own = (AppModel.automated ? nil : AgentActivityPeriod(stored: UserDefaults.standard.string(forKey: Self.key(me)))) ?? .standard
         // One that began long ago and goes on until now has become too long.
-        if case .custom(let from, let to) = period, AgentActivityPeriod.trouble(from: from, to: to) != nil { period = .standard }
+        if case .custom(let from, let to) = own, AgentActivityPeriod.trouble(from: from, to: to) != nil { own = .standard }
     }
 
-    func load(_ app: AppModel, agent: String?) async {
+    func load(_ app: AppModel, agent: String?, filter: AgentFilter) async {
         recall(app)
-        let asked = Asked(account: Self.account(app), agent: agent, period: period)
+        self.filter = filter
+        let asked = Asked(account: Self.account(app), agent: agent, filter: filter, period: period)
         // Another agent's lines say nothing here; another period's may stay until the new ones come.
         if let shown, shown.agent != agent || shown.account != asked.account { (graph, self.shown, trouble, picked) = (nil, nil, nil, nil) }
         let revision = app.workspace.revision
         do {
-            let new = try await app.sync.agentActivityGraph(asked.period, agent: agent)
-            guard !Task.isCancelled, asked.period == period, asked.account == Self.account(app) else { return }
+            let new = try await app.sync.agentActivityGraph(asked.period, agent: agent, filter: filter)
+            guard !Task.isCancelled, asked.period == period, asked.filter == self.filter, asked.account == Self.account(app) else { return }
             if shown != asked || new.starts.first != graph?.starts.first || new.starts.count != graph?.starts.count { picked = nil }
             (graph, shown, trouble) = (new, asked, nil)
         } catch is CancellationError {
@@ -101,10 +105,11 @@ struct AgentActivityGraphSection: View {
     @Environment(AppModel.self) private var app
     @Environment(\.scenePhase) private var phase
     let agent: String?
+    let filter: AgentFilter
     /// When the agents, or this one, last did something: said when the period has nothing.
     var latest: Date?
 
-    private struct Watching: Hashable { var agent: String?; var period: AgentActivityPeriod; var account: String?; var on: Bool }
+    private struct Watching: Hashable { var agent: String?; var filter: AgentFilter; var period: AgentActivityPeriod; var account: String?; var on: Bool }
 
     var body: some View {
         let ui = AgentActivityGraphUI.shared
@@ -118,16 +123,16 @@ struct AgentActivityGraphSection: View {
                     HStack(alignment: .center, spacing: 16) {
                         headline(ui, graph).fixedSize()
                         Spacer(minLength: 0)
-                        AgentActivityPeriodSwitch(place: place)
+                        if filter.period == nil { AgentActivityPeriodSwitch(place: place) }
                     }
                     VStack(alignment: .leading, spacing: 10) {
                         headline(ui, graph).fixedSize(horizontal: false, vertical: true)
-                        AgentActivityPeriodSwitch(place: place)
+                        if filter.period == nil { AgentActivityPeriodSwitch(place: place) }
                     }
                 }
                 // Once, and not on the button: of the layouts above only one is on screen.
-                .popover(isPresented: Binding(get: { ui.choosing == place }, set: { if !$0, ui.choosing == place { ui.choosing = nil } }),
-                         attachmentAnchor: .point(.bottomTrailing), arrowEdge: .bottom) { AgentActivityPeriodForm(period: ui.period) }
+                .panelPopover(isPresented: Binding(get: { ui.choosing == place }, set: { if !$0, ui.choosing == place { ui.choosing = nil } }),
+                         at: .bottomTrailing) { AgentActivityPeriodForm(period: ui.period) }
                 plot(ui, graph).padding(.top, 14)
                 if let graph, agent == nil, !graph.agents.isEmpty {
                     AgentActivityLegend(graph: graph).padding(.top, 12).opacity(ui.isBehind ? 0.4 : 1)
@@ -139,13 +144,13 @@ struct AgentActivityGraphSection: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .task(id: Watching(agent: agent, period: ui.period, account: app.accounts.activeId, on: phase != .background)) {
+        .task(id: Watching(agent: agent, filter: filter, period: ui.period, account: app.accounts.activeId, on: phase != .background)) {
             guard phase != .background else { return }
-            await ui.load(app, agent: agent)
+            await ui.load(app, agent: agent, filter: filter)
             while !Task.isCancelled {
                 try? await Task.sleep(for: .seconds(1))
                 guard !Task.isCancelled else { return }
-                if ui.isDue(app, agent: agent) { await ui.load(app, agent: agent) }
+                if ui.isDue(app, agent: agent) { await ui.load(app, agent: agent, filter: filter) }
             }
         }
     }
@@ -169,7 +174,7 @@ struct AgentActivityGraphSection: View {
             VStack(alignment: .leading, spacing: 10) {
                 Text("Couldn't load the graph. Check your connection, then try again.").font(.inter(13)).foregroundStyle(Color.cText2)
                     .fixedSize(horizontal: false, vertical: true)
-                BarButton(title: "Try again") { Task { await ui.load(app, agent: agent) } }
+                BarButton(title: "Try again") { Task { await ui.load(app, agent: agent, filter: filter) } }
             }
             .frame(maxWidth: .infinity, minHeight: AgentActivityChart.height, alignment: .leading)
         } else {
@@ -544,7 +549,7 @@ private struct AgentActivityReadout: View {
 
 // MARK: - Names
 
-/// Whose line is whose. A name opens that agent's page, as in the bar above.
+/// Whose line is whose. A name opens that agent's page.
 private struct AgentActivityLegend: View {
     @Environment(AppModel.self) private var app
     let graph: AgentActivityGraph

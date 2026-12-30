@@ -1,8 +1,9 @@
 # Tangent sync protocol (v1)
 
-Tangent is local-first. Every client keeps a full replica of the workspace in SQLite, applies
-its own edits instantly, and syncs them through one ordered **op log** that the server owns.
-That is why the UI never waits on the network.
+The server has the one full copy of a workspace. Clients keep the rows that lists, boards and
+counts need, borrow the text and comments of what is opened (see [Lean sync](#lean-sync)), apply
+their own edits instantly, and sync them through one ordered **op log** that the server owns.
+That is why the UI doesn't wait on the network, and why nothing is lost when a client's files are.
 
 ## Model
 
@@ -27,7 +28,9 @@ All endpoints need `Authorization: Bearer <token>` (WebSocket: `?token=`).
 |---|---|---|
 | GET | `/api/health` | Liveness, no auth |
 | GET | `/api/me` | The signed-in user |
-| GET | `/api/bootstrap` | `{seq, entities: {name: [rows]}}`: the full replica at `seq` |
+| GET | `/api/bootstrap` | `{seq, entities: {name: [rows]}}`: every row at `seq`; with `?lean=true` without the heavy parts |
+| POST | `/api/details` | The heavy parts of named issues and pages (see [Lean sync](#lean-sync)) |
+| POST | `/api/lookup` | Finds text in descriptions, comments, captions and pages (see [Lean sync](#lean-sync)) |
 | GET | `/api/ops?since=N&limit=M` | Ops after `N` (catch-up without a socket) |
 | POST | `/api/mutate` | Apply a batch of mutations; returns ops it produced |
 | GET | `/api/sync?since=N` | WebSocket; server pushes `{"type":"ops","ops":[…]}` |
@@ -47,6 +50,110 @@ Integration endpoints, documented in `docs/integrations/`: `POST /mcp` (MCP, `mc
 
 Bootstrap, `/api/ops`, the WebSocket and the `/api/mutate` response carry only what the
 signed-in user may see; see [Private rows](#private-rows).
+
+With `agents=true` on `/api/sync` the server also sends `{"type": "agents"}` when the board of agents
+may look different, at most every two seconds. The frame says only that. Read
+[`GET /api/agent-board`](integrations/mcp.md#the-board-of-agents) for what the user may see.
+
+## Lean sync
+
+Text, comments and agent activity are most of a workspace's bytes and matter only for what is
+open. A lean client leaves them on the server until they are needed. It asks with a query
+parameter, so nothing changes for a client that doesn't.
+
+**`GET /api/bootstrap?lean=true`** answers `"lean": true` next to `seq` and `entities`, with:
+
+| Entity | In a lean bootstrap |
+|---|---|
+| `issues` | without `description`, marked `body_ref: true` (archived ones as [archive references](#archive-readers)) |
+| `documents` | without `body`, marked `body_ref: true` |
+| `comments` | only those on projects, initiatives and updates |
+| `reactions` | only those on updates and on the comments above |
+| `thread_subscriptions` | only those on the comments above |
+| `media_captions` | none |
+| `agent_activities` | only those of sessions without an issue |
+| everything else | whole |
+
+Fields that are null are left out. `body_ref` says that the text exists and was not sent; it is
+never "empty", and a client must not write an absent text back. A server that doesn't know the
+parameter answers in full, without `lean`, and the client then works as it did before lean sync.
+
+**`POST /api/details {"issues": [ids], "documents": [ids]}`** (at most 64 together) answers
+`{seq, details: [{entity, id, rows: {name: [rows]}}], missing: [{entity, id}], later: [{entity, id}]}`.
+`comments: [ids]` asks for the issue or page those comments are on, for links that name only a comment.
+`rows` is everything left out of that issue or page, and its own row, as of `seq`. `missing` are
+gone or not the caller's to see. `later` did not fit in the reply: ask again for them. An empty
+request is how a client learns whether a server can do this: an older one answers 404.
+
+**`POST /api/lookup`** takes `{"terms": [words], "phrases": [[words]]}` or `{"contains": text}`
+and answers `{issues: [hit], documents: [hit]}`, latest first. A hit has `id`, the positions of
+the `terms` and `phrases` its text has, and for the latest 200 a `snippet: {source, text}`. Words
+match as in the apps: a word that starts with the term or shares its stem, without case or
+accents. Titles and labels are the client's part, so a query can match partly here and partly there.
+
+All three read under the caller's own access. Ops are the same for every client and always carry
+full rows.
+
+### What a client keeps
+
+- **The index**: the bootstrap's rows, on disk and in memory. An op for an issue updates its row
+  and drops the text, unless the issue's details are kept.
+- **Details**: on disk, at most 48 MB (`Workspace.detailLimit`), least recently used out first; in
+  memory, only what is open and the last twelve. Ops keep the ones on disk current; an op for any
+  other issue's comment is dropped, since the details will bring it.
+- **Unsent edits**: in a file of their own (`<replica>.outbox`), with the composer's draft and
+  recents. Eviction, a new bootstrap, a damaged or deleted cache never touch it. They belong to a
+  person on a server: signed in as someone else, they wait, neither shown nor sent.
+
+The cache file can be deleted at any time.
+
+### Keeping details right
+
+A reply is read at one moment and arrives at another, so:
+
+1. While details are being fetched, the client keeps the ops that touch them. When the reply
+   arrives it applies the ones with a `seq` above the reply's.
+2. The reply can be ahead of the op stream. The client stores its `seq` with the details and
+   skips older ops for them.
+3. A bootstrap discards the details and refuses replies read before it. What is open is fetched
+   along with the bootstrap and shown in one step.
+4. Unsent edits are laid on top each time.
+
+### Opening without waiting
+
+The client fetches ahead: the rows on screen once scrolling settles, the row under the pointer or
+the keyboard, unread inbox items, recents and favorites. Those go to disk only. Opening one reads
+it from there before the first frame. Otherwise the page opens with what the index has, and faint
+lines stand in for the text.
+
+### Switching
+
+- **Old client, new server**: unchanged.
+- **New client, old server**: `lean` is ignored and `/api/details` is unknown, so it keeps every
+  row, as before. It asks again on each connection and switches once the server can.
+- **An existing full replica** stays in use, offline too, until the first lean bootstrap replaces
+  it. Its outbox is copied to the durable file and committed there before it is removed.
+- **A server that goes back** to an older version: the first 404 from `/api/details` makes the
+  client bootstrap in full.
+- **An older app on a lean file** finds its `records` table empty and bootstraps. It doesn't see
+  edits left in the durable file; they send when the newer app runs again.
+
+- **An updated server whose rows have new fields**: `GET /api/me` answers with a header
+  `x-tangent-rows`, a fingerprint of every field a row can have. A column added by an update makes
+  no op, so rows from before it would lack the field for good. When the fingerprint is not the one
+  of the last bootstrap, the client bootstraps again. Until then an absent field means "not known",
+  never "empty" (`Workspace.rowsAreCurrent`).
+
+`lean` belongs to the bootstrap, `agents` and `archive_index` to the socket; a client can use all.
+
+### Limits
+
+- The index grows with the workspace: about 1 KB on disk per issue. There is no cap on it, because
+  counts, boards and reports read every issue. Closed issues stay in it until they are archived.
+- Offline, an issue or page that was never opened or fetched ahead shows its row, but says that it
+  can't load its text. Search offline covers titles and labels only.
+- `/api/lookup` reads every description, comment and page on each search. There is no index for it.
+- An export of many issues fetches their text first, 64 at a time.
 
 ## Archive readers
 
@@ -105,7 +212,7 @@ with its description intact after acknowledgment.
 
 ## Client algorithm
 
-1. First launch: `GET /api/bootstrap`, write every row and `last_seq` into the replica.
+1. First launch: `GET /api/bootstrap?lean=true`, write every row and `last_seq` into the cache.
 2. Open `/api/sync?since=last_seq`. Apply each op in seq order; store `last_seq`.
 3. On a local edit: write the row optimistically, append the mutation to a durable
    **outbox**, and `POST /api/mutate`. On success drop the mutation from the outbox (the
@@ -122,7 +229,7 @@ Fields marked *ro* are set by the server and rejected in mutations.
 | Entity | Fields |
 |---|---|
 | users | id, name (your own row only), email *ro* (changed by confirming both addresses, `docs/auth.md`), handle (your own; unique, lower-case `a-z 0-9 . _ -`, 1-32), avatar_url? (your own; `/api/files/<id>` of an image you uploaded), color, created_at, kind *ro* (`person`, or `system` for integration actors), role *ro* (`admin` `member` `guest`; changed with `PATCH /api/users/{id}`, see `docs/auth.md`), active *ro* (bool), agent? *ro* (JSON, only for an installed agent app's user, else null: `{client_id, mentionable, assignable, teams}`. `mentionable` (scope `app:mentionable`): an @mention starts or prompts a session; `assignable` (scope `app:assignable`): issues can be delegated to it (`issues.delegate_id`), and the server refuses delegating to an agent without it. Offer each action only for agents that have it. `teams`: null for every team its install sees, else the team ids of its reach, redacted per reader: see Redacted rows. `only_for`: the id of the one person who may delegate to it, absent when everyone may; `paused`: true while it takes no work) |
-| teams | id, key, name, color, icon? (a name from the apps' icon pack, Lucide, such as `rocket`; none, or one the app doesn't have: the first letter), description? (what the team is for), timezone (IANA name, default `UTC`), issue_seq *ro*, created_at *ro*, cycles_enabled (bool), cycle_duration_weeks (1-8, default 2), cycle_start_day (0 Sunday … 6 Saturday, default 1), cycle_cooldown_weeks (0-4, default 0), upcoming_cycle_count (1-15, default 2), previous_keys *ro* (JSON array), github_pr_states (JSON object, default `{}`; see GitHub below), auto_close_parent, auto_close_children (bools, default false; see Sub-issue status sync), default_project_template_id? (the project template a team's New project starts from: a workspace one or the team's own; cleared when it is deleted), automation_management, skill_management (`members` default or `owners`: who creates, changes and deletes the team's automations and shared agent skills; only owners and admins change them; `skill_management` is the one setting for team skills, admins always may), agent_skills_owner_only *ro* (replaced by `skill_management`: on upgrade, teams that had it on got `skill_management = owners`, once; writes are refused), project_statuses_custom (bool: the team has its own project statuses), label_management, template_management, view_management (`members` default or `owners`: who creates, edits and removes the team's labels, its issue/project/page templates, and the views pinned to or shared with the team; `owner_only_config` covers the team's other settings, statuses, recurring issues and triage rules; on upgrade, teams with `owner_only_config` on got all three `owners`, once), issue_sharing (`off` default, `owners` or `members`: who may share single issues outside the team, see Shared issues). Only owners and admins change these. A team row read only because one of its issues is shared with the reader carries just id, key, name, color, icon, description, previous_keys, private, retired_at, deleted_at, issue_seq and the estimate settings, plus `shared_only: true`, idp_group? *ro* (the directory group this team's members come from while SCIM is on; set by the server, `docs/identity.md`; apps offer no Join, Leave, Add or Remove while it is set) resolved_thread_summaries (bool, default false: an AI recap is written when a thread on the team's issues is resolved, ISS-30; guests can't change it). |
+| teams | id, key, name, color, icon? (a name from the apps' icon pack, Lucide, such as `rocket`; none, or one the app doesn't have: the first letter), description? (what the team is for), timezone (IANA name, default `UTC`), issue_seq *ro*, created_at *ro*, cycles_enabled (bool), cycles_off *ro* (bool: someone switched cycles off here, so apps hide the Cycles page; false on a team that never had them, whose Cycles page offers to start them), cycle_duration_weeks (1-8, default 2), cycle_start_day (0 Sunday … 6 Saturday, default 1), cycle_cooldown_weeks (0-4, default 0), upcoming_cycle_count (1-15, default 2), previous_keys *ro* (JSON array), github_pr_states (JSON object, default `{}`; see GitHub below), auto_close_parent, auto_close_children (bools, default false; see Sub-issue status sync), default_project_template_id? (the project template a team's New project starts from: a workspace one or the team's own; cleared when it is deleted), automation_management, skill_management (`members` default or `owners`: who creates, changes and deletes the team's automations and shared agent skills; only owners and admins change them; `skill_management` is the one setting for team skills, admins always may), agent_skills_owner_only *ro* (replaced by `skill_management`: on upgrade, teams that had it on got `skill_management = owners`, once; writes are refused), project_statuses_custom (bool: the team has its own project statuses), label_management, template_management, view_management (`members` default or `owners`: who creates, edits and removes the team's labels, its issue/project/page templates, and the views pinned to or shared with the team; `owner_only_config` covers the team's other settings, statuses, recurring issues and triage rules; on upgrade, teams with `owner_only_config` on got all three `owners`, once), issue_sharing (`off` default, `owners` or `members`: who may share single issues outside the team, see Shared issues). Only owners and admins change these. A team row read only because one of its issues is shared with the reader carries just id, key, name, color, icon, description, previous_keys, private, retired_at, deleted_at, issue_seq and the estimate settings, plus `shared_only: true`, idp_group? *ro* (the directory group this team's members come from while SCIM is on; set by the server, `docs/identity.md`; apps offer no Join, Leave, Add or Remove while it is set) resolved_thread_summaries (bool, default false: an AI recap is written when a thread on the team's issues is resolved, ISS-30; guests can't change it). |
 | team_members | id, team_id, user_id, created_at *ro*. One row per (team, user); deleted with its team. In bootstrap between `teams` and `workflow_states`. |
 | issue_shares | id, issue_id, user_id (a person who cannot see the issue's team), creator_id *ro*, created_at *ro*. One per (issue, person); covers the issue's sub-issue tree; deleted with its issue. See Shared issues. |
 | workflow_states | id, team_id, name, type (`triage` `backlog` `unstarted` `started` `completed` `canceled`), color, position |
@@ -131,7 +238,7 @@ Fields marked *ro* are set by the server and rejected in mutations.
 | project_labels | id, name, color?, created_at *ro*, description?, team_id? (null: the workspace's; a team's follows the team's visibility; fixed at create), is_group, exclusive (bools; a group is single-choice unless created with `exclusive: false`), parent_id? (a group in the same scope, one level). Labels for projects, separate from issue `labels`; see Project statuses, labels and dependencies. |
 | project_statuses | id, team_id? (null: the workspace's set; fixed), name (unique in its set), type (`backlog` `planned` `started` `paused` `completed` `canceled`; fixed), color?, description?, position, created_at *ro*. |
 | project_relations | id, project_id (blocks), related_project_id (is blocked), type (`blocks`, the default), creator_id *ro*, created_at *ro*. Never updated; delete and create. |
-| projects | id, name, description (Markdown), icon? (the name of a Lucide icon such as `package`; older rows can hold an SF Symbol name, which the apps draw as its Lucide match, or a single emoji; blank clears it), label_ids (JSON array of `project_labels` ids, default `[]`), color?, status (`backlog` `planned` `started` `paused` `completed` `canceled`, default `backlog`: the type of `status_id`), status_id? (a `project_statuses` row of the project's set; written alone it sets `status`), lead_id?, team_ids (JSON array), start_date?, target_date? (`YYYY-MM-DD`), sort_order, created_at *ro*, updated_at *ro*, completed_at? *ro*, canceled_at? *ro*, archived_at? (only `null` may be written: it restores; see Projects are archived), auto_archived_at? *ro*, template_id? (set on create only: the project template it was made from; see Project templates) |
+| projects | id, name, description (Markdown), icon? (the name of a Lucide icon such as `package`; older rows can hold an SF Symbol name, which the apps draw as its Lucide match, or a single emoji; blank clears it), label_ids (JSON array of `project_labels` ids, default `[]`), color?, status (`backlog` `planned` `started` `paused` `completed` `canceled`, default `backlog`: the type of `status_id`), status_id? (a `project_statuses` row of the project's set; written alone it sets `status`), lead_id?, team_ids (JSON array), start_date?, target_date? (`YYYY-MM-DD`), sort_order, created_at *ro*, updated_at *ro*, completed_at? *ro*, canceled_at? *ro*, archived_at? (only `null` may be written: it restores; see Projects are archived), auto_archived_at? *ro*, template_id? (set on create only: the project template it was made from; see Project templates), summary (one line, at most 255 characters), agent_ids (JSON array: agents that joined, as `agent_identities` ids or installed agents' user ids, never people), agent_instructions (Markdown, `AGENTS.md`; see Agent instructions) |
 | project_templates | id, name (1-80), description?, team_id? (null: the workspace's; a team's is offered only for that team's projects), project (JSON presets: name, description, icon, color, status, priority, lead_id, member_ids, team_ids, label_ids, initiative_ids), milestones (JSON `[{name, description?}]`), issues (JSON `[{title?, description?, template_id? (an issue template it reuses), team_id?, milestone? (a milestone's name), fields? (issue presets), children? (sub-issues)}]`), sort_order, creator_id *ro*, created_at *ro*, updated_at *ro*. A project create with `template_id` takes the presets for every field it leaves out and gets the milestones, initiative links, issues and sub-issues in the same batch (`server/src/project_templates.rs`). |
 | document_templates | id, name (1-80), description?, team_id?, title?, icon?, body (Markdown), sort_order, creator_id *ro*, created_at *ro*, updated_at *ro*. Page templates; clients copy one into a new, empty page. |
 | milestones | id, project_id, name, description?, target_date? (`YYYY-MM-DD`), sort_order (default: last in the project), created_at *ro* |
@@ -140,8 +247,9 @@ Fields marked *ro* are set by the server and rejected in mutations.
 | document_shares | id, document_id, user_id (a person), access (`edit` default, or `view`), creator_id *ro*, created_at *ro*. One per (page, person); covers the page's sub-pages. |
 | document_subscriptions | id, document_id, user_id (defaults to the caller; must see the page), created_at *ro*. One per (page, person); the creator follows automatically. |
 | home_sections | id, team_id? (a team's home; none: the workspace home), name, sort_order (default: last on its home), creator_id *ro*, created_at *ro*. A section never moves to another home; deleting one keeps its resources, outside any section. Seen like the home: the team's audience, or everyone but guests (`server/src/team_home.rs`). |
-| home_resources | id, team_id? (a team's home; none: the workspace home), cycle_id? (a cycle's link; team_id is set to the cycle's team), section_id? (a section of the same home), exactly one of document_id? (a page that belongs on the home: the workspace's pages for the workspace home; the team's, its projects' and its issues' pages for a team home; once per home) or url (label defaults to the URL), pinned (bool), pin_order (pinning puts it last among the home's pins; unpinning clears it), sort_order, creator_id *ro*, created_at *ro*. Never moves home or changes what it points at. A page that leaves the place that put it on a home leaves that home, with delete ops: the page or a page above it moving elsewhere, its project dropping the team from `team_ids`, or its issue moving to another team; deleting the page, the cycle or the team removes it. |
-| issues | id, team_id, number, title, description, state_id, priority (0 none, 1 urgent, 2 high, 3 medium, 4 low), assignee_id?, creator_id, estimate?, due_date?, parent_id?, cycle_id?, project_id?, milestone_id?, label_ids (JSON array), sort_order, priority_sort_order (shared rank inside priority-ordered views; defaults to sort_order on create), created_at, updated_at, started_at?, completed_at?, canceled_at?, archived_at? (set by `issueArchive` in the GraphQL API, which hides it unless `includeArchived`) |
+| home_resources | id, team_id? (a team's home; none: the workspace home), cycle_id? (a cycle's link; team_id is set to the cycle's team), section_id? (a section of the same home), exactly one of document_id?, issue_id?, project_id?, view_id? (a shared view) or url (label defaults to the URL), pinned (bool), pin_order (pinning puts it last among the home's pins; unpinning clears it), sort_order, creator_id *ro*, created_at *ro*. Once per home. The workspace home takes what every member can open; a team home the pages of the team, its projects, its issues and the workspace, and issues, projects and views the team can open. On the workspace home an issue's or project's row follows that issue or project. Never moves home or changes what it points at. A page that leaves the place that put it on a home leaves that home, with delete ops: the page or a page above it moving elsewhere, its project dropping the team from `team_ids`, or its issue moving to another team; deleting the thing, the cycle or the team removes it. |
+| home_layouts | id (`home` for the workspace's, `home-<team id>` for a team's), team_id?, widgets (JSON array of `{kind, width}`, width `half` or `full`, each kind once, at most 24), updated_by *ro*, updated_at *ro*. How everyone sees that home. Without a row it has the standard layout, so deleting it resets the page. Written by admins (the workspace's) and by team owners and admins (a team's). Clients skip kinds they don't know and keep them when they write (`server/src/home/layout.rs`). What the widgets show comes from `GET /api/home?team=<id>&time_zone=<IANA name>` (`server/src/home/page.rs`). |
+| issues | id, team_id, number, title, description, state_id, priority (0 none, 1 urgent, 2 high, 3 medium, 4 low), assignee_id?, creator_id, estimate?, due_date?, parent_id?, cycle_id?, project_id?, milestone_id?, label_ids (JSON array), sort_order, priority_sort_order (shared rank inside priority-ordered views; defaults to sort_order on create), created_at, updated_at, started_at?, completed_at?, canceled_at?, archived_at? (set by `issueArchive` in the Linear-compatible API, which hides it unless `includeArchived`) |
 | issue_relations | id, issue_id, related_issue_id, type (`blocks` `related` `duplicate`), creator_id *ro*, created_at *ro* |
 | comments | id, issue_id, user_id, body (Markdown), parent_id? (the top-level comment a reply answers), created_at, updated_at, resolved_at? (a top-level comment's thread is resolved; anyone who sees it sends `resolved_at` alone, any value to resolve or null to reopen, and the server stamps the time; a new reply reopens it), resolved_by? *ro*, resolving_comment_id? (the reply shown as the answer; a reply in this thread), anchor_quote?, anchor_offset? (an inline comment: the description text it was left on and where it started, in UTF-16 units; set only on a new top-level issue comment, the quote must be in the description, and never changes). See `server/src/comments.rs` thread_summary? *ro* (ISS-30: `{status: pending\|ready\|failed, text?, model?, at?, error?}` on a resolved thread's first comment when its team writes summaries; cleared when the thread reopens; written by the server, `server/src/thread_summaries.rs`). |
 | agent_identities | id, owner_id (the person it works for), name, about?, color, avatar? (how the agent designed its avatar: `{eyes, mouth, background, tilt, look, eye_spacing}`, choices in [integrations/mcp.md](integrations/mcp.md#who-wrote-it); null for a stand-in; an unknown choice is drawn plainly), model?, harness?, machine?, parent_id? (the agent that started it, same owner), introduced (false: the stand-in for agents that gave no name), created_at, updated_at; all *ro*. The profile an agent makes with the MCP tool `introduce_yourself` ([integrations/mcp.md](integrations/mcp.md#who-wrote-it)). Not sent to guests. `issues`, `comments`, `documents`, `project_updates`, `initiative_updates` and `notifications` carry `agent_id?` *ro* when that person's agent wrote them: `user_id`, `creator_id` and `actor_id` stay the person, who decides what is allowed. `documents` also has updated_by_agent_id? *ro*; `comments` has resolved_by_agent_id? *ro* and edited_by? *ro* (`{agent_id}`: the text was last changed by another hand than its author's, by that agent, or by the person when it is null). A client that doesn't have the profile shows "An agent", never the person. See `server/src/agent_identity.rs`. |
@@ -200,23 +308,26 @@ issue's assignee); mentions and replies written by apps start nothing. A `pendin
 
 - **Reviews** (`server/src/reviews.rs`). Entities `review_settings` and `pull_requests`, both
   private to `user_id` (below).
-  - *Settings* (one per person; `user_id` is the writer): `enabled` (personal reviews; refused
-    without a connected GitHub account), `tab_order` (`["awaiting","authored"]` in either
+  - *Settings* (one per person; `user_id` is the writer): `enabled` (personal reviews; turned on by
+    connecting GitHub, refused without it), `tab_order` (`["awaiting","authored"]` in either
     order), `team_requests` (GitHub team requests in the list and the badge), `auto_ready`
     (mark my drafts ready once review is requested or approved), `notify_comments` (`all`,
     `no_bots`, `none`), `notify_requests`, `notify_team_requests`, `notify_checks`,
     `notify_queue`.
   - *Pull requests* are written by the server only, one row per person with personal reviews
     on and a linked GitHub account, for pull requests they wrote, were asked to review
-    (themselves or through one of their GitHub teams) or joined, in repositories open to code
-    access; private repositories only for people whose GitHub account can read them. *ro*:
+    (themselves or through one of their GitHub teams) or joined, found with their own GitHub
+    sign-in in any repository, or in repositories open to code access (private ones only for people
+    whose GitHub account can read them). *ro*:
     `pr_key`, `host`, `repo`, `number`, `title`, `preview`, `url`, `state` (`open`, `closed`,
     `merged`), `draft`, `private`, `author_login`, `author_id`, `author_avatar`, `author_bot`,
     `reviewers` (`[{login, user_id, state}]`, state `requested`, `approved`,
     `changes_requested`, `commented` or `dismissed`), `team_requests` (`[{slug, name, mine}]`),
     `checks` (`{state, failing, total}`), `labels` (`[{name, color}]`), `additions`,
     `deletions`, `changed_files`, `issue_ids` (linked issues I see), `authored`, `requested`,
-    `team_requested`, `participant`, `my_review`, `queued`, `branch`, `base`, `created_at`,
+    `team_requested`, `participant`, `my_review`, `queued`, `merge_state`
+    (`clean`, `conflicts`, `behind`, `blocked`, `unstable` or null), `review_decision` (`approved`,
+    `changes_requested`, `review_required` or null), `branch`, `base`, `created_at`,
     `updated_at`, `merged_at`, `closed_at`, `last_comment_at`. Writable: the snooze only,
     `snooze_mode` (`time` with `snoozed_until`, `comment`, `rerequest`, or null to wake) and
     `snoozed_until`; the server sets `snoozed_at` and wakes them (the tick for `time`, someone
@@ -447,6 +558,14 @@ issue's assignee); mentions and replies written by apps start nothing. A `pendin
   again the rule-set SLAs of the open issues concerned (ops for each). A client writes `sla_breaches_at`
   to set a deadline by hand (`sla_rule_id` `manual`, due date cleared) or `null` to remove it
   (`none`); a due date removes it too, and rules leave `manual` and `none` alone.
+- **Agent instructions.** `projects` and `initiatives` have `agent_instructions`: what every agent
+  that joins, or takes an issue there, is told. Whoever may edit the row may edit the text. At most
+  16,000 characters, and a key or password is refused. The last 50 versions are kept:
+  `GET /api/projects/{id}/instructions` and `GET /api/initiatives/{id}/instructions` give
+  `{"versions": [{id, body, user_id, agent_id, created_at}], "max_chars"}`, newest first. An agent
+  gets the initiatives' texts first, outermost first, then the project's, as far as it may see them
+  (`server/src/agent_instructions.rs`). Both also have `summary` and `agent_ids`, and initiatives
+  have `member_ids` (people). Initiatives are on until an admin turns them off.
 - **Cycles.** With `cycles_enabled`, the server keeps the current cycle (or, during a
   cooldown, the next one) plus `upcoming_cycle_count` future cycles generated. It does this
   when the team's cycle settings change and on a periodic tick (every minute). The first
@@ -1006,6 +1125,9 @@ evaluate it (`TangentKit/ProjectViews.swift`) and skip conditions they do not kn
   one of its issues; an initiative's are those of its projects. When the server evaluates a
   followed project view it counts only the requests the follower sees (never for guests, who
   never see views that mention customers).
+- `display.properties` of a project view: what list rows and board cards show besides the name
+  (`priority`, `identifier`, `lead`, `targetDate`, `status`, `progress`, `health`; absent: all).
+  `display.showEmptyGroups: false` hides board columns without projects.
 - `display` of both kinds (every key optional; unknown keys are kept): `layout`
   (`list|board|timeline`; initiatives `list|timeline`), `grouping` (projects
   `none|status|priority|lead|member|health|start|target|initiative|team|label|labelGroup|customer`;

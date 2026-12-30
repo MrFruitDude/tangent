@@ -61,6 +61,9 @@ public struct PullRequest: Record {
     public var participant: Bool
     public var myReview: String?
     public var queued: Bool
+    public var mergeState: MergeState?
+    /// `approved`, `changes_requested` or `review_required`, as the repository's rules count it.
+    public var reviewDecision: String?
     public var createdAt: Date?
     public var updatedAt: Date?
     public var mergedAt: Date?
@@ -112,6 +115,8 @@ public struct PullRequest: Record {
         participant = row["participant"]?.bool ?? false
         myReview = row["my_review"]?.string
         queued = row["queued"]?.bool ?? false
+        mergeState = row["merge_state"]?.string.flatMap(MergeState.init(rawValue:))
+        reviewDecision = row["review_decision"]?.string
         createdAt = Dates.parse(row["created_at"]?.string)
         updatedAt = Dates.parse(row["updated_at"]?.string)
         mergedAt = Dates.parse(row["merged_at"]?.string)
@@ -139,6 +144,13 @@ public struct PullRequest: Record {
         if state == "merged" { return .merged }
         if state == "closed" { return .closed }
         if draft { return .draft }
+        // The repository's own rules know best: one approval of two is still waiting.
+        switch reviewDecision {
+        case "changes_requested": return .changesRequested
+        case "approved": return queued ? .queued : .approved
+        case "review_required": return .reviewRequired
+        default: break
+        }
         let verdicts = reviewers.map(\.state)
         if verdicts.contains("changes_requested") { return .changesRequested }
         if verdicts.contains("approved") { return .approved }
@@ -149,6 +161,9 @@ public struct PullRequest: Record {
 
     public var sizeBucket: ReviewSize { ReviewSize.of(size) }
 
+    /// It waits on my review now; otherwise it is mine, or one I reviewed before.
+    public var waitsOnMe: Bool { !authored && !isFinished && (requested || teamRequested) }
+
     /// Whether search text matches: title, repository, number, branch-free reference, author or labels.
     public func matches(_ text: String) -> Bool {
         let q = text.trimmingCharacters(in: .whitespaces).lowercased()
@@ -157,6 +172,11 @@ public struct PullRequest: Record {
         return title.lowercased().contains(q) || repo.lowercased().contains(q) || "\(number)" == num || reference.lowercased().contains(q)
             || authorLogin.lowercased().contains(q) || labels.contains { $0.name.lowercased().contains(q) }
     }
+}
+
+/// Whether a pull request can merge, in the server's words.
+public enum MergeState: String, Sendable {
+    case clean, conflicts, behind, blocked, unstable
 }
 
 public enum SnoozeMode: String, CaseIterable, Sendable {
@@ -427,11 +447,11 @@ public struct ReviewGroup: Identifiable, Equatable, Sendable {
 }
 
 extension Workspace {
-    public var pullRequests: [String: PullRequest] { indexed("pullRequests") { rawRows(PullRequest.entity).compactMapValues(PullRequest.init(row:)) } }
+    public var pullRequests: [String: PullRequest] { indexed("pullRequests", on: [PullRequest.entity]) { rawRows(PullRequest.entity).compactMapValues(PullRequest.init(row:)) } }
 
     /// Every review settings row the replica has (only mine reach me), by id.
     public var reviewSettingsRows: [ReviewSettings] {
-        indexed("reviewSettings") { rawRows(ReviewSettings.entity).values.compactMap(ReviewSettings.init(row:)).sorted { $0.id < $1.id } }
+        indexed("reviewSettings", on: [ReviewSettings.entity]) { rawRows(ReviewSettings.entity).values.compactMap(ReviewSettings.init(row:)).sorted { $0.id < $1.id } }
     }
 
     /// My review settings, defaults until saved.
@@ -501,6 +521,8 @@ extension Workspace {
         switch g {
         case .none: return ("all", "", 0)
         case .status:
+            // Joined or reviewed before, waiting on someone else now: below what waits on me.
+            if !pr.authored && !pr.isFinished && !pr.requested && !pr.teamRequested { return ("reviewed", "Reviewed by you", 90) }
             let s = pr.status
             return (s.rawValue, s.title, ReviewStatus.allCases.firstIndex(of: s) ?? 0)
         case .author:
@@ -614,7 +636,23 @@ public enum ReviewsAPI {
         public var githubLogin: String?
         public var missing: [String]
         public var ready: Bool
-        enum CodingKeys: String, CodingKey { case enabled, githubLogin = "github_login", missing, ready }
+        /// GitHub still accepts my sign-in; nil from a server that keeps none.
+        public var signedIn: Bool?
+        public var sync: Sync?
+        enum CodingKeys: String, CodingKey { case enabled, githubLogin = "github_login", missing, ready, signedIn = "signed_in", sync }
+
+        /// How the last read of my pull requests went.
+        public struct Sync: Decodable, Sendable, Equatable {
+            public var at: String?
+            public var code: String?
+            public var message: String?
+        }
+
+        /// Reviews reads GitHub for me, so asking again brings news.
+        public var readsForMe: Bool { signedIn == true }
+        public var needsReconnect: Bool { missing.contains("sign_in") }
+        /// Connected, and the first read is still under way.
+        public var firstRead: Bool { signedIn == true && sync?.at == nil && sync?.code == nil }
     }
 
     /// One person to ask for review (REV-39): inside working hours first.
@@ -640,8 +678,12 @@ public enum ReviewsAPI {
         try JSONDecoder().decode(Setup.self, from: try await Membership.send(c.url, "/api/reviews/setup", method: "GET", body: nil, token: c.token, session: session))
     }
 
-    public static func refresh(_ c: ServerConfig, session: URLSession = .shared) async throws {
-        _ = try await Membership.send(c.url, "/api/reviews/refresh", method: "POST", body: Data("{}".utf8), token: c.token, session: session)
+    /// Reads GitHub now. `mine`: only my own lists, for the page's regular look. Older servers
+    /// answer without a state.
+    @discardableResult
+    public static func refresh(_ c: ServerConfig, mine: Bool = false, session: URLSession = .shared) async throws -> Setup? {
+        let data = try await Membership.send(c.url, "/api/reviews/refresh" + (mine ? "?mine=1" : ""), method: "POST", body: Data("{}".utf8), token: c.token, session: session)
+        return try? JSONDecoder().decode(Setup.self, from: data)
     }
 
     public static func candidates(_ c: ServerConfig, pullRequest id: String, session: URLSession = .shared) async throws -> [Candidate] {

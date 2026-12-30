@@ -245,12 +245,12 @@ extension Workspace {
     // MARK: Reading
 
     public var asksSettings: AsksSettings? {
-        indexed("asksSettings") { rawRows(AsksSettings.entity)[AsksSettings.rowId].flatMap(AsksSettings.init(row:)) }
+        indexed("asksSettings", on: [AsksSettings.entity]) { rawRows(AsksSettings.entity)[AsksSettings.rowId].flatMap(AsksSettings.init(row:)) }
     }
 
     /// Private Asks first, then the others by name.
     public var intakeChannels: [IntakeChannel] {
-        indexed("intakeChannels") {
+        indexed("intakeChannels", on: [IntakeChannel.entity]) {
             rawRows(IntakeChannel.entity).values.compactMap(IntakeChannel.init(row:)).sorted { a, b in
                 if a.isPrivate != b.isPrivate { return a.isPrivate }
                 return (a.name.lowercased(), a.createdAt) < (b.name.lowercased(), b.createdAt)
@@ -261,7 +261,7 @@ extension Workspace {
     public func intakeChannel(_ id: String) -> IntakeChannel? { intakeChannels.first { $0.id == id } }
 
     public var asks: [String: AskRecord] {
-        indexed("asks") { rawRows(AskRecord.entity).compactMapValues(AskRecord.init(row:)) }
+        indexed("asks", on: [AskRecord.entity]) { rawRows(AskRecord.entity).compactMapValues(AskRecord.init(row:)) }
     }
 
     /// The request an issue was filed from, when it came in as an Ask.

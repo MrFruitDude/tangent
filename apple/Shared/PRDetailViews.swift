@@ -13,6 +13,8 @@ final class PRDetailUI {
     var ref: PRRef?
     var detail: PullRequestDetail?
     var loading = false
+    /// It didn't open because GitHub isn't connected, or no longer accepts my sign-in.
+    var needsGitHub = false
     var merging: Set<PRRef> = []
     /// The last action's result or error, shown under the header.
     var status: String?
@@ -83,13 +85,18 @@ final class PRDetailUI {
     func reload(_ app: AppModel) async {
         guard let ref, let c = app.sync.config else { return }
         loading = true
+        needsGitHub = false
+        if detail == nil { status = nil }
         defer { loading = false }
         do {
             let loaded = try await PRActions.fetch(c, ref)
             guard self.ref == ref, app.sync.config == c else { return }
             detail = loaded
         } catch {
-            status = (error as? Membership.Failure)?.message ?? "Couldn't load the pull request."
+            guard self.ref == ref, app.sync.config == c else { return }
+            let f = error as? Membership.Failure
+            needsGitHub = ["github_not_connected", "github_sign_in"].contains(f?.code ?? "")
+            status = f?.message ?? "Your Tangent server didn’t answer. Check your connection, then try again."
         }
     }
 
@@ -312,9 +319,19 @@ struct PRDetailPage: View {
                 ScrollView { PRSidebar(d: d).padding(16) }.frame(width: 284).background(Color.cPanel)
             }
         } else {
-            VStack(spacing: 10) {
-                if ui.loading { ProgressView().controlSize(.small) }
-                Text(ui.status ?? "Loading \(ref.description)…").font(.inter(13)).foregroundStyle(Color.cText2)
+            VStack(spacing: 14) {
+                Text(ui.status ?? "Opening \(ref.description)…").font(.inter(13)).foregroundStyle(Color.cText2)
+                    .multilineTextAlignment(.center).frame(maxWidth: 420).accessibilityIdentifier("pr-status")
+                if ui.needsGitHub {
+                    GitHubConnectionCard(stacked: true).frame(width: 340)
+                } else if ui.status != nil, !ui.loading {
+                    HStack(spacing: 8) {
+                        BarButton(title: "Try again") { Task { await ui.reload(app) } }
+                        if let u = URL(string: "https://\(ref.host ?? "github.com")/\(ref.repo)/pull/\(ref.number)") {
+                            BarButton(title: "Open on GitHub") { openURL(u) }
+                        }
+                    }
+                }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }

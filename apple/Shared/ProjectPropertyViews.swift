@@ -88,35 +88,6 @@ struct ProjectPriorityMenu: View {
     }
 }
 
-/// People on the project besides the lead.
-struct ProjectMembersMenu: View {
-    @Environment(AppModel.self) private var app
-    let project: Project
-
-    var body: some View {
-        let ws = app.workspace
-        let members = project.memberIds.compactMap { ws.users[$0] }
-        Menu {
-            ForEach(ws.sortedUsers) { u in
-                Button { ws.toggleProjectMember(project.id, u.id) } label: {
-                    if project.memberIds.contains(u.id) { Label(u.name, systemImage: "checkmark") } else { Text(u.name) }
-                }
-            }
-        } label: {
-            Chip {
-                if members.isEmpty {
-                    Glyph(name: "users", size: 13); Text("Members")
-                } else {
-                    HStack(spacing: -5) { ForEach(members.prefix(4)) { Avatar(user: $0, size: 16).overlay(Circle().strokeBorder(Color.cPanel, lineWidth: 1.5)) } }
-                    Text(members.count == 1 ? members[0].name : "\(members.count) members")
-                }
-            }
-        }
-        .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
-        .help("Members")
-    }
-}
-
 /// The project's teams, and which one leads it.
 struct ProjectTeamsMenu: View {
     @Environment(AppModel.self) private var app
@@ -187,7 +158,7 @@ struct FuzzyDateChip: View {
             }
         }
         .buttonStyle(.plain)
-        .popover(isPresented: $open) { picker.padding(12) }
+        .panelPopover(isPresented: $open) { picker.padding(12) }
     }
 
     static func text(_ day: String?, _ r: DateResolution) -> String? {

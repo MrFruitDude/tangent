@@ -169,7 +169,7 @@ extension Workspace {
         let who = author(n.actorId, agent: n.agentId)?.signature ?? "Someone"
         if let what = projectSentence(n) {
             var body = n.kind == .updateReminder || n.kind == .reminder || n.kind == .initiativeUpdateReminder ? what : "\(who) \(what)"
-            if let c = n.commentId.flatMap({ comments[$0] }) {
+            if let c = n.commentId.flatMap({ comment($0) }) {
                 let text = Self.plainText(c.body)
                 if !text.isEmpty { body += ": " + String(text.prefix(140)) }
             }
@@ -186,7 +186,7 @@ extension Workspace {
         default: "updated the issue"
         }
         var body = "\(who) \(what)"
-        if let c = n.commentId.flatMap({ comments[$0] }), n.kind == .comment || n.kind == .mention {
+        if let c = n.commentId.flatMap({ comment($0) }), n.kind == .comment || n.kind == .mention {
             let text = Self.plainText(c.body)
             if !text.isEmpty { body += ": " + String(text.prefix(140)) }
         }

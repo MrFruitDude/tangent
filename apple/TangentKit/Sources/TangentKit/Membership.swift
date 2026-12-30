@@ -5,7 +5,14 @@ public enum Membership {
     public struct Failure: Error, Equatable, LocalizedError {
         public var status: Int
         public var message: String
+        /// What the app can act on (`github_sign_in`), when the server says.
+        public var code: String? = nil
+        /// The server doesn't know this route: it is older than the app.
+        public var serverTooOld = false
         public var errorDescription: String? { message }
+        public init(status: Int, message: String, code: String? = nil, serverTooOld: Bool = false) {
+            self.status = status; self.message = message; self.code = code; self.serverTooOld = serverTooOld
+        }
     }
 
     /// What the server answers to a finished sign-in.
@@ -97,10 +104,25 @@ public enum Membership {
         let (data, response) = try await session.data(for: req)
         let code = (response as? HTTPURLResponse)?.statusCode ?? 0
         guard (200..<300).contains(code) else {
-            struct E: Decodable { struct Inner: Decodable { var message: String }; var error: Inner }
-            let message = (try? JSONDecoder().decode(E.self, from: data))?.error.message
-            throw Failure(status: code, message: message ?? (code == 429 ? "Too many requests. Try again in an hour." : "Server returned \(code)"))
+            struct E: Decodable { struct Inner: Decodable { var message: String; var code: String? }; var error: Inner }
+            if let e = (try? JSONDecoder().decode(E.self, from: data))?.error { throw Failure(status: code, message: e.message, code: e.code) }
+            throw Failure.bare(code)
         }
         return data
+    }
+}
+
+extension Membership.Failure {
+    /// An answer without a reason: what to do next, never its number.
+    static func bare(_ status: Int) -> Self {
+        switch status {
+        case 404, 405, 501: .init(status: status, message: "Your Tangent server doesn’t have this yet. Ask whoever runs it to update it, then try again.", serverTooOld: true)
+        case 401: .init(status: status, message: "You’re signed out of this workspace. Sign in again.")
+        case 403: .init(status: status, message: "You don’t have access to this. Ask a workspace admin.")
+        case 413: .init(status: status, message: "That is too large for this server.")
+        case 429: .init(status: status, message: "Too many requests. Try again in an hour.")
+        case 500...: .init(status: status, message: "The Tangent server had a problem. Try again in a moment.")
+        default: .init(status: status, message: "That didn’t work. Try again.")
+        }
     }
 }

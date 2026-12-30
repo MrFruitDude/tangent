@@ -84,6 +84,8 @@ pub struct Store {
     /// Whether admin-configured outbound URLs may point at loopback, private or link-local
     /// addresses (`TANGENT_ALLOW_PRIVATE_OUTBOUND=1`, for self-hosted local models; `outbound::guard`).
     allow_private_outbound: AtomicBool,
+    /// github.com's API for people's own sign-ins; tests point it at a stand-in.
+    github_api: Mutex<Option<String>>,
     /// Proxies whose forwarding headers are believed (`TANGENT_TRUSTED_PROXIES`, `audit::stamp_peer`).
     /// Empty: no forwarding header is believed, and the socket peer is the client.
     trusted_proxies: std::sync::RwLock<Vec<crate::security::allowlist::Range>>,
@@ -323,9 +325,12 @@ impl Store {
         crate::agent::migrate(&conn)?;
         crate::agent_apps::migrate(&conn)?;
         crate::agent_identity::migrate(&conn)?;
+        crate::agent::local::migrate(&conn)?;
         crate::agent_teams::migrate(&conn)?;
         crate::agent_live::migrate(&conn)?;
         crate::agent_activity::migrate(&conn)?;
+        crate::home::migrate(&conn)?;
+        crate::agent_instructions::migrate(&conn)?;
         crate::agent_review::migrate(&conn)?;
         crate::mcp_auth::migrate(&conn)?;
         crate::automations::migrate(&conn)?;
@@ -381,6 +386,7 @@ impl Store {
             p.with_file_name(format!("{stem}-files"))
         });
         Ok(Self { conn: Mutex::new(conn), events, work_changed: tokio::sync::watch::channel(()).0, live: Default::default(), clock: AtomicI64::new(0), files_dir: Mutex::new(files_dir), max_upload: AtomicUsize::new(DEFAULT_MAX_UPLOAD), allow_private_outbound: AtomicBool::new(crate::outbound::private_allowed_by_env()),
+            github_api: Mutex::new(None),
             trusted_proxies: Default::default(),
             file_key: Mutex::new(key.map(crate::security::encryption::file_key)),
         })
@@ -427,6 +433,16 @@ impl Store {
 
     pub fn set_allow_private_outbound(&self, allow: bool) {
         self.allow_private_outbound.store(allow, Ordering::Relaxed);
+    }
+
+    /// github.com's API address (`github_app::Host::public_github`).
+    pub fn github_api(&self) -> String {
+        self.github_api.lock().unwrap_or_else(|e| e.into_inner()).clone().unwrap_or_else(|| "https://api.github.com".into())
+    }
+
+    /// Tests only: no setting, route or variable reaches it, so a token can't be sent elsewhere.
+    pub fn set_github_api(&self, url: &str) {
+        *self.github_api.lock().unwrap_or_else(|e| e.into_inner()) = Some(url.trim_end_matches('/').into());
     }
 
     /// The proxies whose `X-Forwarded-*` headers are believed (`audit::stamp_peer`).
@@ -555,13 +571,13 @@ impl Store {
     /// Every row of every entity, private ones included. Server-internal (seeding, tests);
     /// clients get `bootstrap_for`.
     pub fn bootstrap(&self) -> anyhow::Result<Json> {
-        self.bootstrap_inner(None, false)
+        self.bootstrap_inner(None, false, false)
     }
 
     /// The replica `viewer` may see: everything except other people's private rows and the
     /// teams hidden from them (`access::visible_team_ids`).
     pub fn bootstrap_for(&self, viewer: &str) -> anyhow::Result<Json> {
-        self.bootstrap_inner(Some(viewer), false)
+        self.bootstrap_inner(Some(viewer), false, false)
     }
 
     /// Whether `user` is an active person (not suspended or departed).
@@ -574,7 +590,7 @@ impl Store {
         Ok(crate::access::Access::for_user(&self.lock(), user)?)
     }
 
-    pub(crate) fn bootstrap_inner(&self, viewer: Option<&str>, compact_archive: bool) -> anyhow::Result<Json> {
+    pub(crate) fn bootstrap_inner(&self, viewer: Option<&str>, compact_archive: bool, lean: bool) -> anyhow::Result<Json> {
         let conn = self.lock();
         let seq: i64 = conn.query_row("SELECT COALESCE(MAX(seq), 0) FROM ops", [], |r| r.get(0))?;
         let access = match viewer {
@@ -583,15 +599,24 @@ impl Store {
         };
         let mut entities = Map::new();
         for e in schema::ENTITIES {
+            let slim = if lean { crate::details::bootstrap(&conn, e, viewer)? } else { None };
             let rows = match (viewer, visibility_clause(e.name)) {
+                _ if slim.is_some() => slim.unwrap_or_default(),
                 _ if compact_archive && e.name == "issues" => archive::bootstrap(&conn)?,
                 (Some(v), Some(clause)) => crate::compat::db::rows(&conn, e, clause, [v])?,
                 _ => read_all(&conn, e)?,
             };
-            let rows = access.filter_rows(&conn, e.name, rows)?;
+            let mut rows = access.filter_rows(&conn, e.name, rows)?;
+            if lean {
+                crate::details::strip_all(&mut rows);
+            }
             entities.insert(e.name.to_string(), Json::Array(rows));
         }
-        Ok(json!({ "seq": seq, "entities": entities }))
+        let mut out = json!({ "seq": seq, "entities": entities });
+        if lean {
+            out["lean"] = Json::Bool(true);
+        }
+        Ok(out)
     }
 
     /// Every op after `since`, private ones included. Server-internal (webhooks, tests).
@@ -1339,6 +1364,9 @@ fn check_team_settings(ctx: &mut Ctx<'_>, m: &Mutation, data: &mut Map<String, J
         }
         let on = v.as_bool().unwrap_or_else(|| v.as_i64() == Some(1));
         data.insert("cycles_enabled".into(), Json::Bool(on));
+        // A new team that starts without cycles did not switch them off. A sub-team has its
+        // parent's answer already (subteams.rs).
+        data.entry("cycles_off").or_insert(Json::Bool(!on && m.kind == "update"));
     }
     match data.get("timezone") {
         Some(Json::Null) => return fail(m, "field 'timezone' cannot be cleared"),
@@ -1603,6 +1631,7 @@ fn before_create(tx: &Transaction<'_>, ctx: &mut Ctx<'_>, m: &Mutation, entity: 
             data.entry("auto_archive_months").or_insert(json!(lifecycle::DEFAULT_AUTO_ARCHIVE_MONTHS));
             lifecycle::check_team(tx, m, &m.id, data)?;
             data.insert("created_at".into(), ts);
+            data.entry("cycles_off").or_insert(Json::Bool(false));
             ctx.created_teams.push((m.id.clone(), m.mutation_id.clone()));
         }
         "workflow_states" => {
@@ -1737,6 +1766,7 @@ fn before_create(tx: &Transaction<'_>, ctx: &mut Ctx<'_>, m: &Mutation, entity: 
             crate::project_updates::check_schedule(m, data)?;
             check_project(tx, ctx, m, data, None)?;
             projects::check(tx, ctx, m, data, None)?;
+            crate::agent_instructions::check(tx, ctx, m, "project", data, None)?;
             project_taxonomy::fill_status_id(tx, m, data, None)?;
             structure::check_project_extras(tx, m, data)?;
             project_taxonomy::check_project_labels(tx, m, data, None)?;
@@ -1774,6 +1804,7 @@ fn before_create(tx: &Transaction<'_>, ctx: &mut Ctx<'_>, m: &Mutation, entity: 
         "dashboards" | "dashboard_tiles" => crate::dashboards::before_create(tx, ctx, m, entity, data)?,
         "documents" | "document_shares" | "document_subscriptions" => crate::documents::before_create(tx, ctx, m, entity, data)?,
         "home_sections" | "home_resources" => crate::team_home::before_create(tx, ctx, m, entity, data)?,
+        "home_layouts" => crate::home::layout::before_write(tx, ctx, m, None, Some(data))?,
         "custom_emoji" => crate::comments::before_create_emoji(tx, ctx, m, data)?,
         "automations" | "automation_runs" => crate::automations::before_write(tx, ctx, m, entity, None, data)?,
         "attachments" => {
@@ -1931,6 +1962,7 @@ fn before_update(
             project_taxonomy::status_from_id(tx, m, data)?;
             check_project(tx, ctx, m, data, Some(before))?;
             projects::check(tx, ctx, m, data, Some(before))?;
+            crate::agent_instructions::check(tx, ctx, m, "project", data, Some(before))?;
             project_taxonomy::fill_status_id(tx, m, data, Some(before))?;
             structure::check_project_extras(tx, m, data)?;
             project_taxonomy::check_project_labels(tx, m, data, Some(before))?;
@@ -1986,6 +2018,7 @@ fn before_update(
         "project_labels" => project_taxonomy::label_before_write(tx, m, data, Some(before))?,
         "documents" | "document_shares" | "document_subscriptions" => crate::documents::before_update(tx, ctx, m, entity, before, data)?,
         "home_sections" | "home_resources" => crate::team_home::before_update(tx, ctx, m, entity, before, data)?,
+        "home_layouts" => crate::home::layout::before_write(tx, ctx, m, Some(before), Some(data))?,
         "custom_emoji" => crate::comments::before_update_emoji(tx, ctx, m, data)?,
         "automations" | "automation_runs" => crate::automations::before_write(tx, ctx, m, entity, Some(before), data)?,
         "attachments" => {
@@ -2002,6 +2035,7 @@ fn before_update(
 /// Who may delete what, beyond "anyone in the workspace".
 fn before_delete(tx: &Transaction<'_>, ctx: &Ctx<'_>, m: &Mutation, entity: &Entity, before: &Json) -> Result<(), MutationError> {
     match entity.name {
+        "home_layouts" => crate::home::layout::before_write(tx, ctx, m, Some(before), None),
         "home_resources" => crate::team_home::check_cycle_edit(tx, m, before["cycle_id"].as_str()),
         "initiatives" if before["deleted_at"].is_null() => fail(m, "Move this initiative to Recently deleted first."),
         "cycles" if before["archived_at"].is_string() => fail(m, "Restore the archived cycle first."),

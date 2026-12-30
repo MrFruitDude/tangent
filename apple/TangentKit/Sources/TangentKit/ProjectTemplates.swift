@@ -219,12 +219,12 @@ public struct NewProjectDraft: Hashable, Sendable {
 extension Workspace {
     /// Every project template I can see.
     public var projectTemplates: [String: ProjectTemplate] {
-        indexed("projectTemplates") { rawRows(ProjectTemplate.entity).compactMapValues(ProjectTemplate.init(row:)) }
+        indexed("projectTemplates", on: [ProjectTemplate.entity]) { rawRows(ProjectTemplate.entity).compactMapValues(ProjectTemplate.init(row:)) }
     }
 
     /// Every page template I can see.
     public var documentTemplates: [String: DocumentTemplate] {
-        indexed("documentTemplates") { rawRows(DocumentTemplate.entity).compactMapValues(DocumentTemplate.init(row:)) }
+        indexed("documentTemplates", on: [DocumentTemplate.entity]) { rawRows(DocumentTemplate.entity).compactMapValues(DocumentTemplate.init(row:)) }
     }
 
     private static func ordered<T>(_ list: [T], team: (T) -> String?, order: (T) -> Double, name: (T) -> String) -> [T] {
@@ -380,7 +380,7 @@ extension Workspace {
 
     /// Whether a page is new and empty, so templates are offered on it.
     public func offersTemplates(_ id: String) -> Bool {
-        guard let d = documents[id], canEditDocument(id) else { return false }
+        guard let d = documents[id], !d.isTextMissing, canEditDocument(id) else { return false }
         let blankTitle = d.title.isEmpty || d.title == "Untitled"
         return blankTitle && d.body.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && !documentTemplates(forDocument: id).isEmpty
     }

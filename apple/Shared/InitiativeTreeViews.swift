@@ -19,10 +19,6 @@ final class InitiativeTreeUI {
     var milestoneScope: MilestoneScope = .next
     /// The overview narrowed to the initiatives one team leads (the team sidebar's entry).
     var teamFilter: String?
-    /// The project the initiative graph focuses on (the others fade).
-    var graphFocus: String?
-    /// The week the pointer is over in the initiative graph.
-    var graphHover: Date?
     /// Naming a new tab on an initiative.
     var namingTab = false
     var tabName = ""
@@ -37,7 +33,7 @@ final class InitiativeTreeUI {
     /// A row is being dragged over the overview's top-level area.
     var droppingOnTop = false
     var lastError: String?
-    /// A section of the initiative page to scroll to (`init-sub`, `init-graph`, `init-projects`).
+    /// A section of the initiative page to scroll to (`init-sub`, `init-projects`).
     var scrollTarget: String?
 }
 
@@ -246,7 +242,7 @@ struct InitiativeLabelPicker: View {
         } label: {
             Chip {
                 if mine.isEmpty {
-                    Glyph(name: "tag", size: 13); Text("Labels")
+                    Glyph(name: "tag", size: 13); Text("Add labels").foregroundStyle(Color.cText3)
                 } else {
                     ForEach(mine.prefix(2)) { l in
                         HStack(spacing: 5) {
@@ -379,6 +375,8 @@ struct SubInitiativesSection: View {
         let ws = app.workspace
         let i = initiative
         let kids = ws.childIds(of: i.id).compactMap { ws.initiatives[$0] }
+        // The page's menu adds the first one.
+        if !kids.isEmpty {
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 8) {
                 Text("Sub-initiatives").font(.inter(14, .semibold)).foregroundStyle(Color.cText)
@@ -399,10 +397,6 @@ struct SubInitiativesSection: View {
             }
             .padding(.top, 26).padding(.bottom, 6)
             VStack(spacing: 0) {
-                if kids.isEmpty {
-                    Text("No sub-initiatives. Add one with +, or drag an initiative onto this one in the list.")
-                        .font(.inter(13)).foregroundStyle(Color.cText3).frame(maxWidth: .infinity, alignment: .leading).padding(.vertical, 12)
-                }
                 ForEach(kids) { k in
                     PageRow(height: Tokens.rowHeight, action: { app.go(.initiative(k.id)) }) {
                         HStack(spacing: 10) {
@@ -427,6 +421,7 @@ struct SubInitiativesSection: View {
                 }
             }
             .overlay(alignment: .top) { Rectangle().fill(Color.cSeparator).frame(height: Tokens.hairline) }
+        }
         }
     }
 }
@@ -455,6 +450,7 @@ struct InitiativeProjectsSection: View {
                     Toggle("Show only direct projects", isOn: Binding(get: { opts.directProjectsOnly }, set: { v in
                         var o = ws.initiativeTreeOptions; o.directProjectsOnly = v; ws.setInitiativeTreeOptions(o)
                     }))
+                    Menu("Save a filtered view as a tab") { InitiativeTabPresetItems(initiativeId: i.id) }
                 } label: {
                     HStack(spacing: 5) { Glyph(name: "sliders-horizontal", size: 13); Text("Display").font(.inter(12.5, .medium)) }
                         .foregroundStyle(Color.cText2).padding(.horizontal, 8).frame(height: 26).contentShape(Rectangle())
@@ -471,6 +467,8 @@ struct InitiativeProjectsSection: View {
                 .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
             }
             .padding(.top, 26).padding(.bottom, 8)
+            // Tabs and the milestone filter earn their row once there is something to sort through.
+            if !tabs.isEmpty || !ui.milestoneText.isEmpty || ws.rolledUpProjects(i.id).count > 8 {
             // Tabs: All projects and the initiative's saved views; drag a tab to reorder (INIT-14).
             HStack(spacing: 5) {
                 InitiativePill(label: "All projects", on: tab == nil) { ui.tab[i.id] = nil; ui.editingTab = nil }
@@ -505,6 +503,8 @@ struct InitiativeProjectsSection: View {
                     .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(Color.cBorder, lineWidth: 1))
             }
             .padding(.bottom, 8)
+            }
+            Color.clear.frame(height: 0)
             .alert("Rename tab", isPresented: Binding(get: { ui.renamingTab != nil }, set: { if !$0 { ui.renamingTab = nil } })) {
                 TextField("Name", text: $bui.draftTabName)
                 Button("Rename") { if let id = ui.renamingTab { ws.renameInitiativeTab(id, ui.draftTabName) }; ui.renamingTab = nil }
@@ -643,138 +643,6 @@ struct InitiativeTabPresetItems: View {
     private func save(_ name: String, _ conditions: [ProjectCondition]) {
         let id = app.workspace.createInitiativeTab(initiativeId, name: name, filter: ProjectFilter(conditions: conditions))
         InitiativeTreeUI.shared.tab[initiativeId] = id
-    }
-}
-
-// MARK: The initiative graph
-
-/// Each project's share of completed work over time, one line per project. Hover reads a week;
-/// a click on a project in the legend focuses its line.
-struct InitiativeGraphView: View {
-    @Environment(AppModel.self) private var app
-    let initiative: Initiative
-    @State private var curves: [InitiativeCurve] = []
-    @State private var loaded = false
-
-    var body: some View {
-        let ws = app.workspace
-        let ui = InitiativeTreeUI.shared
-        let projects = ws.rolledUpProjects(initiative.id)
-        VStack(alignment: .leading, spacing: 10) {
-            HStack {
-                Text("Progress").font(.inter(14, .semibold)).foregroundStyle(Color.cText)
-                Text("Completed issues per project, by week").font(.inter(12)).foregroundStyle(Color.cText3)
-                Spacer()
-            }
-            if curves.isEmpty {
-                Text(loaded ? "No project work to chart yet." : "Loading…").font(.inter(12.5)).foregroundStyle(Color.cText3).frame(height: 40)
-            } else {
-                chart(projects)
-                    .frame(height: 170)
-                legend(projects)
-            }
-        }
-        .padding(14)
-        .background(Color.cPanelRaised, in: RoundedRectangle(cornerRadius: 10))
-        .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(Color.cBorder, lineWidth: 1))
-        .task(id: "\(initiative.id)|\(projects.map(\.id).joined(separator: ","))") { await load(projects) }
-    }
-
-    private func load(_ projects: [Project]) async {
-        var events: [String: [ProgressEvent]] = [:]
-        for p in projects {
-            if let e = try? await app.sync.projectProgress(p.id) { events[p.id] = e }
-            else { events[p.id] = ProjectGraph.events(fromIssues: app.workspace.issues(inProject: p.id)) }
-        }
-        var cal = Calendar(identifier: .iso8601)
-        cal.timeZone = .current
-        curves = InitiativeGraph.curves(events, now: Date(), calendar: cal)
-        loaded = true
-    }
-
-    private func color(_ pid: String) -> Color { Color(hexString: app.workspace.projects[pid]?.color ?? "#8A8F98") }
-
-    @ViewBuilder private func chart(_ projects: [Project]) -> some View {
-        let ui = InitiativeTreeUI.shared
-        let weeks = curves.first?.points.map(\.week) ?? []
-        GeometryReader { geo in
-            let w = geo.size.width, h = geo.size.height
-            let x = { (k: Int) -> CGFloat in weeks.count > 1 ? CGFloat(k) / CGFloat(weeks.count - 1) * w : w / 2 }
-            // 100% sits 15 pt below the top, so its label fits above the line inside the chart
-            // instead of riding up against the title row.
-            let y = { (v: Double) -> CGFloat in h - CGFloat(v) * (h - 18) - 3 }
-            ZStack(alignment: .topLeading) {
-                ForEach([0.0, 0.5, 1.0], id: \.self) { g in
-                    Path { p in p.move(to: CGPoint(x: 0, y: y(g))); p.addLine(to: CGPoint(x: w, y: y(g))) }
-                        .stroke(Color.cSeparator, lineWidth: 1)
-                    Text("\(Int(g * 100))%").font(.inter(10)).foregroundStyle(Color.cText3).position(x: 14, y: y(g) - 7)
-                }
-                ForEach(curves) { c in
-                    let faded = ui.graphFocus != nil && ui.graphFocus != c.projectId
-                    Path { p in
-                        for (k, pt) in c.points.enumerated() {
-                            let point = CGPoint(x: x(k), y: y(pt.completed))
-                            if k == 0 { p.move(to: point) } else { p.addLine(to: point) }
-                        }
-                    }
-                    .stroke(color(c.projectId).opacity(faded ? 0.18 : 1), style: StrokeStyle(lineWidth: ui.graphFocus == c.projectId ? 2.5 : 1.6, lineJoin: .round))
-                }
-                if let hover = ui.graphHover, let k = weeks.lastIndex(where: { $0 <= hover }) {
-                    Path { p in p.move(to: CGPoint(x: x(k), y: 0)); p.addLine(to: CGPoint(x: x(k), y: h)) }
-                        .stroke(Color.cText3.opacity(0.5), style: StrokeStyle(lineWidth: 1, dash: [3, 3]))
-                    hoverCard(weeks[k]).position(x: min(max(x(k) + 90, 90), w - 90), y: 46)
-                }
-            }
-            .contentShape(Rectangle())
-            .onContinuousHover { phase in
-                switch phase {
-                case .active(let loc):
-                    guard weeks.count > 0 else { return }
-                    let k = weeks.count > 1 ? Int((loc.x / w * CGFloat(weeks.count - 1)).rounded()) : 0
-                    ui.graphHover = weeks[min(max(k, 0), weeks.count - 1)]
-                case .ended: ui.graphHover = nil
-                }
-            }
-        }
-    }
-
-    private func hoverCard(_ week: Date) -> some View {
-        let ws = app.workspace
-        let values = InitiativeGraph.values(curves, at: week)
-        return VStack(alignment: .leading, spacing: 4) {
-            Text("Week of \(week.formatted(.dateTime.month(.abbreviated).day()))").font(.inter(11.5, .semibold)).foregroundStyle(Color.cText2)
-            ForEach(values.prefix(6), id: \.projectId) { v in
-                HStack(spacing: 6) {
-                    Circle().fill(color(v.projectId)).frame(width: 6, height: 6)
-                    Text(ws.projects[v.projectId]?.name ?? "Project").font(.inter(11.5)).foregroundStyle(Color.cText2).lineLimit(1)
-                    Spacer(minLength: 8)
-                    Text("\(Int((v.completed * 100).rounded()))%").font(.inter(11.5)).foregroundStyle(Color.cText3).monospacedDigit()
-                }
-            }
-        }
-        .padding(8).frame(width: 180)
-        .background(Color.cPanel, in: RoundedRectangle(cornerRadius: 7))
-        .overlay(RoundedRectangle(cornerRadius: 7).strokeBorder(Color.cBorder, lineWidth: 1))
-    }
-
-    private func legend(_ projects: [Project]) -> some View {
-        let ui = InitiativeTreeUI.shared
-        return FlowLayout(spacing: 10) {
-            ForEach(projects) { p in
-                Button { ui.graphFocus = ui.graphFocus == p.id ? nil : p.id } label: {
-                    HStack(spacing: 5) {
-                        Circle().fill(color(p.id)).frame(width: 7, height: 7)
-                        Text(p.name).font(.inter(12)).foregroundStyle(ui.graphFocus == nil || ui.graphFocus == p.id ? Color.cText2 : Color.cText3)
-                        if let last = curves.first(where: { $0.projectId == p.id })?.points.last {
-                            Text("\(Int((last.completed * 100).rounded()))%").font(.inter(12)).foregroundStyle(Color.cText3).monospacedDigit()
-                        }
-                    }
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .help(ui.graphFocus == p.id ? "Show every project" : "Focus on \(p.name)")
-            }
-        }
     }
 }
 

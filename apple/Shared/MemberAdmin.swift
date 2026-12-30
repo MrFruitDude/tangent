@@ -426,5 +426,14 @@ extension SettingsPage {
     }
 
     /// Where Settings opens for `me`.
-    static func home(_ me: User?) -> SettingsPage { MemberRules.settingsHome(me) == "teams" ? .teams : .preferences }
+    static func home(_ me: User?) -> SettingsPage { named(MemberRules.settingsHome(me)) ?? .preferences }
+
+    static func named(_ name: String) -> SettingsPage? { LocationCodec.simplePages.first { $0.0 == name }?.1 }
+
+    /// The page this one is reached from, for its breadcrumb: Teams for a team, Advanced for
+    /// what only Advanced lists. Nil for an entry of the settings list.
+    var parent: SettingsPage? {
+        let listed = SettingsLayout.listed(accessName)
+        return listed == SettingsLayout.drawn(accessName) ? nil : Self.named(listed)
+    }
 }

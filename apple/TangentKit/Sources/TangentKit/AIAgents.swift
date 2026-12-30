@@ -433,7 +433,7 @@ public enum WebVTT {
 
 extension Workspace {
     public var mediaCaptions: [String: MediaCaption] {
-        indexed("mediaCaptions") { rawRows(MediaCaption.entity).compactMapValues(MediaCaption.init(row:)) }
+        indexed("mediaCaptions", on: [MediaCaption.entity]) { rawRows(MediaCaption.entity).compactMapValues(MediaCaption.init(row:)) }
     }
 
     /// Captions of a video by its file URL (`/api/files/<id>` or absolute): that issue's, when

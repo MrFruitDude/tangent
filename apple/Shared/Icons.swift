@@ -232,12 +232,17 @@ struct StatusIcon: View {
     var size: CGFloat = 14
     @Environment(\.colorScheme) private var scheme
 
+    // SwiftUI may draw a canvas on its render thread (during any animation around it), so every
+    // renderer in the app is `@Sendable`: a plain closure written in `body` belongs to the main
+    // actor, which can stop the app there. Values are read before drawing.
     var body: some View {
-        Canvas { context, sz in
+        let color = PlatformColor(hexString: state?.color ?? "").cgColor
+        let background = Tokens.panel.resolvedCG(scheme)
+        Canvas { @Sendable [state] context, sz in
             guard let state else { return }
             context.withCGContext { ctx in
                 IconDrawing.status(ctx, in: CGRect(origin: .zero, size: sz), type: state.type, progress: state.progress,
-                                   color: PlatformColor(hexString: state.color).cgColor, background: Tokens.panel.resolvedCG(scheme))
+                                   color: color, background: background)
             }
         }
         .frame(width: size, height: size)
@@ -251,11 +256,15 @@ struct PriorityIcon: View {
     @Environment(\.colorScheme) private var scheme
 
     var body: some View {
-        Canvas { context, sz in
+        let color = Tokens.text2.resolvedCG(scheme)
+        let text3 = Tokens.text3.resolvedCG(scheme)
+        let faint = text3.copy(alpha: 0.45) ?? text3
+        let urgent = PlatformColor(hex: 0xF2994A).cgColor
+        let background = Tokens.panel.resolvedCG(scheme)
+        Canvas { @Sendable [priority] context, sz in
             context.withCGContext { ctx in
                 IconDrawing.priority(ctx, in: CGRect(origin: .zero, size: sz), priority: priority,
-                                     color: Tokens.text2.resolvedCG(scheme), faint: Tokens.text3.resolvedCG(scheme).copy(alpha: 0.45)!,
-                                     urgent: PlatformColor(hex: 0xF2994A).cgColor, background: Tokens.panel.resolvedCG(scheme))
+                                     color: color, faint: faint, urgent: urgent, background: background)
             }
         }
         .frame(width: size, height: size)

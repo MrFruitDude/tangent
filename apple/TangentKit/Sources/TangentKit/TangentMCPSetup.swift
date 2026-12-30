@@ -1,14 +1,52 @@
 import Foundation
 
-/// Generate the handoff locally. Never interpolate credentials, account names or workspace content.
+/// Connects a coding agent to this workspace's MCP server: one command per client, or a prompt
+/// that lets the agent install the server and both skills by itself.
+/// Generated locally. Never interpolate credentials, account names or workspace content.
+///
+/// The clients and the two-step "add, then sign in" follow T3 Code's outside-agent setup
+/// (docs/user/outside-agents.md, MIT License, Copyright (c) 2026 T3 Tools Inc.).
 public struct TangentMCPSetup: Sendable {
+    /// What the person uses. `other` gets the address and the prompt.
+    public enum Client: String, CaseIterable, Sendable, Identifiable {
+        case claude, codex, cursor, other
+        public var id: String { rawValue }
+        public var title: String {
+            switch self {
+            case .claude: "Claude Code"
+            case .codex: "Codex"
+            case .cursor: "Cursor"
+            case .other: "Another"
+            }
+        }
+    }
+
     public static let skills = ["tangent-issues", "tangent-collaboration"]
     public let endpoint: String
     public let prompt: String
 
-    /// POSIX shell quoting for manual setup on an unmanaged Mac.
-    public var claudeCommand: String { "claude mcp add --transport http tangent " + quotedURL }
-    public var codexCommand: String { "codex mcp add tangent --url " + quotedURL }
+    /// The one command to paste into a terminal; nil for a client without one.
+    /// Claude Code: add the server for every project, then sign in in the browser. Codex starts
+    /// that sign-in itself while it adds the server.
+    /// Cursor has no command of its own; its install link opens Cursor with the server filled in.
+    public func command(for client: Client) -> String? {
+        switch client {
+        case .claude: "claude mcp add --transport http --scope user tangent \(quotedURL) && claude mcp login tangent"
+        case .codex: "codex mcp add tangent --url \(quotedURL)"
+        case .cursor: "open '\(cursorLink)'"
+        case .other: nil
+        }
+    }
+
+    /// `cursor://…/mcp/install?name=…&config=<base64 of the server's JSON>`.
+    public var cursorLink: String {
+        let config = (try? JSONSerialization.data(withJSONObject: ["url": endpoint], options: [.sortedKeys, .withoutEscapingSlashes])) ?? Data()
+        // Base64's own "+", "/" and "=" would read as something else in a query.
+        let safe = config.base64EncodedString().addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? ""
+        return "cursor://anysphere.cursor-deeplink/mcp/install?name=tangent&config=" + safe
+    }
+
+    /// POSIX shell quoting.
     private var quotedURL: String { "'" + endpoint.replacingOccurrences(of: "'", with: "'\\''") + "'" }
 
     public init?(server: URL?, load: (String) -> String?) {

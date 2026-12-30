@@ -384,11 +384,11 @@ fn files_json(parts: &[DiffPart]) -> Json {
 async fn read_pr(st: &CompatState, t: &Target) -> Result<(Json, Vec<DiffPart>, bool), Response> {
     let b = t.base();
     let n = t.number;
-    let pr = rest(st, t, reqwest::Method::GET, &format!("{b}/pulls/{n}"), None).await.map_err(|e| e.response())?;
+    let pr = rest(st, t, reqwest::Method::GET, &format!("{b}/pulls/{n}"), None).await.map_err(|e| t.refused(st, &e))?;
     let (diff, truncated) = match raw(st, t, &format!("{b}/pulls/{n}"), "application/vnd.github.diff", DIFF_MAX).await {
         Ok(d) => d,
         Err(e) if matches!(e.status, Some(406 | 422)) => return Err(error(StatusCode::UNPROCESSABLE_ENTITY, "GitHub: this diff is too large for a guide; open it on GitHub")),
-        Err(e) => return Err(e.response()),
+        Err(e) => return Err(t.refused(st, &e)),
     };
     Ok((pr, split_diff(&String::from_utf8_lossy(&diff)), truncated))
 }
@@ -412,7 +412,8 @@ async fn guide(State(st): State<CompatState>, headers: HeaderMap, Path((owner, n
         Ok(s) => s,
         Err(e) => return internal(e),
     };
-    if !s.guides_enabled {
+    // The guide sends the code to the workspace's AI: only for repositories an admin opened.
+    if !s.guides_enabled || !t.shared {
         return reply(StatusCode::OK, json!({ "enabled": false, "repo": t.repo, "number": t.number }));
     }
     let (pr, parts, truncated) = match read_pr(&st, &t).await {
@@ -547,7 +548,7 @@ async fn conflicts(State(st): State<CompatState>, headers: HeaderMap, Path((owne
     let (pr, files) = tokio::join!(rest(&st, &t, reqwest::Method::GET, &pr_path, None), rest_all(&st, &t, &files_path));
     let (pr, files) = match (pr, files) {
         (Ok(p), Ok(f)) => (p, f),
-        (Err(e), _) | (_, Err(e)) => return e.response(),
+        (Err(e), _) | (_, Err(e)) => return t.refused(&st, &e),
     };
     let conflicted = pr["mergeable_state"].as_str() == Some("dirty") || pr["mergeable"] == json!(false);
     let head_sha = pr["head"]["sha"].as_str().unwrap_or_default();
@@ -569,7 +570,7 @@ async fn conflicts(State(st): State<CompatState>, headers: HeaderMap, Path((owne
                     }
                 }
             }
-            Err(e) => return e.response(),
+            Err(e) => return t.refused(&st, &e),
         }
     }
     reply(

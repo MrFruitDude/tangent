@@ -115,7 +115,7 @@ private func fixture(settings: Row = [:], extra: [Row] = []) throws -> Workspace
     q.grouping = .repository
     q.subgrouping = .status
     let groups = ws.reviewGroups(q, now: now)
-    #expect(groups[0].subgroups.map(\.title) == ["Review required", "Approved"])
+    #expect(groups[0].subgroups.map(\.title) == ["Review required", "Reviewed by you"])
     #expect(groups[0].subgroups.map { $0.items.map(\.number) } == [[1], [3]])
     #expect(groups[1].subgroups.map(\.title) == ["Review required"])
     // Finished groups last, even when their order says otherwise; off keeps the natural order.

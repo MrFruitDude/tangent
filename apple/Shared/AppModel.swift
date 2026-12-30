@@ -19,6 +19,7 @@ enum Destination: Hashable {
     case cycle(String)             // one cycle's issues
     case project(String)           // a project's overview and issues
     case view(String)              // a saved view
+    case newView(String?)          // making a view, for one team or the workspace (ViewEditor.swift)
     case label(String)             // issues carrying a label or any label of a group
     case settings(SettingsPage)
     case drafts                    // my saved issue drafts and unsent comments
@@ -38,7 +39,6 @@ enum Destination: Hashable {
     case release(String)           // one release: its properties, notes and issues
     case teamHome(String)          // a team's home: overview, documents, members (TeamHomeViews.swift)
     case home                      // the workspace home: pinned pages and links in sections
-    case linearFeed
     case agentWork
     case activity                  // what agents did, newest first (AgentActivityViews.swift)
     case agentActivity(String)     // what one agent did: its profile's id, or an installed agent's user id
@@ -49,7 +49,7 @@ enum Destination: Hashable {
     /// Destinations that show the issue list.
     var isList: Bool {
         switch self {
-        case .myIssues, .team, .triage, .search, .cycle, .project, .view, .label, .issueList, .user, .release: true
+        case .myIssues, .team, .triage, .search, .cycle, .project, .view, .newView, .label, .issueList, .user, .release: true
         default: false
         }
     }
@@ -63,7 +63,7 @@ enum Destination: Hashable {
         case .search: (.search, nil)
         case .team, .triage, .cycles, .archive, .teamHome: (.team, nil)
         case .projects(let team): (team == nil ? .projects : .team, nil)
-        case .views(let team): (team == nil ? .views : .team, nil)
+        case .views(let team), .newView(let team): (team == nil ? .views : .team, nil)
         case .automations(let team): (team == nil ? .automations : .team, nil)
         case .automation: (.automations, nil)
         case .cycle, .project, .view, .label, .issueList, .user, .document, .initiative: (.item, nil)
@@ -71,7 +71,6 @@ enum Destination: Hashable {
         case .initiatives: (.initiatives, nil)
         case .dashboard: (.dashboard, nil)
         case .home: (.home, nil)
-        case .linearFeed: (.linearFeed, nil)
         case .agentWork: (.agentWork, nil)
         case .activity, .agentActivity: (.activity, nil)
         case .reviews: (.reviews, nil)
@@ -91,8 +90,8 @@ enum Destination: Hashable {
         case .automations(let id): id
         case .teamHome(let id): id
         case .home: nil
-        case .inbox, .myIssues, .search, .cycle, .project, .view, .label, .settings, .drafts, .initiatives, .initiative, .issueList, .user,
-             .documents, .document, .automation, .customers, .customer, .releases, .pipeline, .release, .reviews, .linearFeed, .agentWork, .activity, .agentActivity, .pulse, .dashboard: nil
+        case .inbox, .myIssues, .search, .cycle, .project, .view, .newView, .label, .settings, .drafts, .initiatives, .initiative, .issueList, .user,
+             .documents, .document, .automation, .customers, .customer, .releases, .pipeline, .release, .reviews, .agentWork, .activity, .agentActivity, .pulse, .dashboard: nil
         }
     }
 }
@@ -257,6 +256,8 @@ final class AppModel {
                 projectUI.showDeleted = false
                 openProjectTab(nil)
             }
+            if case .document(let id) = destination { workspace.summon(.document(id)) }
+            if case .newView(let team) = destination { prepareViewDraft(team: team) }
             InsightsUI.shared.navigated(self)
         }
     }
@@ -326,8 +327,10 @@ final class AppModel {
     var displayPanelOpen = false
     /// True when driven by the automation channel: no focus grabs, no persisted view options.
     static let automated = ProcessInfo.processInfo.environment["TANGENT_AUTOMATION_PORT"] != nil
-    var focusedIssueId: String?           // keyboard cursor in the list
-    var openIssueId: String?              // issue shown in the detail view
+    /// The keyboard cursor in the list: what Return would open next.
+    var focusedIssueId: String? { didSet { if let id = focusedIssueId, id != oldValue { sync.prefetch([.issue(id)]) } } }
+    /// The issue shown in the detail view. Its text comes into memory before the view draws.
+    var openIssueId: String? { didSet { if let id = openIssueId, id != oldValue { workspace.summon(.issue(id)) } } }
     #if os(macOS)
     var propertyAnchor: CGRect?
     var customDueDate = false
@@ -372,11 +375,12 @@ final class AppModel {
         let path = ProcessInfo.processInfo.environment["TANGENT_REPLICA"] ?? dir.appendingPathComponent("replica.db").path
         let store = (try? LocalStore(path: path)) ?? (try! LocalStore.inMemory())
         workspace = Workspace(store: store)
-        sync = SyncEngine(workspace: workspace)
+        sync = SyncEngine(workspace: workspace, session: SyncEngine.plainSession)
         accounts = Self.makeAccountBook()
         pushDevices = Self.makePushDevices()
         composerAutosave = ComposerAutosave(workspace: workspace)
         flushComposerWhenLeaving()
+        boardUI.onHover = { [weak self] in self?.sync.prefetch([.issue($0)]) }
         // People, then installed agents (mentioning an agent starts a session, AgentSessionViews.swift).
         MarkdownEditorController.people = { [weak self] in (self?.workspace.sortedUsers ?? []) + (self?.workspace.mentionableAgents ?? []) }
         MarkdownEditorController.emoji = { [weak self] q in self?.workspace.emojiChoices(matching: q) ?? [] }
@@ -403,6 +407,9 @@ final class AppModel {
             return try await self.sync.richEmbed(url, refresh: refresh)
         }
         installEditorBlocks()
+        #if os(macOS)
+        if !Self.automated { RetiredLinearCopies.forget(&accounts) }
+        #endif
         if let config = Self.envConfig() {
             accounts.add(config)
         }
@@ -612,6 +619,7 @@ final class AppModel {
         projectUI.viewTab = nil
         projectUI.filter = ProjectFilter()
         projectUI.pendingPin = nil
+        ViewEditorUI.shared.reset()
         projectUI.selection = []; labelUI.selection = []; labelUI.editing = nil; labelUI.teamTab = [:]; labelUI.usage = [:]
         slack = SlackState(); integrationDirectory = IntegrationDirectoryState(); tmetric.reset()
         AccountUI.shared.reset()
@@ -685,7 +693,11 @@ final class AppModel {
             // `tangent://review/<owner>/<repo>/<n>`: a pull request in Reviews (REV-21).
             if url.host == "review", let (repo, n) = ReviewsAPI.parsePullURL(url) { openReview(repo: repo, number: n); return }
             // `tangent://comment/<id>` (a comment's "Copy link", CommentsViews.swift).
-            if url.host == "comment", workspace.comments[id] != nil { openComment(id); return }
+            if url.host == "comment" {
+                if workspace.comment(id) != nil { openComment(id); return }
+                Task { if await sync.locate(comment: id) != nil { openComment(id) } else { linkNotice = "This comment was deleted, or you can’t see it." } }
+                return
+            }
         }
         if openListLink(url) { return }
         // `tangent://connect?server=…&token=…`, or `…&signin=google|email` from a launched
@@ -722,9 +734,6 @@ final class AppModel {
         sync.disconnect()
         resetAccountState()
         AccountUI.shared.reset()  // the next sign-in opens the default home again (PREF-01)
-        #if os(macOS)
-        if let id = accounts.activeId { LinearFeedPage.vault.removeToken(for: id) }
-        #endif
         let next = accounts.activeId.flatMap { accounts.remove($0) }
         if let next {
             destination = .myIssues
@@ -775,7 +784,10 @@ final class AppModel {
             return f
         }()
         case .project: IssueFilter()
+        // A view of projects lists no issues.
+        case _ where showsProjectView: IssueFilter(teamId: "-")
         case .view(let id): IssueFilter(teamId: workspace.views[id]?.teamId)
+        case .newView: IssueFilter(teamId: ViewEditorUI.shared.draft.scopeTeamId)
         case .label: IssueFilter()
         case .issueList(let ids): { var f = IssueFilter(); f.onlyIssueIds = ids.split(separator: ",").map(String.init); f.includesTriage = true; return f }()
         // An agent's page lists what is delegated to it (people stay assignees, AI-42).
@@ -803,27 +815,29 @@ final class AppModel {
         case .cycle(let id): workspace.cycles[id]?.displayName ?? "Cycle"
         case .project(let id): workspace.projects[id]?.name ?? "Project"
         case .view(let id): workspace.views[id]?.name ?? "View"
+        case .newView: "New view"
         case .label(let id): workspace.labels[id].map(workspace.labelPath) ?? "Label"
         case .settings(.labels): "Labels"
         case .settings(.teams): "Teams"
         case .settings(.team(let id)): workspace.teams[id]?.name ?? "Team"
         case .settings(.members): "Members"
-        case .settings(.integrations): "Integrations"
+        case .settings(.integrations): "Connectors"
+        case .settings(.services): "Other services"
+        case .settings(.advanced): "Advanced"
         case .settings(.preferences): "Preferences"
         case .settings(.account): "Profile"
-        case .settings(.security): "Security & access"
-        case .settings(.workspaceSecurity): "Security"
-        case .settings(.identity): "Identity"
+        case .settings(.security): "Security"
+        case .settings(.workspaceSecurity): "Allowed addresses"
+        case .settings(.identity): "Sign-in and domains"
         case .settings(.auditLog): "Audit log"
-        case .settings(.api): "API"
+        case .settings(.api): "API keys"
         case .settings(.templates): "Templates"
         case .settings(.emoji): "Emoji"
-        case .settings(.ai): "AI"
+        case .settings(.agent), .settings(.agentPersonal): "Tangent Agent"
+        case .settings(.ai): "Models and limits"
         case .settings(.usage): "Usage"
-        case .settings(.agent): "Agent"
-        case .settings(.agentPersonal): "Agent personalization"
-        case .settings(.imports): "Import / Export"
-        case .settings(.workspace): "Workspace"
+        case .settings(.imports): "Data"
+        case .settings(.workspace): "General"
         case .settings(.notifications): "Notifications"
         case .drafts: "Drafts"
         case .initiatives: "Initiatives"
@@ -845,12 +859,11 @@ final class AppModel {
         case .settings(.projects): "Projects"
         case .settings(.releases): "Releases"
         case .settings(.asks): "Asks"
-        case .settings(.codeReviews): "Code & reviews"
+        case .settings(.codeReviews): "Commit signing"
         case .settings(.mcpConnectors): "MCP connectors"
         case .releases: "Releases"
         case .pipeline(let id): workspace.releasePipelines[id]?.name ?? "Pipeline"
         case .release(let id): workspace.releases[id]?.name ?? "Release"
-        case .linearFeed: "Linear"
         case .agentWork: "Agent work"
         case .activity: "Agent activity"
         case .agentActivity(let id): workspace.agent(id)?.name ?? "Agent activity"
@@ -886,6 +899,7 @@ final class AppModel {
         case .cycle(let id): "cycle/\(id)"
         case .project(let id): projectViewId.map { "project/\(id)/view/\($0)" } ?? "project/\(id)"
         case .view(let id): "view/\(id)"
+        case .newView: "view/new"
         case .label(let id): "label/\(id)"
         case .issueList: "list"
         case .user(let id): "user/\(id)"
@@ -908,9 +922,16 @@ final class AppModel {
     /// Mine for this view, else the workspace default (a saved view's own display, or the
     /// page's shared default), else the built-in default (VIEW-42, VIEW-43).
     var display: DisplayOptions {
-        get { workspace.display(for: viewKey, builtIn: defaultDisplay(viewKey)) }
+        get {
+            if case .newView = destination { return ViewEditorUI.shared.draft.issueDisplay }
+            return workspace.display(for: viewKey, builtIn: defaultDisplay(viewKey))
+        }
         // Matching what everyone starts with again drops my own copy.
-        set { workspace.setPersonalDisplay(viewKey, newValue == (workspace.workspaceDisplay(viewKey) ?? defaultDisplay(viewKey)) ? nil : newValue) }
+        set {
+            if case .newView = destination { ViewEditorUI.shared.draft.issueDisplay = newValue; return }
+            guard !showsProjectView else { return }  // its options are the project list's
+            workspace.setPersonalDisplay(viewKey, newValue == (workspace.workspaceDisplay(viewKey) ?? defaultDisplay(viewKey)) ? nil : newValue)
+        }
     }
 
     /// Whether my display options for this view differ from what everyone starts with.
@@ -926,9 +947,16 @@ final class AppModel {
     func saveDisplayAsDefault() { workspace.saveDisplayAsDefault(viewKey, display) }
 
     var viewFilter: ViewFilter {
-        get { viewFilters[viewKey] ?? savedFilter ?? ViewFilter() }
+        get {
+            if case .newView = destination { return ViewEditorUI.shared.draft.issueFilter }
+            return viewFilters[viewKey] ?? savedFilter ?? ViewFilter()
+        }
         // An empty group just added in the builder must survive, so only a bare filter counts as none.
-        set { viewFilters[viewKey] = newValue.conditions.isEmpty && newValue.groups.isEmpty && savedFilter == nil ? nil : newValue }
+        set {
+            if case .newView = destination { ViewEditorUI.shared.draft.issueFilter = newValue; return }
+            guard !showsProjectView else { return }
+            viewFilters[viewKey] = newValue.conditions.isEmpty && newValue.groups.isEmpty && savedFilter == nil ? nil : newValue
+        }
     }
 
     /// The project's issues, filtered to one milestone (milestone rows on the overview).
@@ -943,7 +971,7 @@ final class AppModel {
     // MARK: Saved views
 
     private var openView: SavedView? {
-        if case .view(let id) = destination { return workspace.views[id] }
+        if case .view(let id) = destination { return workspace.views[id].flatMap { $0.kind == .issues ? $0 : nil } }
         // A project's view tab.
         if case .project(let pid) = destination, let vid = projectViewId, let v = workspace.views[vid], v.projectId == pid { return v }
         return nil
@@ -1252,23 +1280,11 @@ final class AppModel {
         // (MEM-13, PlaceAccess.swift). Before my own row loads the page opens as asked and
         // `recheckPlaceAccess` decides once it arrives.
         if MemberRules.access(d.place.place, settingsPage: d.place.settingsPage, me: workspace.me) == .redirect { go(fallback(for: d)); return }
-        // A project's view tab and a project-list view open on their pages.
+        // A project's, initiative's or initiatives page's own view opens there; every other view
+        // has a page of its own.
         if case .view(let id) = d, let v = workspace.views[id] {
             if let pid = v.projectId { go(.project(pid)); projectTab = .issues; projectViewId = id; return }
             if v.kind == .projects, let iid = v.initiativeId { go(.initiative(iid)); InitiativeTreeUI.shared.tab[iid] = id; return }
-            if v.kind == .projects {
-                let team = (v.pinned || v.isPersonalTeamTab) ? v.teamId : nil
-                go(.projects(team))
-                guard destination == .projects(team) else { return }
-                projectUI.latestUpdate = nil
-                // Open the saved results even if the previous page showed
-                // deleted projects or had a temporary filter applied.
-                projectUI.showDeleted = false
-                projectUI.period = nil
-                projectUI.filter = ProjectFilter()
-                openProjectTab(id)
-                return
-            }
             if v.kind == .initiatives { go(.initiatives); InitiativeViewUI.shared.open(id, in: workspace); return }
         }
         guard d != destination || openIssueId != nil else { return }
@@ -1282,6 +1298,9 @@ final class AppModel {
         focusedCommentId = nil
         boardUI.reset()
         syncMyActivity()
+        #if os(macOS)
+        if let place = d.recentPlace { workspace.recents.record(place) }  // "Recently viewed" (macOS/RecentlyViewed.swift)
+        #endif
     }
 
     func setMyTab(_ tab: MyIssuesTab) {

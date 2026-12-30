@@ -388,6 +388,47 @@ pub(crate) fn scope_holds(tx: &rusqlite::Connection, view: &Json, issue: &Json) 
     Ok(triage.as_deref() != Some("triage"))
 }
 
+/// Everything the filter evaluator may look at, as `access` sees it. Archived and trashed issues
+/// are left out: no view lists them.
+pub(crate) fn view_entities(c: &rusqlite::Connection, access: &crate::access::Access) -> rusqlite::Result<Json> {
+    let mut entities = Map::new();
+    entities.insert("issues".into(), Json::Array(crate::access::rows_for(c, access, &schema::ISSUES, "WHERE trashed_at IS NULL AND archived_at IS NULL", [])?));
+    for entity in [
+        &schema::WORKFLOW_STATES,
+        &schema::ISSUE_RELATIONS,
+        &schema::ATTACHMENTS,
+        &schema::TEAMS,
+        &schema::TEAM_MEMBERS,
+        &schema::ISSUE_SUBSCRIPTIONS,
+        &schema::LABELS,
+        &schema::PROJECTS,
+        &schema::PROJECT_LABELS,
+        &schema::CYCLES,
+        &crate::customers::CUSTOMER_REQUESTS,
+        &crate::customers::CUSTOMERS,
+        &crate::releases::ISSUE_RELEASES,
+        &crate::releases::RELEASES,
+    ] {
+        entities.insert(entity.name.into(), Json::Array(crate::access::rows_for(c, access, entity, "", [])?));
+    }
+    Ok(Json::Object(entities))
+}
+
+/// The issues a saved view lists for whoever holds `access`, last changed first.
+pub(crate) fn listed_issues(c: &rusqlite::Connection, access: &crate::access::Access, view: &Json, viewer: Option<&str>, now_ms: i64) -> Result<Vec<Json>, String> {
+    let filter = ViewFilter::parse(view.get("filters").unwrap_or(&json!({})))?;
+    let snap = Snapshot::from_entities(&view_entities(c, access).map_err(|e| e.to_string())?, viewer);
+    let mut out = vec![];
+    for id in snap.matching(&filter, now_ms, &jiff::tz::TimeZone::UTC) {
+        let Some(issue) = snap.issue(&id) else { continue };
+        if scope_holds(c, view, issue).map_err(|e| e.to_string())? {
+            out.push(issue.clone());
+        }
+    }
+    out.sort_by(|a, b| b["updated_at"].as_str().cmp(&a["updated_at"].as_str()).then_with(|| a["id"].as_str().cmp(&b["id"].as_str())));
+    Ok(out)
+}
+
 fn set_issue(entities: &mut Json, id: &str, row: &Json) {
     if let Some(list) = entities.get_mut("issues").and_then(Json::as_array_mut)
         && let Some(slot) = list.iter_mut().find(|i| i["id"].as_str() == Some(id))

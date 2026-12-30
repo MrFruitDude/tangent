@@ -182,6 +182,25 @@ struct DocumentPage: View {
     static let commentEditor = "document-comment"
 
     var body: some View {
+        // The editor exists only with the page's text in it: it saves what it holds.
+        Group {
+            if let d = app.workspace.documents[documentId], !app.workspace.hasDetail(.document(documentId)) {
+                VStack(alignment: .leading, spacing: 22) {
+                    Text(d.title.isEmpty ? "Untitled" : d.title).font(.inter(compact ? 24 : 30, .semibold)).foregroundStyle(Color.cText)
+                    DetailPlaceholder(ref: .document(d.id), lines: 5)
+                    Spacer(minLength: 0)
+                }
+                .padding(.horizontal, compact ? 18 : 64).padding(.vertical, compact ? 38 : 48)
+                .frame(maxWidth: 860, alignment: .leading)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+            } else {
+                page
+            }
+        }
+        .holdsDetail(.document(documentId))
+    }
+
+    @ViewBuilder private var page: some View {
         let ws = app.workspace
         if let d = ws.documents[documentId] {
             let editable = ws.canEditDocument(d.id)
@@ -282,7 +301,7 @@ struct DocumentPage: View {
 
     private func save() {
         let ws = app.workspace
-        guard ws.documents[documentId] != nil, ws.canEditDocument(documentId) else { return }
+        guard ws.documents[documentId] != nil, ws.canEditDocument(documentId), sync != nil || ws.hasDetail(.document(documentId)) else { return }
         var s = sync ?? DocumentBodySync(body: ws.documents[documentId]!.body, revision: ws.documents[documentId]!.revision)
         if let out = s.outgoing(text) { ws.saveDocumentBody(documentId, out.body, baseRevision: out.baseRevision) }
         sync = s
@@ -299,7 +318,7 @@ struct DocumentPage: View {
     /// Takes in the page's body as the replica has it now: merged into the editor's unsent text.
     private func takeIn() {
         let ws = app.workspace
-        guard let d = ws.documents[documentId] else { return }
+        guard let d = ws.documents[documentId], !d.isTextMissing else { return }
         var s = sync ?? DocumentBodySync(body: d.body, revision: d.revision)
         if let merged = s.incoming(body: d.body, revision: d.revision, pending: ws.hasPendingBody(d.id), editor: text) { text = merged }
         sync = s
@@ -650,6 +669,9 @@ struct DocumentsSection: View {
     @Environment(AppModel.self) private var app
     let place: DocumentPlace
     var title = "Documents"
+    /// A project's agents can write dozens of pages: the newest few show, the rest on request.
+    private static let short = 5
+    @State private var all = false
     private var canCreate: Bool {
         if case .issue(let id) = place { return app.workspace.issues[id]?.archivedAt == nil }
         if case .project(let id) = place { return app.workspace.projects[id]?.isLive == true }
@@ -662,9 +684,13 @@ struct DocumentsSection: View {
         VStack(alignment: .leading, spacing: 4) {
             let add: (() -> Void)? = docs.isEmpty || !canCreate ? nil : { create() }
             SectionTitle(title: title, action: add)
-            ForEach(docs) { d in DocumentMiniRow(document: d) }
+            let shown = ShortList.shown(docs.count, limit: Self.short, all: all)
+            // Folded, the pages changed last; unfolded, all of them in their own order.
+            ForEach(shown < docs.count ? Array(docs.sorted { $0.updatedAt > $1.updatedAt }.prefix(shown)) : docs) { d in DocumentMiniRow(document: d) }
+            ShowAllButton(total: docs.count, shown: shown, all: $all)
             if docs.isEmpty && canCreate { AddRow(title: "New document", action: create) }
         }
+        .onChange(of: place) { all = false }
     }
 
     private func create() {

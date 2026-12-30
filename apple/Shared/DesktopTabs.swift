@@ -132,6 +132,7 @@ enum LocationCodec {
         case .cycle(let id): ("cycle", id)
         case .project(let id): ("project", id)
         case .view(let id): ("view", id)
+        case .newView(let id): ("newView", id)
         case .label(let id): ("label", id)
         case .settings(let p): ("settings", settings(p))
         case .drafts: ("drafts", nil)
@@ -151,7 +152,6 @@ enum LocationCodec {
         case .release(let id): ("release", id)
         case .teamHome(let id): ("teamHome", id)
         case .home: ("home", nil)
-        case .linearFeed: ("linearFeed", nil)
         case .agentWork: ("agentWork", nil)
         case .activity: ("activity", nil)
         case .agentActivity(let id): ("agentActivity", id)
@@ -174,6 +174,7 @@ enum LocationCodec {
         case ("cycle", let id?): .cycle(id)
         case ("project", let id?): .project(id)
         case ("view", let id?): .view(id)
+        case ("newView", let id): .newView(id)
         case ("label", let id?): .label(id)
         case ("settings", let p?): settingsPage(p).map(Destination.settings)
         case ("drafts", _): .drafts
@@ -193,7 +194,6 @@ enum LocationCodec {
         case ("release", let id?): .release(id)
         case ("teamHome", let id?): .teamHome(id)
         case ("home", _): .home
-        case ("linearFeed", _): .linearFeed
         case ("agentWork", _): .agentWork
         case ("activity", _): .activity
         case ("agentActivity", let id?): .agentActivity(id)
@@ -204,13 +204,13 @@ enum LocationCodec {
         }
     }
 
-    private static let simplePages: [(String, SettingsPage)] = [
+    static let simplePages: [(String, SettingsPage)] = [
         ("teams", .teams), ("members", .members), ("integrations", .integrations), ("preferences", .preferences), ("account", .account),
         ("auditLog", .auditLog), ("labels", .labels), ("api", .api), ("templates", .templates), ("emoji", .emoji), ("ai", .ai), ("usage", .usage),
         ("agent", .agent), ("agentPersonal", .agentPersonal), ("imports", .imports), ("workspace", .workspace), ("notifications", .notifications),
         ("automations", .automations), ("agents", .agents), ("projects", .projects), ("releases", .releases), ("security", .security), ("asks", .asks),
         ("workspaceSecurity", .workspaceSecurity), ("pulse", .pulse), ("identity", .identity), ("codeReviews", .codeReviews),
-        ("mcpConnectors", .mcpConnectors),
+        ("mcpConnectors", .mcpConnectors), ("services", .services), ("advanced", .advanced),
     ]
 
     private static func settings(_ p: SettingsPage) -> String {

@@ -46,10 +46,8 @@ extension Automation {
             return DesktopContextMenu.active == nil ? "no menu" : "ok"
         case "context-info":
             guard let menus = DesktopContextMenu.active else { return "closed" }
-            return menus.panels.map { panel in
-                let selected = panel.selected.map { panel.items[$0].title } ?? "-"
-                return "\(Int(panel.frame.width))x\(Int(panel.frame.height)) \(selected)"
-            }.joined(separator: "|")
+            // The lit row of each level; `menus info` has sizes and rows.
+            return menus.panels.map { panel in panel.selected.map { panel.items[$0].title } ?? "-" }.joined(separator: "|")
         case "sidebar-menu":
             // Inspect the actual AppKit menu for the hit view, without opening a
             // tracking loop or posting mouse events to the system.

@@ -93,7 +93,9 @@ private struct IssuePeek: View {
                 }
                 Rectangle().fill(Color.cSeparator).frame(height: Tokens.hairline)
                 if issue.archivedAt != nil { ArchiveReadStatus(request: .issues([issue.id])) }
-                if issue.description.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                if issue.isTextMissing, issue.archivedAt == nil {
+                    DetailPlaceholder(ref: .issue(issue.id))
+                } else if issue.description.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                     if !issue.isArchiveReference { Text("No description").font(.inter(13)).foregroundStyle(Color.cText3) }
                 } else {
                     MarkdownEditor(text: .constant(issue.description), placeholder: "", size: 13.5, editable: false)
@@ -111,6 +113,7 @@ private struct IssuePeek: View {
             }
             .padding(16)
         }
+        .holdsDetail(.issue(issue.id))
     }
 }
 
