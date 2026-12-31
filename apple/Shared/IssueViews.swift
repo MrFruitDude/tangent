@@ -598,7 +598,7 @@ struct IssueDetailView: View {
         let status = propertyRow("Status", sidebar) { StatusMenu(teamId: issue.teamId, stateId: issue.stateId) { ws.setState([issue.id], $0) } }
         let priority = propertyRow("Priority", sidebar) { PriorityMenu(priority: issue.priority) { ws.setPriority([issue.id], $0) } }
         let assignee = propertyRow("Assignee", sidebar) { AssigneeMenu(assigneeId: issue.assigneeId, teamId: issue.teamId, pendingEmail: issue.pendingAssigneeEmail, inviteTarget: .issues([issue.id]),
-                                                     agents: ws.assignableAgents(issues: [issue.id]), delegateId: issue.delegateId,
+                                                     agents: ws.assignableAgents(issues: [issue.id]), delegateId: issue.delegateId,  // own agents: the Delegate row
                                                      onDelegate: { ws.setDelegate([issue.id], to: $0) },
                                                      delegateShownElsewhere: DelegateMenu.shows(ws, issue),
                                                      suggested: TriageSuggestionsUI.available(ws, issue: issue.id) ? TriageSuggestionsModel.shared.issueHints(issue.id, "assignee") : []) { ws.setAssignee([issue.id], $0) } }

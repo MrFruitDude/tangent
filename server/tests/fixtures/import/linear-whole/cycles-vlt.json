@@ -1,0 +1,13 @@
+{
+ "data": {
+  "team": {
+   "cycles": {
+    "nodes": [],
+    "pageInfo": {
+     "hasNextPage": false,
+     "endCursor": null
+    }
+   }
+  }
+ }
+}

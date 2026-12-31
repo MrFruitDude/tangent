@@ -21,8 +21,11 @@ public struct AgentIdentity: Record {
     public var machine: String?
     /// The agent that started it (same owner).
     public var parentId: String?
-    /// False for the stand-in of agents that never introduced themselves.
+    /// False when it chose no name: numbered by the server ("Robin's agent #7"), or the stand-in
+    /// for agents nobody can tell apart.
     public var introduced: Bool
+    /// Numbered: one agent of its own, still without a name.
+    public var isNumbered: Bool { !introduced && avatar != nil }
     public var createdAt: Date
 
     public init?(row: Row) {
@@ -59,6 +62,8 @@ public struct Author: Hashable, Sendable {
     public var userId: String?
     /// The person an agent works for.
     public var owner: String?
+    /// Its name is only a number that already says whose it is: "Robin's agent #7".
+    public var isNumbered = false
 
     /// What an agent's activity is asked for by (`AgentActivityEntry.who`). Nil for people.
     public var who: String? { isAgent ? agentId ?? userId : nil }
@@ -66,9 +71,9 @@ public struct Author: Hashable, Sendable {
     static let plainColor = "#6B6F76"
 
     /// "Robin's agent", or "Agent" when its person isn't known here.
-    public var kindTitle: String { owner.map { "\($0)'s agent" } ?? "Agent" }
+    public var kindTitle: String { isNumbered ? "No name yet" : owner.map { "\($0)'s agent" } ?? "Agent" }
     /// For plain text, where no avatar or label tells agents from people: "Harbor (Robin's agent)".
-    public var signature: String { isAgent ? "\(name) (\(owner.map { "\($0)'s agent" } ?? "agent"))" : name }
+    public var signature: String { isNumbered ? name : isAgent ? "\(name) (\(owner.map { "\($0)'s agent" } ?? "agent"))" : name }
 }
 
 extension Workspace {
@@ -81,7 +86,7 @@ extension Workspace {
             // Guests don't get profiles: they see that an agent wrote it, not which one.
             let name = identity?.name ?? "An agent"
             return Author(name: name, initials: identity.map { Self.initials($0.name) } ?? "A", color: identity?.color ?? Author.plainColor, avatar: identity?.avatar,
-                          isAgent: true, agentId: agent, userId: user, owner: person?.name)
+                          isAgent: true, agentId: agent, userId: user, owner: person?.name, isNumbered: identity?.isNumbered == true)
         }
         guard let person else { return nil }
         return Author(name: person.name, initials: person.initials, color: person.color, isAgent: person.isAgent, userId: user,

@@ -128,6 +128,9 @@ pub struct Access {
     pub discover: HashSet<String>,
     /// Whether some team is hidden from this caller.
     hidden: bool,
+    /// Only what belongs to `teams` or to the whole workspace ([`Access::narrowed`]): what reaches
+    /// the person by name, such as a page of their own or an issue shared with them, doesn't count.
+    limited: bool,
     /// Initiatives led by a private team (initiative id → that team), so an initiative's
     /// `parent_id` can be hidden from people who can't see its parent (`redact`).
     private_leads: HashMap<String, String>,
@@ -136,7 +139,7 @@ pub struct Access {
 impl Access {
     /// The server itself (webhook payloads, seeding): sees everything.
     pub fn server() -> Self {
-        Access { user: None, guest: false, admin: true, teams: HashSet::new(), owned: HashSet::new(), discover: HashSet::new(), hidden: false, private_leads: HashMap::new() }
+        Access { user: None, guest: false, admin: true, teams: HashSet::new(), owned: HashSet::new(), discover: HashSet::new(), hidden: false, limited: false, private_leads: HashMap::new() }
     }
 
     /// A signed-in person. Unknown or suspended people are treated as guests of no team.
@@ -181,7 +184,7 @@ impl Access {
                     teams,
                     owned: HashSet::new(),
                     discover: HashSet::new(),
-                    private_leads: private_leads(conn)?,
+                    limited: false, private_leads: private_leads(conn)?,
                 });
             }
             return Ok(Access::server());
@@ -196,7 +199,7 @@ impl Access {
             hidden: (teams.len() as i64) < total,
             teams,
             owned: crate::teams::owned_teams(conn, user)?,
-            private_leads: private_leads(conn)?,
+            limited: false, private_leads: private_leads(conn)?,
             discover: crate::subteams::discoverable(conn, user)?,
         })
     }
@@ -205,7 +208,7 @@ impl Access {
     pub fn outsider(conn: &Connection) -> rusqlite::Result<Self> {
         let teams = visible_team_ids(conn, "")?;
         let total: i64 = conn.query_row("SELECT COUNT(*) FROM teams", [], |r| r.get(0))?;
-        Ok(Access { user: None, guest: false, admin: false, hidden: (teams.len() as i64) < total, teams, owned: HashSet::new(), discover: HashSet::new(), private_leads: private_leads(conn)? })
+        Ok(Access { user: None, guest: false, admin: false, hidden: (teams.len() as i64) < total, teams, owned: HashSet::new(), discover: HashSet::new(), limited: false, private_leads: private_leads(conn)? })
     }
 
     /// An outsider who also sees `team` (a team's webhook).
@@ -218,13 +221,19 @@ impl Access {
         Ok(a)
     }
 
-    /// This access limited to `teams` (a team-limited API key): only those teams, and no admin
-    /// view of other teams' rows.
+    /// This access limited to `teams` (a team-limited API key or connection, an automation's
+    /// teams): only those teams, no admin view of other teams' rows, and nothing that is the
+    /// person's own or shared with them alone.
     pub fn narrowed(&self, teams: &HashSet<String>) -> Self {
         let mine: HashSet<String> = if self.sees_all() { teams.clone() } else { self.teams.intersection(teams).cloned().collect() };
         let owned = self.owned.intersection(&mine).cloned().collect();
         let discover = self.discover.intersection(teams).cloned().collect();
-        Access { user: self.user.clone(), guest: self.guest, admin: false, teams: mine, owned, discover, hidden: true, private_leads: self.private_leads.clone() }
+        Access { user: self.user.clone(), guest: self.guest, admin: false, teams: mine, owned, discover, hidden: true, limited: true, private_leads: self.private_leads.clone() }
+    }
+
+    /// Whether this is limited to some teams, and so not all that its person sees.
+    pub fn is_limited(&self) -> bool {
+        self.limited
     }
 
     /// Nothing is hidden from this caller, so filtering can be skipped.
@@ -242,7 +251,8 @@ impl Access {
             if self.user.is_none() && self.admin {
                 return true;
             }
-            return self.user.as_ref().is_some_and(|u| users.contains(u)) || base.as_deref().is_some_and(|b| self.sees(b));
+            let by_name = !self.limited && self.user.as_ref().is_some_and(|u| users.contains(u));
+            return by_name || base.as_deref().is_some_and(|b| self.sees(b));
         }
         if self.sees_all() {
             return true;
@@ -326,6 +336,10 @@ impl Access {
                 repos.retain(|r| !r["private"].as_bool().unwrap_or(false));
             }
             return row;
+        }
+        // Guests don't learn which agents work here (agent_identity.rs), so not from an issue either.
+        if entity == "issues" && self.guest && row[crate::agent_delegate::FIELD].is_string() {
+            row[crate::agent_delegate::FIELD] = Json::Null;
         }
         if self.sees_all() {
             return row;
@@ -1038,6 +1052,7 @@ pub(crate) fn after_write(tx: &Transaction<'_>, ctx: &mut Ctx<'_>, m: &Mutation,
                 // After the people who lost the team dropped its rows.
                 if now {
                     crate::agent_teams::drop_outsiders(tx, ctx, &m.id, m.mutation_id.as_deref())?;
+                    crate::agent_delegate::drop_outsiders(tx, ctx, &m.id, m.mutation_id.as_deref())?;
                 }
             }
             // Deleting or restoring a team hides or shows its issues to everyone (teams.rs).
@@ -1092,6 +1107,7 @@ pub(crate) fn after_write(tx: &Transaction<'_>, ctx: &mut Ctx<'_>, m: &Mutation,
             resync_users(tx, ctx, vec![(user, then, now)])?;
             if lost {
                 crate::agent_teams::drop_outsiders(tx, ctx, &team, m.mutation_id.as_deref())?;
+                crate::agent_delegate::drop_outsiders(tx, ctx, &team, m.mutation_id.as_deref())?;
             }
         }
         "issues" => {

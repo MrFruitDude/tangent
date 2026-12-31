@@ -9,7 +9,9 @@
      "email": "eve@example.com",
      "admin": true,
      "owner": true,
-     "guest": false
+     "guest": false,
+     "active": true,
+     "app": false
     },
     {
      "id": "u-gus",
@@ -18,7 +20,9 @@
      "email": "gus@example.com",
      "admin": false,
      "owner": false,
-     "guest": true
+     "guest": true,
+     "active": true,
+     "app": false
     }
    ],
    "pageInfo": {

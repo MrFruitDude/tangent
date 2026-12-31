@@ -126,7 +126,7 @@ pub fn generic(text: &str, name: Option<&str>) -> Result<Bundle, String> {
         };
         let assignee = row.get(&["assignee"]).map(|a| {
             let email = crate::auth::normalize_email(&a);
-            b.add_person(Person { role: None, id: a.to_lowercase(), name: if email.is_some() { a.split('@').next().unwrap_or(&a).to_string() } else { a.clone() }, email, handle: None });
+            b.add_person(Person { role: None, inactive: false, id: a.to_lowercase(), name: if email.is_some() { a.split('@').next().unwrap_or(&a).to_string() } else { a.clone() }, email, handle: None });
             a.to_lowercase()
         });
         let labels = row.get(&["labels", "label"]).map(|l| l.split(',').map(|s| s.trim().to_string()).filter(|s| !s.is_empty()).collect()).unwrap_or_default();
@@ -229,7 +229,7 @@ pub fn jira(text: &str, site: Option<&str>) -> Result<Bundle, String> {
         let person = |b: &mut Bundle, name_cols: &[&str], id_cols: &[&str]| -> Option<String> {
             let name = row.get(name_cols)?;
             let pid = row.get(id_cols).unwrap_or_else(|| name.to_lowercase());
-            b.add_person(Person { role: None, id: pid.clone(), name, email: None, handle: None });
+            b.add_person(Person { role: None, inactive: false, id: pid.clone(), name, email: None, handle: None });
             Some(pid)
         };
         let assignee = person(&mut b, &["assignee"], &["assignee id"]);
@@ -264,7 +264,7 @@ pub fn jira(text: &str, site: Option<&str>) -> Result<Bundle, String> {
                 match body {
                     Some(body) => {
                         if !author.is_empty() {
-                            b.add_person(Person { role: None, id: author.to_string(), name: author.to_string(), email: None, handle: None });
+                            b.add_person(Person { role: None, inactive: false, id: author.to_string(), name: author.to_string(), email: None, handle: None });
                         }
                         Comment { id: format!("{id}-c{i}"), author: Some(author.to_string()).filter(|a| !a.is_empty()), body: super::jira::wiki_to_markdown(body), created_at: jira_date(date), parent: None }
                     }

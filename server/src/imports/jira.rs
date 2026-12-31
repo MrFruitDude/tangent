@@ -81,7 +81,7 @@ pub async fn fetch(http_store: &crate::Store, input: &Map<String, Json>, actor: 
         }
         let person = |b: &mut Bundle, v: &Json| -> Option<String> {
             let pid = v["accountId"].as_str().or(v["name"].as_str())?.to_string();
-            b.add_person(Person { role: None, id: pid.clone(), name: v["displayName"].as_str().unwrap_or(&pid).to_string(), email: v["emailAddress"].as_str().map(str::to_string), handle: None });
+            b.add_person(Person { role: None, inactive: false, id: pid.clone(), name: v["displayName"].as_str().unwrap_or(&pid).to_string(), email: v["emailAddress"].as_str().map(str::to_string), handle: None });
             Some(pid)
         };
         let assignee = person(&mut b, &f["assignee"]);

@@ -19,6 +19,7 @@ pub async fn fetch(store: &crate::Store, input: &Map<String, Json>) -> Result<Bu
         let p = &m["profile"];
         b.add_person(Person {
             role: None,
+            inactive: false,
             id: m["id"].as_str().unwrap_or_default().to_string(),
             name: p["name"].as_str().unwrap_or("Someone").to_string(),
             email: p["email_address"].as_str().map(str::to_string),

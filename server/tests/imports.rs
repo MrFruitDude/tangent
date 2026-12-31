@@ -13,6 +13,9 @@ use tangent_server::store::{Mutation, read_row};
 use tangent_server::{Store, router_with, schema, seed};
 use tower::ServiceExt;
 
+#[path = "shared/alone.rs"]
+mod alone;
+
 const NOW: &str = "2026-12-01T12:00:00.000Z";
 
 fn fixture_dir(source: &str) -> String {
@@ -31,7 +34,7 @@ async fn recorded(source: &str) -> Recorded {
 }
 
 async fn recorded_with(source: &str, edit: fn(&str, &mut Value)) -> Recorded {
-    let source_is_linear = source == "linear";
+    let source_is_linear = source.starts_with("linear");
     let dir = fixture_dir(source);
     let routes: Vec<Value> = serde_json::from_slice(&std::fs::read(format!("{dir}/routes.json")).unwrap()).unwrap();
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -418,6 +421,9 @@ fn jira_csv_import_is_a_static_copy_with_backlinks() {
 
 #[tokio::test]
 async fn github_import_uses_the_installed_app_and_brings_sub_issues_and_projects() {
+    if alone::again(module_path!(), "github_import_uses_the_installed_app_and_brings_sub_issues_and_projects") {
+        return;
+    }
     let app = app();
     let src = recorded("github").await;
     // The GitHub App covers acme/api (kept by the webhook connector).
@@ -429,7 +435,7 @@ async fn github_import_uses_the_installed_app_and_brings_sub_issues_and_projects
             )
         })
         .unwrap();
-    // SAFETY: this test binary reads these variables only here.
+    // SAFETY: this test has a process of its own.
     unsafe {
         std::env::set_var("TANGENT_GITHUB_APP_ID", "12345");
         std::env::set_var("TANGENT_GITHUB_APP_PRIVATE_KEY_FILE", format!("{}/app-key.pem", fixture_dir("github")));
@@ -2826,4 +2832,284 @@ async fn linear_private_team_tabs_deliver_only_to_the_matched_owner_and_follow_u
             assert_eq!(app.one("SELECT count(*) FROM views WHERE json_extract(display,'$.personalTeamTab')=1"), 0);
         }
     }
+}
+
+// ---- A whole Linear workspace: nothing is lost without a line ------------------------------
+//
+// tests/fixtures/import/linear-whole is a made-up workspace: Operations and Research (public),
+// Vault (private), archived projects, documents of every place, labels nobody uses.
+
+fn initiatives_on(app: &App) {
+    app.store.with_conn(|c| tangent_server::initiatives::set_settings(c, tangent_server::initiatives::Settings { enabled: true, updates_by_anyone: false })).unwrap();
+}
+
+async fn whole(app: &App, team: &str) -> imports::model::Bundle {
+    let src = recorded("linear-whole").await;
+    let i = input(json!({"source":"linear","base_url":src.base,"uploads_url":format!("{}/uploads",src.base),"token":"lin_api_recorded","team":team}));
+    imports::fetch(&app.store, &app.admin, &i).await.unwrap()
+}
+
+/// `kind` of a coverage report: (found, coming or imported, already, reasons with counts).
+fn covered(report: &Value, kind: &str) -> (i64, i64, i64, Vec<(i64, String)>) {
+    let row = report.as_array().unwrap().iter().find(|k| k["kind"] == kind).unwrap_or_else(|| panic!("no {kind} in {report}"));
+    let n = |k: &str| row[k].as_i64().unwrap_or(0);
+    let mut why: Vec<_> = row["left_out"].as_array().unwrap().iter().map(|l| (l["count"].as_i64().unwrap(), l["reason"].as_str().unwrap().to_string())).collect();
+    why.sort();
+    (n("found"), n("coming") + n("imported"), n("already"), why)
+}
+
+/// Every kind adds up, before and after the run.
+fn adds_up(report: &Value) {
+    for row in report.as_array().unwrap() {
+        let left: i64 = row["left_out"].as_array().unwrap().iter().map(|l| l["count"].as_i64().unwrap()).sum();
+        let here = row["coming"].as_i64().or(row["imported"].as_i64()).unwrap() + row["already"].as_i64().unwrap();
+        assert_eq!(row["found"].as_i64().unwrap(), here + left, "{row}");
+        assert!(!row["left_out"].to_string().contains("could not place"), "{row}");
+    }
+}
+
+fn run_whole(app: &App, b: &imports::model::Bundle, options: Value) -> Value {
+    let id = imports::save(&app.store, &app.admin, b).unwrap();
+    adds_up(&imports::review(&app.store, &id, None).unwrap()["coverage"]);
+    let out = imports::run(&app.store, &id, &app.admin, &Options::parse(&input(options)).unwrap()).unwrap_or_else(|e| panic!("run failed: {e:?}"));
+    adds_up(&out["coverage"]);
+    out
+}
+
+const PERSONAL: &str = "Personal documents stay private in Linear";
+const OTHER_TEAM: &str = "They belong to a team you are not importing";
+
+#[tokio::test]
+async fn a_whole_linear_workspace_comes_over_with_its_archive_and_undo_takes_it_back() {
+    let app = app();
+    initiatives_on(&app);
+    let labels_before = app.one("SELECT COUNT(*) FROM labels");
+    let b = whole(&app, "all").await;
+    let text = serde_json::to_string(&b).unwrap();
+    assert!(!text.contains("private notes") && !text.contains("Salary talk") && !text.contains("d-mine."), "personal documents never enter the review");
+    let out = run_whole(&app, &b, json!({"new_team":{"name":"Operations","key":"OPS"}}));
+    let c = &out["coverage"];
+    assert_eq!(covered(c, "issues"), (6, 6, 0, vec![]));
+    assert_eq!(covered(c, "projects"), (4, 4, 0, vec![]));
+    assert_eq!(covered(c, "initiatives"), (2, 2, 0, vec![]));
+    assert_eq!(covered(c, "labels"), (10, 10, 0, vec![]));
+    assert_eq!(covered(c, "relations"), (3, 3, 0, vec![]), "also between two teams that are not the first");
+    assert_eq!(covered(c, "documents"), (14, 11, 0, vec![(1, "They are in Linear’s trash".into()), (2, PERSONAL.into())]));
+    assert_eq!(covered(c, "views"), (9, 7, 0, vec![(1, "Tangent cannot express all of their filters".into()), (1, "Tangent has no view of this kind".into())]));
+
+    // Archived projects: in the archive, with their issues, milestones, updates, text and talk.
+    let project = |name: &str| {
+        let id = app.one(&format!("SELECT id FROM projects WHERE name = '{name}'"));
+        app.store.with_conn(|c| read_row(c, &schema::PROJECTS, id.as_str().unwrap()).unwrap().unwrap())
+    };
+    let old = project("Gateway sunset");
+    assert_eq!(old["archived_at"], "2026-11-01T10:00:00.000Z");
+    assert!(old["auto_archived_at"].is_null());
+    assert_eq!(old["status"], "completed");
+    assert_eq!((old["summary"].clone(), old["description"].clone()), (json!("Switch the old gateway off"), json!("## Why\nNobody uses it any more.")));
+    assert!(project("Quiet nights")["archived_at"].is_null());
+    assert!(project("Thrown away")["archived_at"].is_string() && project("Paper one")["archived_at"].is_string());
+    let old = old["id"].as_str().unwrap();
+    for title in ["Retire the old gateway", "Drain the old queue"] {
+        let i = app.issue(title);
+        assert_eq!(i["project_id"], json!(old), "{title}");
+        assert!(i["archived_at"].is_string());
+    }
+    assert_eq!(app.one(&format!("SELECT name FROM milestones WHERE id = '{}'", app.issue("Retire the old gateway")["milestone_id"].as_str().unwrap())), "Traffic at zero");
+    assert_eq!(app.q(&format!("SELECT body FROM project_updates WHERE project_id = '{old}' ORDER BY body")), vec![vec![json!("All of it moved.")], vec![json!("Half of the traffic moved.")]], "an update removed in Linear stays removed");
+    assert_eq!(app.one(&format!("SELECT body FROM comments WHERE project_id = '{old}'")), "Keep the logs for a year.");
+    assert!(app.one("SELECT archived_at FROM initiatives WHERE name = 'Last year'").is_string());
+    assert_eq!(app.one("SELECT COUNT(*) FROM initiative_updates"), 1);
+    assert_eq!(app.one("SELECT COUNT(*) FROM initiative_projects"), 3);
+    // Archived is archived: a person has to restore the project before changing it.
+    let edit = app.store.mutate(&app.admin, None, &[mm("projects", old, "update", json!({"name": "x"}))]).unwrap_err();
+    assert!(edit.message.contains("Restore the archived project"), "{edit:?}");
+
+    // Documents: each where it belongs.
+    let place = |title: &str| app.q(&format!("SELECT d.location, COALESCE(i.title, p.name, n.name, t.key), c.number FROM documents d LEFT JOIN issues i ON i.id = d.issue_id LEFT JOIN projects p ON p.id = d.project_id
+        LEFT JOIN initiatives n ON n.id = d.initiative_id LEFT JOIN teams t ON t.id = d.team_id LEFT JOIN cycles c ON c.id = d.cycle_id WHERE d.title = '{title}'"));
+    for (title, location, host, cycle) in [
+        ("Gateway notes", "issue", json!("Retire the old gateway"), Value::Null),
+        ("On-call guide", "team", json!("OPS"), Value::Null),
+        ("October plan", "team", json!("OPS"), json!(1)),
+        ("Handbook", "workspace", Value::Null, Value::Null),
+        ("Paging rules", "child", Value::Null, Value::Null),
+        ("Sunset plan", "project", json!("Gateway sunset"), Value::Null),
+        ("Year in review", "initiative", json!("Last year"), Value::Null),
+        ("Untitled", "project", json!("Quiet nights"), Value::Null),
+        ("Method", "issue", json!("Measure latency"), Value::Null),
+        ("Draft of paper one", "project", json!("Paper one"), Value::Null),
+        ("Key ceremony", "team", json!("VLT"), Value::Null),
+    ] {
+        assert_eq!(place(title), vec![vec![json!(location), host, cycle]], "{title}");
+    }
+    assert_eq!(app.one("SELECT p.title FROM documents d JOIN documents p ON p.id = d.parent_id WHERE d.title = 'Paging rules'"), "Handbook");
+    assert_eq!(app.one("SELECT c.body FROM comments c JOIN documents d ON d.id = c.document_id WHERE d.title = 'Gateway notes'"), "Still useful?");
+    // The private team's page reaches its members only, and nobody sees a personal one.
+    let seen = |user: &str| app.store.bootstrap_for(user).unwrap()["entities"]["documents"].to_string();
+    assert!(seen(&app.admin).contains("Key ceremony"));
+    assert!(!seen(&app.member).contains("Key ceremony") && seen(&app.member).contains("Handbook"));
+    assert_eq!(app.one("SELECT COUNT(*) FROM documents WHERE title IN ('My private notes','Salary talk','Deleted page')"), 0);
+    assert!(out["warnings"].as_array().unwrap().iter().any(|w| w.as_str().unwrap().starts_with("1 archived document becomes")), "{}", out["warnings"]);
+
+    // Labels: the workspace's stay the workspace's, with groups, colors and retirement.
+    let label = |name: &str| app.q(&format!("SELECT l.team_id IS NULL, l.is_group, l.exclusive, l.archived_at IS NOT NULL, g.name, l.color FROM labels l LEFT JOIN labels g ON g.id = l.parent_id WHERE l.name = '{name}'"));
+    assert_eq!(label("Bug"), vec![vec![json!(1), json!(0), json!(0), json!(0), Value::Null, json!("#EB5757")]], "one label for all teams");
+    assert_eq!(label("Size")[0][1..3], [json!(1), json!(1)]);
+    assert_eq!(label("Area")[0][1..3], [json!(1), json!(0)], "a group without labels");
+    assert_eq!((label("Small")[0][4].clone(), label("Large")[0][4].clone()), (json!("Size"), json!("Size")));
+    assert_eq!(label("Legacy")[0][3], 1, "retired in Linear, archived here");
+    assert_eq!(app.label_names(&app.issue("Retire the old gateway")), vec!["Imported", "Legacy"]);
+    assert_eq!(label("On call")[0][0], 0, "a team's label stays with its team");
+    assert_eq!(label("Estimate (imported)").len(), 1, "a name Tangent reserves");
+    let filter = |name: &str| -> Value { serde_json::from_str(app.one(&format!("SELECT filters FROM views WHERE name = '{name}'")).as_str().unwrap()).unwrap() };
+    let id = |name: &str| app.one(&format!("SELECT id FROM labels WHERE name = '{name}'"));
+    assert_eq!(filter("Gateway work")["conditions"], json!([{"field":"project","op":"in","values":[old]}]));
+    assert_eq!(filter("Chores")["conditions"], json!([{"field":"label","op":"in","values":[id("Chore")]}]));
+    assert_eq!(filter("All of it")["conditions"], json!([]));
+    assert_eq!(filter("Anything sized")["conditions"], json!([{"field":"label","op":"in","values":[id("Small"),id("Large")]}]));
+    assert_eq!(filter("Projects under way")["conditions"], json!([{"field":"projectStatus","op":"in","values":["started"]}]));
+    assert_eq!(filter("Every bug")["conditions"][0], json!({"field":"label","op":"in","values":[id("Bug")]}));
+    assert_eq!(app.one("SELECT COUNT(*) FROM notifications"), 0, "imports notify nobody");
+
+    imports::undo(&app.store, out["id"].as_str().unwrap(), &app.admin).unwrap();
+    for table in ["projects", "milestones", "project_updates", "documents", "initiatives", "initiative_updates", "cycles", "issue_relations"] {
+        assert_eq!(app.one(&format!("SELECT COUNT(*) FROM {table}")), 0, "{table} after undo");
+    }
+    assert_eq!(app.one("SELECT COUNT(*) FROM labels"), labels_before);
+    assert_eq!(app.one("SELECT COUNT(*) FROM issues"), 1, "only the work that was there");
+}
+
+#[tokio::test]
+async fn one_linear_team_brings_its_own_documents_and_counts_what_stays() {
+    let app = app();
+    initiatives_on(&app);
+    let b = whole(&app, "OPS").await;
+    let id = imports::save(&app.store, &app.admin, &b).unwrap();
+    let c = imports::review(&app.store, &id, None).unwrap()["coverage"].clone();
+    let documents = (14, 8, 0, vec![(1, "They are in Linear’s trash".to_string()), (2, PERSONAL.to_string()), (3, OTHER_TEAM.to_string())]);
+    assert_eq!(covered(&c, "documents"), documents);
+    assert_eq!(covered(&c, "labels"), (9, 9, 0, vec![]));
+    assert_eq!(covered(&c, "relations"), (2, 0, 0, vec![(2, "The other issue belongs to a team you are not importing".into())]));
+    let views = covered(&c, "views");
+    assert_eq!((views.0, views.1), (9, 5));
+    assert!(views.3.contains(&(1, "They belong to the whole workspace. Select all teams to bring them".into())) && views.3.contains(&(1, OTHER_TEAM.into())), "{views:?}");
+    let out = run_whole(&app, &b, json!({"new_team":{"name":"Operations","key":"OPS"}}));
+    assert_eq!(covered(&out["coverage"], "documents"), documents);
+    assert_eq!(app.one("SELECT COUNT(*) FROM documents WHERE title IN ('Method','Draft of paper one','Key ceremony')"), 0);
+    assert_eq!(app.one("SELECT location FROM documents WHERE title = 'Handbook'"), "workspace");
+    // For one team, every label is that team's: other teams' pickers stay as they were.
+    assert_eq!(app.one("SELECT COUNT(*) FROM labels WHERE team_id IS NULL AND name IN ('Bug','Chore','Size','Area')"), 0);
+    assert_eq!(app.one("SELECT COUNT(*) FROM labels l JOIN teams t ON t.id = l.team_id WHERE t.key = 'OPS' AND l.name IN ('Bug','Chore','Size','Small','Large','Area','Legacy','On call')"), 8);
+}
+
+#[tokio::test]
+async fn a_second_linear_import_adds_what_the_first_left_out_and_only_that() {
+    let app = app();
+    initiatives_on(&app);
+    let full = whole(&app, "OPS, LAB").await;
+    // What the importer used to bring: no archived projects, no pages on issues, teams or the
+    // workspace, labels only where an issue carries them, and the views that need any of these.
+    let mut first = full.clone();
+    first.docs.retain(|d| d.project.as_deref() == Some("p-live"));
+    first.projects.retain(|p| p.archived_at.is_none());
+    first.initiatives.retain(|i| i.archived_at.is_none());
+    first.labels.clear();
+    first.views.retain(|v| v.id == "v-all");
+    first.more_teams[0].projects.clear();
+    first.more_teams[0].labels.clear();
+    let one = imports::save(&app.store, &app.admin, &first).unwrap();
+    let new = Options::parse(&input(json!({"new_team":{"name":"Operations","key":"OPS"}}))).unwrap();
+    imports::run(&app.store, &one, &app.admin, &new).unwrap();
+    assert!(app.issue("Drain the old queue")["project_id"].is_null());
+    let counts = |app: &App| ["issues", "comments", "documents", "projects", "labels", "views", "initiatives", "initiative_projects", "issue_relations", "teams", "cycles", "milestones", "project_updates"].map(|t| app.one(&format!("SELECT COUNT(*) FROM {t}")));
+    let after_first = counts(&app);
+
+    // The review knows where the first import put the further team.
+    let two = imports::save(&app.store, &app.admin, &full).unwrap();
+    let review = imports::review(&app.store, &two, None).unwrap();
+    let lab = review["more_teams"][0]["earlier_team"].clone();
+    assert_eq!(lab["key"], "LAB");
+    let ops = app.one("SELECT id FROM teams WHERE key = 'OPS'");
+    let (status, seen) = app.call("GET", &format!("/api/imports/{two}?team_id={}&more_teams=LAB:{}", ops.as_str().unwrap(), lab["id"].as_str().unwrap()), &app.admin_token, None).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(covered(&seen["coverage"], "issues"), (5, 0, 5, vec![]));
+    assert_eq!(covered(&seen["coverage"], "projects"), (4, 3, 1, vec![]));
+    let again = json!({"team_id":ops,"more_teams":{"LAB":{"team_id":lab["id"]}}});
+    let out = run_whole(&app, &full, again.clone());
+    assert_eq!(out["summary"]["issues"], 0);
+    assert_eq!(out["summary"]["rejoined_projects"], 2, "{}", out["summary"]);
+    assert_eq!(covered(&out["coverage"], "documents").1, 9);
+    let old = app.one("SELECT id FROM projects WHERE name = 'Gateway sunset'");
+    let queue = app.issue("Drain the old queue");
+    assert_eq!((queue["project_id"].clone(), queue["archived_at"].is_string()), (old.clone(), true), "an archived issue gets its project back");
+    assert!(app.issue("Retire the old gateway")["milestone_id"].is_string());
+    assert!(app.one("SELECT archived_at FROM projects WHERE name = 'Gateway sunset'").is_string());
+    assert_eq!(app.one("SELECT location FROM documents WHERE title = 'Method'"), "issue", "a page on an issue of the first import");
+    // Labels the first import made join the groups that come now, once each.
+    assert_eq!(app.one("SELECT COUNT(*) FROM labels WHERE name = 'Bug'"), 1);
+    assert_eq!(app.one("SELECT g.name FROM labels l JOIN labels g ON g.id = l.parent_id WHERE l.name = 'Small'"), "Size");
+    // The initiative of the first import takes in the project that comes only now.
+    assert_eq!(app.one("SELECT COUNT(*) FROM initiative_projects ip JOIN initiatives n ON n.id = ip.initiative_id WHERE n.name = 'Reliability'"), 2);
+
+    // A third run finds nothing to add.
+    let settled = counts(&app);
+    let third = run_whole(&app, &full, again.clone());
+    assert_eq!(counts(&app), settled, "{}", third["summary"]);
+    // Something new in an archived project still finds its way in, and the project stays archived.
+    let mut later = full.clone();
+    let mut page = later.docs.iter().find(|d| d.id == "d-old").unwrap().clone();
+    (page.id, page.title) = ("d-later".into(), "Lessons".into());
+    later.docs.push(page);
+    let mut issue = later.issues.iter().find(|i| i.id == "o-2").unwrap().clone();
+    (issue.id, issue.title, issue.number) = ("o-9".into(), "Send the thank-you note".into(), Some(9));
+    later.issues.push(issue);
+    let legacy = app.one("SELECT id FROM labels WHERE name = 'Legacy'");
+    app.store.mutate(&app.admin, None, &[mm("labels", legacy.as_str().unwrap(), "update", json!({"archived_at": "2026-12-01T12:00:00.000Z"}))]).unwrap();
+    let stamp = app.q("SELECT archived_at, updated_at FROM projects WHERE name = 'Gateway sunset'");
+    let fourth = run_whole(&app, &later, again);
+    assert_eq!(app.one("SELECT project_id FROM documents WHERE title = 'Lessons'"), old);
+    assert_eq!(app.issue("Send the thank-you note")["project_id"], old);
+    assert_eq!(app.label_names(&app.issue("Send the thank-you note")), vec!["Imported", "Legacy"], "a retired label is opened for the run");
+    assert!(app.one("SELECT archived_at FROM labels WHERE name = 'Legacy'").is_string());
+    assert_eq!(app.q("SELECT archived_at, updated_at FROM projects WHERE name = 'Gateway sunset'"), stamp, "left as it was");
+
+    // Undo goes back one import at a time.
+    for run in [&fourth, &third, &out] {
+        imports::undo(&app.store, run["id"].as_str().unwrap(), &app.admin).unwrap();
+    }
+    assert_eq!(counts(&app), after_first);
+    assert!(app.issue("Drain the old queue")["project_id"].is_null() && app.issue("Drain the old queue")["archived_at"].is_string());
+}
+
+#[tokio::test]
+async fn linear_labels_that_a_destination_already_has_are_reused_not_doubled() {
+    let app = app();
+    let core = app.one("SELECT id FROM teams WHERE key = 'CORE'");
+    // CORE has its own Bug, and a single-pick group that two labels of one issue would break.
+    app.store.mutate(&app.admin, None, &[mm("labels", "own-bug", "create", json!({"team_id": core, "name": "bug"}))]).unwrap();
+    let mut b = whole(&app, "OPS, LAB").await;
+    b.issues[0].labels.push("Large".into());
+    run_whole(&app, &b, json!({"team_id": core, "more_teams": {"LAB": {"new_team": {"name": "Research", "key": "LAB"}}}}));
+    assert_eq!(app.q("SELECT t.key FROM labels l LEFT JOIN teams t ON t.id = l.team_id WHERE lower(l.name) = 'bug'"), vec![vec![json!("CORE")]], "no second one, in the workspace or in Research");
+    assert_eq!(app.one("SELECT COUNT(*) FROM labels WHERE name = 'Chore' AND team_id IS NULL"), 1);
+    let pager = app.issue("Move the pager");
+    assert!(pager["label_ids"].as_array().unwrap().contains(&json!("own-bug")));
+    assert_eq!(app.label_names(&pager), vec!["Imported", "Large", "Small", "bug"]);
+    assert_eq!(app.one("SELECT exclusive FROM labels WHERE name = 'Size'"), 0, "the group allows what the issue carries");
+}
+
+#[tokio::test]
+async fn an_import_suggests_inviting_active_people_only_and_invites_nobody_unasked() {
+    let app = app();
+    let b = whole(&app, "OPS").await;
+    let id = imports::save(&app.store, &app.admin, &b).unwrap();
+    let review = imports::review(&app.store, &id, None).unwrap();
+    let suggestion = |who: &str| review["people"].as_array().unwrap().iter().find(|p| p["id"] == who).unwrap()["suggestion"]["action"].clone();
+    assert_eq!((suggestion("u-ada"), suggestion("u-eve")), (json!("member"), json!("invite")));
+    assert_eq!((suggestion("u-old"), suggestion("u-bot")), (json!("skip"), json!("skip")), "closed accounts and apps");
+    let opts = Options::parse(&input(json!({"new_team":{"name":"Operations","key":"OPS"}}))).unwrap();
+    let out = imports::run(&app.store, &id, &app.admin, &opts).unwrap();
+    assert_eq!(out["summary"]["invited"], json!([]));
+    assert_eq!(app.one("SELECT COUNT(*) FROM invites"), 0);
 }

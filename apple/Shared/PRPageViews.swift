@@ -332,6 +332,12 @@ private struct PRHeaderActions: View {
                 }
             }
             PanelMenu {
+                #if os(macOS)
+                if let d = ui.detail, !d.isPartial, let fix = PullRequestFix(d), T3CodeLink.isInstalled {
+                    PanelMenuItem.row("Send to T3 Code", icon: .symbol("paperplane")) { T3CodeLink.send(fix) }
+                    PanelMenuItem.separator
+                }
+                #endif
                 if let d = ui.detail {
                     PanelMenuItem.submenu("Labels", glyph: "tag", enabled: d.can.labels && !d.repoLabels.isEmpty) {
                         d.repoLabels.map { l in

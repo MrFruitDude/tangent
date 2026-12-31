@@ -29,6 +29,7 @@ import TangentKit
 ///     rev url <url>                              open a tangent:// review link
 ///     rev refresh                                backfill now
 ///     rev row <n>                                one pull request as the list shows it
+///     rev t3 <n> [send]                          what "Send to T3 Code" would send, or send it
 extension Automation {
     func reviewsVerb(_ command: String, _ arg: String) async -> String? {
         guard command == "rev" else { return nil }
@@ -52,6 +53,11 @@ extension Automation {
         func onOff(_ s: String) -> Bool? { s == "on" || s == "true" ? true : s == "off" || s == "false" ? false : nil }
 
         switch sub {
+        case "t3":
+            guard let n = parts.first, let p = pr(n) else { return "error no such pull request" }
+            guard let fix = PullRequestFix(p) else { return "ok nothing to fix" }
+            if parts.last == "send" { return T3CodeLink.send(fix) ? "ok sent" : "error T3 Code did not open" }
+            return "ok installed=\(T3CodeLink.isInstalled)\n\(fix.prompt)"
         case "page":
             app.go(.reviews); await ui.load(app); await settle(); return "ok"
         case "state":

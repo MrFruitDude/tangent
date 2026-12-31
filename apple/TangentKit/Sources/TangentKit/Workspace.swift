@@ -779,7 +779,7 @@ public struct IssueFilter: Hashable, Sendable {
         // A parent team's views roll up its sub-teams' issues (TEAM-21); triage stays per team.
         if let teamId, issue.teamId != teamId, scope == .triage || !ws.teamAncestors(issue.teamId).contains(teamId) { return false }
         if let assigneeId, issue.assigneeId != assigneeId { return false }
-        if let delegateId, issue.delegateId != delegateId { return false }
+        if let delegateId, issue.delegate != delegateId { return false }
         if let subscriberId, !ws.isSubscribed(issue.id, userId: subscriberId) { return false }
         if let issueIds, !issueIds.contains(issue.id) { return false }
         guard let type = ws.states[issue.stateId]?.type else { return false }

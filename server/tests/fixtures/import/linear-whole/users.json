@@ -1,0 +1,56 @@
+{
+ "data": {
+  "users": {
+   "nodes": [
+    {
+     "id": "u-ada",
+     "name": "Ada Admin",
+     "displayName": "ada",
+     "email": "ada@example.com",
+     "active": true,
+     "app": false,
+     "admin": true,
+     "guest": false,
+     "owner": true
+    },
+    {
+     "id": "u-eve",
+     "name": "Eve Engineer",
+     "displayName": "eve",
+     "email": "eve@example.com",
+     "active": true,
+     "app": false,
+     "admin": false,
+     "guest": false,
+     "owner": false
+    },
+    {
+     "id": "u-old",
+     "name": "Olga Former",
+     "displayName": "olga",
+     "email": "olga@example.com",
+     "active": false,
+     "app": false,
+     "admin": false,
+     "guest": false,
+     "owner": false
+    },
+    {
+     "id": "u-bot",
+     "name": "Build Bot",
+     "displayName": "bot",
+     "email": "bot@example.com",
+     "active": true,
+     "app": true,
+     "admin": false,
+     "guest": false,
+     "owner": false
+    }
+   ],
+   "pageInfo": {
+    "hasNextPage": false,
+    "endCursor": null
+   }
+  }
+ }
+}

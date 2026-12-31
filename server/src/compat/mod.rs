@@ -456,12 +456,13 @@ struct ApiKeyBody {
     team_ids: Option<Vec<String>>,
 }
 
-/// Mint a personal API key for the signed-in user (`Authorization: Bearer <native token>` or an
-/// existing full-access API key). OAuth tokens and scoped keys cannot mint keys. `scopes` and
-/// `teamIds` are optional and make a scoped key (`keys.rs`).
+/// Mint a personal API key for the signed-in user (`Authorization: Bearer <native token>`). API
+/// keys and OAuth tokens cannot mint keys. `scopes` and `teamIds` are optional and make a scoped
+/// key (`keys.rs`).
 async fn create_api_key(State(st): State<CompatState>, headers: HeaderMap, body: Bytes) -> Response {
-    let Some(caller) = authenticate(&st.store, &headers).filter(Caller::is_full) else {
-        return (StatusCode::UNAUTHORIZED, Json(json!({ "error": { "message": "sign in with a Tangent token or API key" } }))).into_response();
+    let caller = match keys::in_person(&st, &headers) {
+        Ok(c) => c,
+        Err(r) => return r,
     };
     let body: ApiKeyBody = if body.is_empty() { ApiKeyBody::default() } else { serde_json::from_slice(&body).unwrap_or_default() };
     let label = body.label.unwrap_or_else(|| "api key".into());

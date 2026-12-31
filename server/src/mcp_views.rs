@@ -379,7 +379,10 @@ impl Cx<'_> {
             (Kind::Issues, "assignee" | "creator" | "subscriber") | (Kind::Projects, "lead" | "member") => Ok(id(lookup::user(c, &raw, self.user)?)),
             (Kind::Issues, "delegate") => {
                 let rows = self.rows(c, &schema::USERS, "WHERE agent IS NOT NULL AND (id = ?1 OR lower(name) = lower(?1))", [&raw]).map_err(sql)?;
-                rows.first().map(|r| Some(str_of(r, "id"))).ok_or_else(|| format!("no installed agent is called {raw}"))
+                match rows.first() {
+                    Some(r) => Ok(Some(str_of(r, "id"))),
+                    None => crate::agent_delegate::named(c, self.user, &raw).map(|(_, id)| Some(id)),
+                }
             }
             (_, "team") if raw == crate::viewfilter::MY_TEAMS => Ok(Some(raw)),
             (_, "team") => Ok(id(self.seen(c, "teams", lookup::team(c, &raw)?, "team")?)),

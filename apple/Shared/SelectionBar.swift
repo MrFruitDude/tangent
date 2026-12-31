@@ -36,7 +36,7 @@ struct SelectionBar: View {
             action("circle-dot-dashed", "Status", key: "S") { app.palette = .status(ids) }
             action("chart-no-axes-column", "Priority", key: "P") { app.palette = .priority(ids) }
             action("user-round", "Assignee", key: "A") { app.palette = .assignee(ids) }
-            if !app.workspace.assignableAgents(issues: ids).isEmpty { DelegateSelectionButton(ids: ids) }
+            if !app.workspace.assignableAgents(issues: ids).isEmpty || !app.workspace.ownAgentChoices(team: nil, most: 1).isEmpty { DelegateSelectionButton(ids: ids) }
             action("tag", "Labels", key: "L", iconOnly: compact) { app.palette = .labels(ids) }
             action("box", "Project", key: "⇧P", iconOnly: compact) { app.palette = .project(ids) }
             action("diamond", "Milestone", key: "⇧M", iconOnly: compact) { app.palette = .milestone(ids) }
@@ -109,13 +109,14 @@ struct DelegateSelectionButton: View {
 
     var body: some View {
         let ws = app.workspace
-        let delegates = Set(ids.map { ws.issues[$0]?.delegateId ?? "" })
+        let delegates = Set(ids.map { ws.issues[$0]?.delegate ?? "" })
         Menu {
             ForEach(ws.assignableAgents(issues: ids)) { a in
                 Button { ws.setDelegate(ids, to: a.id) } label: {
                     if delegates == [a.id] { Label(a.name, systemImage: "checkmark") } else { Text(a.name) }
                 }
             }
+            OwnAgentButtons(ids: ids)
             if delegates != [""] {
                 Divider()
                 Button("Remove delegate") { ws.setDelegate(ids, to: nil) }

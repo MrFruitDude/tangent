@@ -1,0 +1,51 @@
+{
+ "data": {
+  "team": {
+   "projects": {
+    "nodes": [
+     {
+      "id": "p-lab",
+      "name": "Paper one",
+      "description": "",
+      "content": null,
+      "archivedAt": "2026-11-01T10:00:00.000Z",
+      "trashed": null,
+      "state": "completed",
+      "status": {
+       "type": "completed"
+      },
+      "priority": 0,
+      "lead": null,
+      "startDate": null,
+      "targetDate": null,
+      "projectMilestones": {
+       "nodes": [],
+       "pageInfo": {
+        "hasNextPage": false,
+        "endCursor": null
+       }
+      },
+      "projectUpdates": {
+       "nodes": [],
+       "pageInfo": {
+        "hasNextPage": false,
+        "endCursor": null
+       }
+      },
+      "comments": {
+       "nodes": [],
+       "pageInfo": {
+        "hasNextPage": false,
+        "endCursor": null
+       }
+      }
+     }
+    ],
+    "pageInfo": {
+     "hasNextPage": false,
+     "endCursor": null
+    }
+   }
+  }
+ }
+}

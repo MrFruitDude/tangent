@@ -126,7 +126,7 @@ impl Env {
     }
 }
 
-/// Who may fetch file `id`: its uploader, and anyone who can see an issue, comment, project,
+/// Who may fetch file `id`: its uploader, and anyone who can see an issue, comment, project, page,
 /// milestone or link that uses it (as an attachment or in its Markdown or URL). A file nothing uses yet is its
 /// uploader's alone.
 pub fn may_fetch(store: &Store, user: &str, id: &str) -> bool {
@@ -137,17 +137,20 @@ pub fn may_fetch(store: &Store, user: &str, id: &str) -> bool {
 /// could fetch it before that row linked it. Linking a file id in a comment would otherwise be
 /// enough to make it fetchable through that very comment.
 pub fn may_fetch_besides(store: &Store, user: &str, id: &str, skip: Option<(&str, &str)>) -> bool {
-    let access = match store.access_for(user) {
-        Ok(a) => a,
-        Err(_) => return false,
-    };
+    store.access_for(user).is_ok_and(|access| may_fetch_with(store, &access, id, skip))
+}
+
+/// `may_fetch_besides` with this access. One limited to some teams (a key or connection) gets
+/// only files used in what it sees, not all that its person uploaded.
+fn may_fetch_with(store: &Store, access: &crate::access::Access, id: &str, skip: Option<(&str, &str)>) -> bool {
     store
         .with_conn(|c| -> rusqlite::Result<bool> {
             let uploader: Option<Option<String>> = c.query_row("SELECT uploader_id FROM files WHERE id = ?1", [id], |r| r.get(0)).optional()?;
             let Some(uploader) = uploader else { return Ok(false) };
             if c.prepare("SELECT 1 FROM agent_work_media WHERE file_id=?")?.exists([id])? { return Ok(false); }
             // Seeing every team is not enough for a file nothing uses yet: that is still a draft.
-            if uploader.as_deref() == Some(user) || access.admin {
+            let own = !access.is_limited() && uploader.is_some() && uploader == access.user;
+            if own || access.admin {
                 return Ok(true);
             }
             // Only server-produced coding links grant access through the session's
@@ -165,7 +168,7 @@ pub fn may_fetch_besides(store: &Store, user: &str, id: &str, skip: Option<(&str
                 }
             }
             let like = format!("%/api/files/{id}%");
-            let uses: [(&crate::schema::Entity, &str); 11] = [
+            let uses: [(&crate::schema::Entity, &str); 12] = [
                 // Customer logos and request quotes (customers.rs): never for guests (access.rs).
                 (&crate::customers::CUSTOMERS, "WHERE ?1 = ?1 AND logo_url LIKE ?2"),
                 (&crate::customers::CUSTOMER_REQUESTS, "WHERE ?1 = ?1 AND body LIKE ?2"),
@@ -179,6 +182,7 @@ pub fn may_fetch_besides(store: &Store, user: &str, id: &str, skip: Option<(&str
                 (&crate::schema::PROJECTS, "WHERE ?1 = ?1 AND description LIKE ?2"),
                 (&crate::schema::MILESTONES, "WHERE ?1 = ?1 AND description LIKE ?2"),
                 (&crate::schema::PROJECT_LINKS, "WHERE ?1 = ?1 AND url LIKE ?2"),
+                (&crate::documents::DOCUMENTS, "WHERE ?1 = ?1 AND body LIKE ?2"),
             ];
             for (entity, clause) in uses {
                 for row in super::db::rows(c, entity, clause, params![id, like])? {
@@ -283,11 +287,13 @@ pub fn download_allowed(store: &Store, id: &str, headers: &HeaderMap, q: &HashMa
     if q.contains_key("signature") {
         return if verify(store, "GET", id, q) { Ok(()) } else { Err(err(StatusCode::FORBIDDEN, "the link is invalid or has expired")) };
     }
-    let user = super::authenticate(store, headers)
-        .map(|c| c.user_id)
-        .or_else(|| q.get("token").and_then(|t| store.authenticate(t)))
-        .ok_or_else(|| err(StatusCode::UNAUTHORIZED, "files need a token: send Authorization, or use a signed link"))?;
-    if may_fetch(store, &user, id) { Ok(()) } else { Err(err(StatusCode::NOT_FOUND, "no such file")) }
+    // With what the credential may see: a key limited to some teams gets no file of another team.
+    let access = match super::authenticate(store, headers) {
+        Some(caller) => caller.access(store).ok(),
+        None => q.get("token").and_then(|t| store.authenticate(t)).and_then(|user| store.access_for(&user).ok()),
+    };
+    let access = access.ok_or_else(|| err(StatusCode::UNAUTHORIZED, "files need a token: send Authorization, or use a signed link"))?;
+    if may_fetch_with(store, &access, id, None) { Ok(()) } else { Err(err(StatusCode::NOT_FOUND, "no such file")) }
 }
 
 // ---- rehosting --------------------------------------------------------------------------

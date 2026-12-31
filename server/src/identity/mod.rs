@@ -248,6 +248,12 @@ pub fn domain_of(email: &str) -> String {
     email.rsplit_once('@').map(|(_, d)| d.to_ascii_lowercase()).unwrap_or_default()
 }
 
+/// The workspace owner who changes these settings, signed in as themselves (`auth::in_person`).
+pub(crate) fn owner(st: &AuthState, headers: &HeaderMap) -> Result<String, Response> {
+    crate::auth::in_person(&st.store, headers)?;
+    crate::members::owner(&st.store, headers, "change sign-in security")
+}
+
 /// `GET /api/identity` (admins): everything the Identity settings page shows.
 async fn get_identity(State(st): State<AuthState>, headers: HeaderMap) -> Response {
     if let Err(r) = admin(&st.store, &headers) {
@@ -294,7 +300,7 @@ fn changed(st: &AuthState, headers: &HeaderMap, actor: &str, kind: &str, data: J
 
 /// `PUT /api/identity/settings` `{saml_enabled?, allow_other_domains?, methods?}` (owners).
 async fn put_settings(State(st): State<AuthState>, headers: HeaderMap, body: Bytes) -> Response {
-    let actor = match crate::members::owner(&st.store, &headers, "change sign-in security") {
+    let actor = match owner(&st, &headers) {
         Ok(a) => a,
         Err(r) => return r,
     };
@@ -344,7 +350,7 @@ async fn put_settings(State(st): State<AuthState>, headers: HeaderMap, body: Byt
 /// `PUT /api/identity/mcp-vendor` `{enabled, issuer}` (owners): accept MCP sign-in assertions
 /// an AI vendor issues for this workspace's tenant id (API-34).
 async fn put_vendor(State(st): State<AuthState>, headers: HeaderMap, body: Bytes) -> Response {
-    let actor = match crate::members::owner(&st.store, &headers, "change sign-in security") {
+    let actor = match owner(&st, &headers) {
         Ok(a) => a,
         Err(r) => return r,
     };

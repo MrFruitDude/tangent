@@ -381,3 +381,146 @@ fn a_database_from_before_reasoning_levels_opens() {
     drop(store);
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+/// What older reporters send for an agent without a name.
+fn tool_name(machine: &str, session: &str) -> String {
+    format!("{machine} agent {}", &tangent_server::store::hash_token(session)[..4])
+}
+
+impl World {
+    fn called(&self, id: &str) -> (String, bool) {
+        let r = self.row("agent_identities", id);
+        (r["name"].as_str().unwrap().into(), r["introduced"].as_bool().unwrap())
+    }
+
+    /// The computer sees these threads at work.
+    async fn see(&self, key: &str, sessions: &[&str]) {
+        let reports: Vec<Value> = sessions.iter().map(|s| json!({"session": s, "machine": "mini", "working": true, "doing": "Work"})).collect();
+        let (_, v) = self.post("/mcp", key, None, json!({"jsonrpc": "2.0", "id": 1, "method": "tangent/live", "params": {"reports": reports}})).await;
+        assert!(v["result"].is_object(), "{v}");
+    }
+
+    fn names(&self) -> Vec<String> {
+        self.store.with_conn(|c| c.prepare("SELECT name FROM agent_identities ORDER BY name").unwrap().query_map([], |r| r.get(0)).unwrap().collect::<Result<_, _>>().unwrap())
+    }
+}
+
+#[tokio::test]
+async fn an_agent_without_a_name_gets_a_number_for_good() {
+    let w = World::new().await;
+    w.see(&w.ada_key, &["thread-aaaa-1111", "thread-bbbb-2222"]).await;
+    w.see(&w.sam_key, &["thread-cccc-3333"]).await;
+    assert_eq!(w.names(), ["Ada's agent #1", "Ada's agent #2", "Sam's agent #1"]);
+    // The same thread is the same agent.
+    w.see(&w.ada_key, &["thread-bbbb-2222", "thread-aaaa-1111"]).await;
+    assert_eq!(w.names().len(), 3);
+    // It takes a name and stays who it was. Its number is not given again, nor one that is gone.
+    let first = w.introduce(&w.ada_key, "thread-aaaa-1111", "Harbor", json!({})).await.unwrap();
+    assert_eq!(w.called(&first), ("Harbor".into(), true));
+    w.see(&w.ada_key, &["thread-aaaa-1111"]).await;
+    assert_eq!(w.called(&first).0, "Harbor");
+    w.store.with_conn(|c| c.execute("DELETE FROM agent_identities WHERE name = 'Ada''s agent #2'", [])).unwrap();
+    w.see(&w.ada_key, &["thread-dddd-4444"]).await;
+    assert_eq!(w.names(), ["Ada's agent #3", "Harbor", "Sam's agent #1"]);
+}
+
+#[tokio::test]
+async fn threads_seen_at_the_same_moment_get_different_numbers() {
+    let w = Arc::new(World::new().await);
+    let all: Vec<_> = (0..24)
+        .map(|n| {
+            let w = w.clone();
+            // Each thread is told twice at once, too.
+            tokio::spawn(async move { w.see(&w.ada_key, &[format!("thread-{:04}", n / 2).as_str()]).await })
+        })
+        .collect();
+    for t in all {
+        t.await.unwrap();
+    }
+    let mut want: Vec<String> = (1..=12).map(|n| format!("Ada's agent #{n}")).collect();
+    want.sort();
+    assert_eq!(w.names(), want);
+}
+
+#[tokio::test]
+async fn a_name_a_tool_made_up_changes_nothing() {
+    let w = World::new().await;
+    let post = async |session: &str| w.introduce(&w.ada_key, session, &tool_name("mini", session), json!({"machine": "mini"})).await.unwrap();
+    // First heard of through a post.
+    let one = post("thread-aaaa-1111").await;
+    assert_eq!(w.called(&one), ("Ada's agent #1".into(), false));
+    // Seen first, then a post, also without the machine.
+    w.see(&w.ada_key, &["thread-bbbb-2222"]).await;
+    let two = w.introduce(&w.ada_key, "thread-bbbb-2222", &tool_name("mini", "thread-bbbb-2222"), json!({})).await.unwrap();
+    assert_eq!(w.called(&two), ("Ada's agent #2".into(), false));
+    // The computer's own posts, and an agent that repeats the name it was given.
+    let host = w.introduce(&w.ada_key, "host-mini", "mini agent", json!({"machine": "mini"})).await.unwrap();
+    assert_eq!(w.called(&host), ("Ada's agent #3".into(), false));
+    assert_eq!(w.introduce(&w.ada_key, "thread-bbbb-2222", "Ada's agent #2", json!({"about": "Testing"})).await.unwrap(), two);
+    assert_eq!(w.called(&two), ("Ada's agent #2".into(), false));
+    // A chosen name stays too.
+    w.introduce(&w.ada_key, "thread-aaaa-1111", "Harbor", json!({})).await.unwrap();
+    assert_eq!(post("thread-aaaa-1111").await, one);
+    assert_eq!(w.called(&one), ("Harbor".into(), true));
+    // It only looks like one: this code is not the thread's.
+    let cafe = w.introduce(&w.ada_key, "thread-cccc-3333", "Secret agent cafe", json!({"machine": "mini"})).await.unwrap();
+    assert_eq!(w.called(&cafe), ("Secret agent cafe".into(), true));
+    // Without a name it can say what it does, and writes as itself.
+    w.call(&w.ada_key, "set_status", json!({"agent": two, "text": "Testing the upload"})).await.unwrap();
+    let made = w.call(&w.ada_key, "create_issue", json!({"team": "TNG", "title": "Quiet one", "agent": two})).await.unwrap();
+    assert_eq!(made["creator"]["name"], "Ada's agent #2");
+    let signed = |agent: &str| w.store.with_conn(|c| agent_identity::signature(c, Some(&w.ada), Some(agent))).unwrap().unwrap();
+    assert_eq!((signed(&two), signed(&one)), ("Ada's agent #2".into(), "Harbor (Ada Admin's agent)".into()));
+}
+
+#[tokio::test]
+async fn a_numbered_name_is_only_given() {
+    let w = World::new().await;
+    for name in ["Ada's agent #7", "ada's  Agent 7", "Sam's agent #1", "James' agent #2", "Agent #3", "The agent # 4", "Sam's agent#5"] {
+        assert!(w.introduce(&w.sam_key, "thread-dddd-4444", name, json!({})).await.unwrap_err().contains("without a name"), "{name:?}");
+    }
+    for name in ["Release agent 2", "Agent 0"] {
+        w.introduce(&w.sam_key, "thread-dddd-4444", name, json!({})).await.unwrap();
+    }
+    // People without a first name to go by, and two with the same.
+    for (n, (person, want)) in [("", "Agent #1"), ("kim@example.com", "kim's agent #1"), ("  \u{201c}Bo\u{201d}  Li", "Bo's agent #1"), ("李小龙", "李小龙's agent #1"), ("Симон Петров", "Симон's agent #1"), ("Ada Byron", "Ada's agent #1"), ("Ada Yonath", "Ada's agent #2"), ("...", "Agent #2")].into_iter().enumerate() {
+        let user = w.store.create_user("Someone", Some(&format!("p{n}@example.com")), "#112233").unwrap();
+        w.store.with_conn(|c| c.execute("UPDATE users SET name = ?2 WHERE id = ?1", [&user, person])).unwrap();
+        let (key, session) = (create_personal_key(&w.store, &user, "agents").unwrap(), format!("thread-person-{n}"));
+        w.see(&key, &[session.as_str()]).await;
+        let id: String = w.store.with_conn(|c| c.query_row("SELECT id FROM agent_identities WHERE owner_id = ?1", [&user], |r| r.get(0))).unwrap();
+        assert_eq!(w.called(&id), (want.into(), false), "{person:?}");
+        // It can say its name back, whatever letters are in it.
+        w.introduce(&key, &session, want, json!({})).await.unwrap();
+        assert_eq!(w.called(&id), (want.into(), false), "{person:?}");
+    }
+}
+
+#[tokio::test]
+async fn earlier_made_up_names_become_numbers_once() {
+    let file = std::env::temp_dir().join(format!("tangent-names-{}.db", std::process::id()));
+    let path = file.to_str().unwrap();
+    let _ = std::fs::remove_file(&file);
+    let names = |s: &Store| -> Vec<(String, bool)> { s.with_conn(|c| c.prepare("SELECT name, introduced FROM agent_identities ORDER BY created_at, rowid").unwrap().query_map([], |r| Ok((r.get(0)?, r.get(1)?))).unwrap().collect::<Result<_, _>>().unwrap()) };
+    let store = Store::open(path).unwrap();
+    let ada = store.create_user("Ada Admin", Some("ada@example.com"), "#112233").unwrap();
+    let old = [("mini agent a83e", Some("mini")), ("Harbor", Some("mini")), ("mini agent", Some("mini")), ("Secret agent cafe", Some("mini")), ("mini agent beef", None), ("mini agents", Some("mini")), ("mbp agent 0123456789", Some("mbp"))];
+    store.with_conn(|c| {
+        for (n, (name, machine)) in old.iter().enumerate() {
+            c.execute("INSERT INTO agent_identities (id, owner_id, name, color, machine, introduced, created_at, updated_at) VALUES (?1, ?2, ?3, '#112233', ?4, 1, ?5, ?5)", (format!("a{n}"), &ada, name, machine, format!("2026-12-29T10:0{n}:00.000Z"))).unwrap();
+        }
+        c.execute("DELETE FROM applied_upgrades WHERE name = 'number_unnamed_agents'", []).unwrap();
+    });
+    drop(store);
+    let want = [("Ada's agent #1", false), ("Harbor", true), ("Ada's agent #2", false), ("Secret agent cafe", true), ("mini agent beef", true), ("mini agents", true), ("Ada's agent #3", false)].map(|(n, i)| (n.to_string(), i));
+    let store = Store::open(path).unwrap();
+    assert_eq!(names(&store), want);
+    // Apps that have the old name hear of the new one.
+    let told: i64 = store.with_conn(|c| c.query_row("SELECT COUNT(*) FROM ops WHERE entity = 'agent_identities' AND data LIKE '%Ada''s agent #%'", [], |r| r.get(0))).unwrap();
+    assert_eq!(told, 3);
+    drop(store);
+    assert_eq!(names(&Store::open(path).unwrap()), want, "a second start changes nothing");
+    for end in ["", "-wal", "-shm"] {
+        let _ = std::fs::remove_file(format!("{path}{end}"));
+    }
+}

@@ -18,7 +18,7 @@
 //! `TANGENT_TOKEN` admin tokens) are credentials an operator or a person made on purpose: they
 //! are listed with API keys, never expire for being idle, and signing out leaves them alone.
 
-use crate::auth::{AuthState, error, internal, reply, signed_in};
+use crate::auth::{AuthState, error, in_person, internal, reply, signed_in};
 use crate::store::{Store, hash_token};
 use axum::Router;
 use axum::extract::{Path, Request, State};
@@ -279,7 +279,7 @@ pub fn list(conn: &Connection, user: &str, current: Option<&str>) -> rusqlite::R
 
 /// `GET /api/sessions`
 async fn list_route(State(st): State<AuthState>, headers: HeaderMap) -> Response {
-    let user = match signed_in(&st.store, &headers) {
+    let user = match in_person(&st.store, &headers) {
         Ok(u) => u,
         Err(r) => return r,
     };
@@ -311,7 +311,7 @@ fn revoke(st: &AuthState, headers: &HeaderMap, user: &str, which: &str, arg: Opt
 
 /// `DELETE /api/sessions/{id}`: 204, or 404 when you have no session with that id.
 async fn revoke_one(State(st): State<AuthState>, headers: HeaderMap, Path(id): Path<String>) -> Response {
-    let user = match signed_in(&st.store, &headers) {
+    let user = match in_person(&st.store, &headers) {
         Ok(u) => u,
         Err(r) => return r,
     };
@@ -354,7 +354,7 @@ async fn claim_current(State(st): State<AuthState>, headers: HeaderMap) -> Respo
 
 /// `POST /api/sessions/revoke-others`: every session but this one.
 async fn revoke_others(State(st): State<AuthState>, headers: HeaderMap) -> Response {
-    let user = match signed_in(&st.store, &headers) {
+    let user = match in_person(&st.store, &headers) {
         Ok(u) => u,
         Err(r) => return r,
     };
@@ -367,7 +367,7 @@ async fn revoke_others(State(st): State<AuthState>, headers: HeaderMap) -> Respo
 
 /// `POST /api/auth/sign-out`: end every one of your sessions, this one included.
 async fn sign_out(State(st): State<AuthState>, headers: HeaderMap) -> Response {
-    let user = match signed_in(&st.store, &headers) {
+    let user = match in_person(&st.store, &headers) {
         Ok(u) => u,
         Err(r) => return r,
     };

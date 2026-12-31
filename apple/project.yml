@@ -8,8 +8,8 @@ options:
 settings:
   base:
     SWIFT_VERSION: "6.0"
-    MARKETING_VERSION: "0.2.0"
-    CURRENT_PROJECT_VERSION: "2"
+    MARKETING_VERSION: "0.2.1"
+    CURRENT_PROJECT_VERSION: "3"
     DEVELOPMENT_TEAM: ""
     CODE_SIGN_STYLE: Automatic
     ENABLE_USER_SCRIPT_SANDBOXING: YES
@@ -112,16 +112,27 @@ targets:
         TARGETED_DEVICE_FAMILY: "1,2"
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         GENERATE_INFOPLIST_FILE: YES
+        # A signed release build names its App Store profile here.
+        TANGENT_IOS_PROFILE: ""
+        PROVISIONING_PROFILE_SPECIFIER: $(TANGENT_IOS_PROFILE)
+        TANGENT_APS_ENVIRONMENT: development
+      configs:
+        Release:
+          TANGENT_APS_ENVIRONMENT: production
     # Push (INBOX-18): lets PushRegistration get an APNs device token once the server has an
-    # APNs key (TANGENT_APNS_*). Development environment; an App Store build would use production.
+    # APNs key (TANGENT_APNS_*). Release builds (TestFlight, App Store) use Apple's production service.
     entitlements:
       path: iOS/Tangent.entitlements
       properties:
-        aps-environment: development
+        aps-environment: $(TANGENT_APS_ENVIRONMENT)
     info:
       path: iOS/Info.plist
       properties:
         CFBundleDisplayName: Tangent
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        # Only Apple's own TLS and hashing: exempt from export paperwork.
+        ITSAppUsesNonExemptEncryption: false
         CFBundleURLTypes:
           - CFBundleURLName: org.tangent.connect
             CFBundleURLSchemes: [tangent]
@@ -129,6 +140,8 @@ targets:
         # The device check (INBOX-18): a silent push wakes the app to echo its code.
         UIBackgroundModes: [remote-notification]
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]
+        # iPad multitasking needs all four.
+        UISupportedInterfaceOrientations~ipad: [UIInterfaceOrientationPortrait, UIInterfaceOrientationPortraitUpsideDown, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]
         NSAppTransportSecurity:
           NSAllowsArbitraryLoads: true
           NSAllowsLocalNetworking: true

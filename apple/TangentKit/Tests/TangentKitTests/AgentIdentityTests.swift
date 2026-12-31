@@ -48,6 +48,18 @@ private func fixture(identities: Bool = true) throws -> Workspace {
     #expect(ws.agent("a1") == harbor && ws.agent("bot") == bot && ws.agent("u1") == nil && ws.agent("gone") == nil)
 }
 
+@MainActor @Test func aNumberedAgentDoesNotRepeatWhoseItIs() throws {
+    let ws = try fixture()
+    let row: Row = ["id": "a3", "owner_id": "u1", "name": "Sam's agent #7", "avatar": ["eyes": "round"], "introduced": false]
+    ws.apply(ops: [Op(seq: 2, entity: "agent_identities", id: "a3", kind: "create", data: row)])
+    let a = try #require(ws.author("u1", agent: "a3"))
+    #expect(a.name == "Sam's agent #7" && a.kindTitle == "No name yet" && a.signature == "Sam's agent #7")
+    // The stand-in many agents share still says whose it is. A numbered one that takes a name does too.
+    ws.apply(ops: [Op(seq: 3, entity: "agent_identities", id: "a4", kind: "create", data: ["id": "a4", "owner_id": "u1", "name": "Unnamed agent", "introduced": false]),
+                   Op(seq: 4, entity: "agent_identities", id: "a3", kind: "update", data: ["id": "a3", "owner_id": "u1", "name": "Buoy", "avatar": ["eyes": "round"], "introduced": true])])
+    #expect(ws.author("u1", agent: "a4")?.kindTitle == "Sam Ito's agent" && ws.author("u1", agent: "a3")?.signature == "Buoy (Sam Ito's agent)")
+}
+
 @MainActor @Test func anAgentWithoutAProfileHereNeverReadsAsItsPerson() throws {
     let ws = try fixture(identities: false)
     let a = try #require(ws.author("u1", agent: "a1"))

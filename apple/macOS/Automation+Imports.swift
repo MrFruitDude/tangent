@@ -15,7 +15,7 @@ import TangentKit
 ///   import-include open|all / import-stale archive|skip|keep / import-closed archive|keep
 ///   import-toggle <source key or title>     leave an issue out, or put it back
 ///   import-map <name>|member|<member email>  /  <name>|invite|<email>  /  <name>|skip
-///   import-option numbers|label on|off      keep source numbers, the Imported label
+///   import-option numbers|label|invites on|off   keep source numbers, the Imported label, invite nobody
 ///   import-undo [latest|<import id>]        Undo on a recent import (or the finished one)
 ///   import-state                            step, counts and choices of the open import
 ///   import-cancel                           Cancel
@@ -100,7 +100,7 @@ extension Automation {
             return "ok"
         case "import-option":
             let f = arg.split(separator: " ").map(String.init)
-            guard f.count == 2 else { return "error usage: import-option numbers|label on|off" }
+            guard f.count == 2 else { return "error usage: import-option numbers|label|invites on|off" }
             let on = f[1] == "on"
             switch f[0] {
             case "numbers":
@@ -108,7 +108,10 @@ extension Automation {
                 if on && !plan.canKeepNumbers(emptyTeam: model.teamIsEmpty(app, plan.teamId)) { return "error numbers can be kept only in a new or empty team" }
                 model.plan?.keepNumbers = on
             case "label": model.plan?.migrationLabel = on
-            default: return "error numbers|label"
+            case "invites":
+                if on { model.plan?.inviteAgain() } else { model.plan?.inviteNobody() }
+                return "ok \(ImportPlan.invitationLine(model.plan?.invitations.count ?? 0))"
+            default: return "error numbers|label|invites"
             }
             return "ok"
         case "import-undo":

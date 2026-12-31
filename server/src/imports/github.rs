@@ -94,7 +94,7 @@ pub async fn fetch(store: &crate::Store, input: &Map<String, Json>, actor: &str)
     let several = repos.len() > 1;
     let person = |b: &mut Bundle, u: &Json| -> Option<String> {
         let login = u["login"].as_str()?.to_string();
-        b.add_person(Person { role: None, id: login.clone(), name: u["name"].as_str().unwrap_or(&login).to_string(), email: u["email"].as_str().map(str::to_string), handle: Some(login.clone()) });
+        b.add_person(Person { role: None, inactive: false, id: login.clone(), name: u["name"].as_str().unwrap_or(&login).to_string(), email: u["email"].as_str().map(str::to_string), handle: Some(login.clone()) });
         Some(login)
     };
     for repo in &repos {

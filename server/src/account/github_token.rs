@@ -12,7 +12,7 @@ const VIA: &[&str] = &["gh", "token"];
 
 /// `POST /api/account/identities/github/token` `{token, via: gh|token}`: `{identities, login}`.
 pub async fn connect(State(st): State<AuthState>, headers: HeaderMap, body: Bytes) -> Response {
-    let user = match signed_in(&st.store, &headers) {
+    let user = match in_person(&st.store, &headers) {
         Ok(u) => u,
         Err(r) => return r,
     };

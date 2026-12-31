@@ -1,0 +1,26 @@
+{
+ "data": {
+  "team": {
+   "labels": {
+    "nodes": [
+     {
+      "id": "l-paper",
+      "name": "Paper",
+      "color": "#5E6AD2",
+      "description": null,
+      "isGroup": false,
+      "groupType": null,
+      "archivedAt": null,
+      "retiredBy": null,
+      "parent": null,
+      "inheritedFrom": null
+     }
+    ],
+    "pageInfo": {
+     "hasNextPage": false,
+     "endCursor": null
+    }
+   }
+  }
+ }
+}

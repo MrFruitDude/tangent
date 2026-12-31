@@ -8,7 +8,7 @@ import TangentKit
 
 /// One pickable value in the filter menu.
 struct FilterOption: Identifiable {
-    enum Icon { case state(WorkflowState), priority(Priority), user(User?), label(String?), team(Team), glyph(String) }
+    enum Icon { case state(WorkflowState), priority(Priority), user(User?), agent(Author), label(String?), team(Team), glyph(String) }
     var id: String { (value ?? "∅") + "|" + title }
     /// The condition this option sets. Value options toggle into an `in` list; date presets replace the field's condition.
     var value: String?
@@ -94,9 +94,9 @@ extension AppModel {
             out += ws.sortedUsers.filter { $0.id != ws.meId }.map { FilterOption(value: $0.id, title: $0.name, icon: .user($0)) }
             return out
         case .delegate:
-            // Installed agents (AgentSessions.swift); "No delegate" for issues nobody delegated.
+            // Installed agents, and people's own that have an issue (AgentDelegates.swift).
             return [FilterOption(value: nil, title: "No delegate", icon: .glyph("hexagon"))]
-                + ws.agentUsers.map { FilterOption(value: $0.id, title: $0.name, icon: .user($0)) }
+                + ws.delegatesInUse.map { FilterOption(value: $0.who, title: $0.name, icon: .agent($0)) }
         case .label:
             return [FilterOption(value: nil, title: "No label", icon: .label(nil))]
                 // Same-named labels of different teams are one option (they filter as one).
@@ -304,6 +304,7 @@ struct FilterOptionIcon: View {
         case .state(let s): StatusIcon(state: s)
         case .priority(let p): PriorityIcon(priority: p)
         case .user(let u): Avatar(user: u)
+        case .agent(let a): AgentFace(agent: a, size: 16)
         case .label(let color):
             if let color { LabelDot(color: color) } else { Glyph(name: "tag", size: 14).foregroundStyle(Color.cText3) }
         case .team(let t):

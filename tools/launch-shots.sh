@@ -12,7 +12,7 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 OUT="$ROOT/.dev/launch"
 HTML="$OUT/html"
 mkdir -p "$HTML"
-(cd "$ROOT/server" && TANGENT_LAUNCH_CAPTURE="$HTML" cargo test --release --test launch wizard_screens -- --exact >/dev/null)
+(cd "$ROOT/server" && TANGENT_LAUNCH_CAPTURE="$HTML" cargo test --release --test all launch::wizard_screens -- --exact >/dev/null)
 CHROME="${CHROME:-/Applications/Google Chrome.app/Contents/MacOS/Google Chrome}"
 PROFILE="$(mktemp -d)"
 SCHEME=""

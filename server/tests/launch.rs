@@ -24,6 +24,9 @@ use tangent_server::launch::{self, CloudflareSettings, Endpoints, HostConfig, Ho
 use tangent_server::security::oidc::GoogleConfig;
 use tangent_server::{Store, router_full, seed};
 
+#[path = "shared/alone.rs"]
+mod alone;
+
 const T0: i64 = 1_800_000_000_000;
 const TUNNEL_TOKEN: &str = "TUNNEL-RUN-TOKEN-abcdef0123456789";
 
@@ -647,6 +650,9 @@ async fn a_team_server_signs_in_through_the_launch_host_and_keeps_its_own_accoun
 
 #[tokio::test]
 async fn the_mail_relay_takes_mail_only_from_its_team_servers() {
+    if alone::again(module_path!(), "the_mail_relay_takes_mail_only_from_its_team_servers") {
+        return;
+    }
     let m = mock().await;
     let (h, _, id, vars) = launched(&m).await;
     let url = format!("{}/api/launch/relay/mail", h.url);
@@ -663,7 +669,7 @@ async fn the_mail_relay_takes_mail_only_from_its_team_servers() {
     assert!(h.sent.lock().unwrap().is_empty(), "nothing sent for a refused request");
 
     // The team server's own mailer sends through the relay.
-    // SAFETY: read only by the mail relay's address check; every test here allows loopback.
+    // SAFETY: this test has a process of its own.
     unsafe { std::env::set_var("TANGENT_ALLOW_PRIVATE_OUTBOUND", "1") };
     let relay = Mailer::Relay { url: h.url.clone(), client_id: rid.into(), secret: secret.into() };
     assert_eq!(relay.kind(), "launch_relay");

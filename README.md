@@ -139,6 +139,7 @@ trackers. For your own scripts there is a [GraphQL API](docs/integrations/linear
 
 ```sh
 cd server && cargo test                       # store rules, cascades, HTTP + WebSocket round trip
+cd server && cargo test --test all labels::     # one file, tests/labels.rs (tests/all.rs has the rest)
 cd apple/TangentKit && swift test               # replica, optimistic edits, outbox persistence
 TANGENT_TEST_SERVER=http://127.0.0.1:7878 swift test   # adds a live two-device sync test
 ```

@@ -84,23 +84,25 @@ struct DelegateMenu: View {
 
     /// Shown when the issue has a delegate or some agent can work in its team.
     static func shows(_ ws: Workspace, _ issue: Issue) -> Bool {
-        issue.delegateId != nil || !AgentSessionRules.agents(Array(ws.users.values), team: issue.teamId, me: ws.meId).isEmpty
+        ws.delegate(of: issue) != nil || !AgentSessionRules.agents(Array(ws.users.values), team: issue.teamId, me: ws.meId).isEmpty
+            || !ws.ownAgentChoices(team: issue.teamId, most: 1).isEmpty
     }
 
     var body: some View {
         let ws = app.workspace
-        let agent = issue.delegateId.flatMap { ws.users[$0] }
+        let agent = ws.delegate(of: issue)
         Menu {
             Button("No delegate") { ws.setDelegate([issue.id], to: nil) }
             Divider()
             ForEach(AgentSessionRules.agents(Array(ws.users.values), team: issue.teamId, me: ws.meId)) { a in
                 Button(a.name) { ws.setDelegate([issue.id], to: a.id) }
             }
+            OwnAgentButtons(ids: [issue.id])
         } label: {
             Chip {
                 if let agent {
-                    AgentAvatar(user: agent, size: 16)
-                    Text(agent.name)
+                    AgentFace(agent: agent, size: 16)
+                    Text(agent.name).lineLimit(1)
                 } else {
                     Glyph(name: "ribbon.handoff", size: 16).foregroundStyle(Color.cText3)
                     Text("Delegate").foregroundStyle(Color.cText3)
@@ -109,6 +111,40 @@ struct DelegateMenu: View {
         }
         .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
         .help("Delegate the issue to an agent. The assignee stays responsible for it.")
+    }
+}
+
+/// My own agents in a menu, for issues that are delegated to one of them. They aren't told or
+/// started by it (AgentDelegates.swift).
+struct OwnAgentButtons: View {
+    @Environment(AppModel.self) private var app
+    let ids: [String]
+
+    var body: some View {
+        let ws = app.workspace
+        let now = Set(ids.map { ws.issues[$0]?.delegate ?? "" })
+        let current = now.count == 1 ? now.first : nil
+        let teams = Set(ids.compactMap { ws.issues[$0]?.teamId })
+        let own = ws.ownAgentChoices(team: teams.count == 1 ? teams.first : nil, current: current)
+        if !own.isEmpty {
+            Section("Your agents") {
+                ForEach(own, id: \.agentId) { a in
+                    Button { ws.setDelegate(ids, to: a.agentId) } label: {
+                        if a.agentId == current { Label(a.name, systemImage: "checkmark") } else { Text(a.name) }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// The face of an agent of either kind: the character it designed, or a plain one in its colour.
+struct AgentFace: View {
+    let agent: Author
+    var size: CGFloat = 18
+
+    var body: some View {
+        AgentBlob(color: agent.color, look: agent.avatar, size: size).accessibilityLabel(agent.signature)
     }
 }
 

@@ -1,0 +1,87 @@
+{
+ "data": {
+  "teams": {
+   "nodes": [
+    {
+     "id": "t-ops",
+     "key": "OPS",
+     "name": "Operations",
+     "visibility": "public",
+     "parent": null,
+     "inheritWorkflowStatuses": false,
+     "inheritIssueEstimation": false,
+     "defaultIssueState": {
+      "id": "OPS-todo"
+     },
+     "triageEnabled": false,
+     "requirePriorityToLeaveTriage": false,
+     "issueEstimationType": "notUsed",
+     "issueEstimationAllowZero": false,
+     "issueEstimationExtended": false,
+     "cyclesEnabled": false,
+     "timezone": "Etc/UTC",
+     "cycleDuration": 2,
+     "cycleCooldownTime": 0,
+     "cycleStartDay": 1,
+     "upcomingCycleCount": 2,
+     "cycleIssueAutoAssignStarted": false,
+     "cycleIssueAutoAssignCompleted": false
+    },
+    {
+     "id": "t-lab",
+     "key": "LAB",
+     "name": "Research",
+     "visibility": "public",
+     "parent": null,
+     "inheritWorkflowStatuses": false,
+     "inheritIssueEstimation": false,
+     "defaultIssueState": {
+      "id": "LAB-todo"
+     },
+     "triageEnabled": false,
+     "requirePriorityToLeaveTriage": false,
+     "issueEstimationType": "notUsed",
+     "issueEstimationAllowZero": false,
+     "issueEstimationExtended": false,
+     "cyclesEnabled": false,
+     "timezone": "Etc/UTC",
+     "cycleDuration": 2,
+     "cycleCooldownTime": 0,
+     "cycleStartDay": 1,
+     "upcomingCycleCount": 2,
+     "cycleIssueAutoAssignStarted": false,
+     "cycleIssueAutoAssignCompleted": false
+    },
+    {
+     "id": "t-vault",
+     "key": "VLT",
+     "name": "Vault",
+     "visibility": "private",
+     "parent": null,
+     "inheritWorkflowStatuses": false,
+     "inheritIssueEstimation": false,
+     "defaultIssueState": {
+      "id": "VLT-todo"
+     },
+     "triageEnabled": false,
+     "requirePriorityToLeaveTriage": false,
+     "issueEstimationType": "notUsed",
+     "issueEstimationAllowZero": false,
+     "issueEstimationExtended": false,
+     "cyclesEnabled": false,
+     "timezone": "Etc/UTC",
+     "cycleDuration": 2,
+     "cycleCooldownTime": 0,
+     "cycleStartDay": 1,
+     "upcomingCycleCount": 2,
+     "cycleIssueAutoAssignStarted": false,
+     "cycleIssueAutoAssignCompleted": false
+    }
+   ],
+   "pageInfo": {
+    "hasNextPage": false,
+    "endCursor": null
+   }
+  }
+ }
+}

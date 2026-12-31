@@ -283,14 +283,9 @@ extension Workspace {
     /// Agents the @-mention picker offers: installed with `app:mentionable`.
     public var mentionableAgents: [User] { agentUsers.filter(\.agentMentionable) }
 
-    /// Delegate an issue to an agent (nil removes the delegate); a person stays assignee.
-    public func setDelegate(_ issueIds: [String], to agent: String?) {
-        updateIssues(issueIds, ["delegate_id": .from(agent)])
-    }
-
     /// Issues delegated to `agent` (not trashed or archived), newest first.
     public func delegatedIssues(_ agent: String) -> [Issue] {
-        issues.values.filter { $0.delegateId == agent && $0.archivedAt == nil }.sorted { $0.updatedAt > $1.updatedAt }
+        issues.values.filter { $0.delegate == agent && $0.archivedAt == nil }.sorted { $0.updatedAt > $1.updatedAt }
     }
 
     /// An agent's sessions, newest first.

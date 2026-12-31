@@ -91,7 +91,7 @@ fn idp_exists(c: &Connection, id: &str) -> rusqlite::Result<bool> {
 }
 
 async fn add(State(st): State<AuthState>, headers: HeaderMap, body: Bytes) -> Response {
-    let actor = match crate::members::owner(&st.store, &headers, "change sign-in security") {
+    let actor = match super::owner(&st, &headers) {
         Ok(a) => a,
         Err(r) => return r,
     };
@@ -128,7 +128,7 @@ async fn add(State(st): State<AuthState>, headers: HeaderMap, body: Bytes) -> Re
 }
 
 async fn update(State(st): State<AuthState>, headers: HeaderMap, Path(domain): Path<String>, body: Bytes) -> Response {
-    let actor = match crate::members::owner(&st.store, &headers, "change sign-in security") {
+    let actor = match super::owner(&st, &headers) {
         Ok(a) => a,
         Err(r) => return r,
     };
@@ -157,7 +157,7 @@ async fn update(State(st): State<AuthState>, headers: HeaderMap, Path(domain): P
 }
 
 async fn remove(State(st): State<AuthState>, headers: HeaderMap, Path(domain): Path<String>) -> Response {
-    let actor = match crate::members::owner(&st.store, &headers, "change sign-in security") {
+    let actor = match super::owner(&st, &headers) {
         Ok(a) => a,
         Err(r) => return r,
     };
@@ -171,7 +171,7 @@ async fn remove(State(st): State<AuthState>, headers: HeaderMap, Path(domain): P
 
 /// Look up the domain's TXT records and mark it claimed when one carries its value.
 async fn verify(State(st): State<AuthState>, headers: HeaderMap, Path(domain): Path<String>) -> Response {
-    let actor = match crate::members::owner(&st.store, &headers, "change sign-in security") {
+    let actor = match super::owner(&st, &headers) {
         Ok(a) => a,
         Err(r) => return r,
     };

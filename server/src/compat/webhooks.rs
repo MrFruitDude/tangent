@@ -200,8 +200,18 @@ fn event(env: &Env, op: &Op, view: &crate::access::Access) -> Option<(&'static s
     if op.entity == "comments" && (op.data.as_ref().is_some_and(on_page) || previous(&env.store, op).as_ref().is_some_and(on_page)) {
         return None;
     }
-    let prev = previous(&env.store, op).map(|p| view.redact(&op.entity, p));
-    let data = op.data.clone().map(|d| view.redact(&op.entity, d));
+    let mut prev = previous(&env.store, op).map(|p| view.redact(&op.entity, p));
+    let mut data = op.data.clone().map(|d| view.redact(&op.entity, d));
+    // Who of a person's own agents works on an issue stays in the workspace (agent_delegate.rs).
+    if op.entity == "issues" {
+        if let (Some(p), Some(d)) = (&prev, &data)
+            && crate::agent_delegate::only_change(p, d)
+        {
+            return None;
+        }
+        prev = prev.map(crate::agent_delegate::unlisted);
+        data = data.map(crate::agent_delegate::unlisted);
+    }
     // An issue going to the trash is removed, as in Linear; a restore creates it again, and
     // nothing is sent about it (or comments on it) while it is in the trash.
     let trashed = |r: &Json| r["trashed_at"].is_string();

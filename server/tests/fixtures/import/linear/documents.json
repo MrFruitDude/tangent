@@ -27,7 +27,8 @@
        "endCursor": "document-comments-cursor"
       }
      },
-     "documentContentId": "content-1"
+     "documentContentId": "content-1",
+     "isWorkspaceLevel": false
     }
    ],
    "pageInfo": {

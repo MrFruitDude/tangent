@@ -199,6 +199,9 @@ pub(crate) fn apply_change(tx: &Transaction<'_>, ctx: &mut Ctx<'_>, actor: &str,
         }
     }
     record(tx, ctx, &schema::USERS, id, None)?;
+    if ch.depart || new_role == "guest" && old_role != "guest" {
+        crate::agent_delegate::person_left(tx, ctx, id)?;
+    }
     // Someone still active whose role changed: their replica gains or drops teams now.
     if old_active && new_active && old_role != new_role {
         let after = crate::access::snapshot(tx, id)?;

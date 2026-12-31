@@ -1,0 +1,99 @@
+{
+ "data": {
+  "initiatives": {
+   "nodes": [
+    {
+     "id": "n-live",
+     "name": "Reliability",
+     "description": "One line",
+     "content": "The whole plan.",
+     "archivedAt": null,
+     "trashed": null,
+     "status": "Active",
+     "priority": 0,
+     "owner": null,
+     "targetDate": null,
+     "targetDateResolution": null,
+     "visibility": "public",
+     "leadTeam": null,
+     "projects": {
+      "nodes": [
+       {
+        "id": "p-live"
+       },
+       {
+        "id": "p-old"
+       }
+      ],
+      "pageInfo": {
+       "hasNextPage": false,
+       "endCursor": null
+      }
+     },
+     "initiativeUpdates": {
+      "nodes": [],
+      "pageInfo": {
+       "hasNextPage": false,
+       "endCursor": null
+      }
+     }
+    },
+    {
+     "id": "n-old",
+     "name": "Last year",
+     "description": "One line",
+     "content": "The whole plan.",
+     "archivedAt": "2026-11-01T10:00:00.000Z",
+     "trashed": null,
+     "status": "Active",
+     "priority": 0,
+     "owner": null,
+     "targetDate": null,
+     "targetDateResolution": null,
+     "visibility": "public",
+     "leadTeam": null,
+     "projects": {
+      "nodes": [
+       {
+        "id": "p-old"
+       }
+      ],
+      "pageInfo": {
+       "hasNextPage": false,
+       "endCursor": null
+      }
+     },
+     "initiativeUpdates": {
+      "nodes": [
+       {
+        "id": "nu-1",
+        "body": "Finished.",
+        "health": "onTrack",
+        "createdAt": "2026-10-10T10:00:00.000Z",
+        "archivedAt": null,
+        "user": {
+         "id": "u-ada"
+        },
+        "comments": {
+         "nodes": [],
+         "pageInfo": {
+          "hasNextPage": false,
+          "endCursor": null
+         }
+        }
+       }
+      ],
+      "pageInfo": {
+       "hasNextPage": false,
+       "endCursor": null
+      }
+     }
+    }
+   ],
+   "pageInfo": {
+    "hasNextPage": false,
+    "endCursor": null
+   }
+  }
+ }
+}

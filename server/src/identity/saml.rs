@@ -188,7 +188,7 @@ fn changed(st: &AuthState, headers: &HeaderMap, actor: &str, kind: &str, idp: &s
 
 /// `POST /api/identity/idps` `{name, metadata_xml | metadata_url, domains?}` (owners).
 async fn add_idp(State(st): State<AuthState>, headers: HeaderMap, body: Bytes) -> Response {
-    let actor = match crate::members::owner(&st.store, &headers, "change sign-in security") {
+    let actor = match super::owner(&st, &headers) {
         Ok(a) => a,
         Err(r) => return r,
     };
@@ -224,7 +224,7 @@ async fn add_idp(State(st): State<AuthState>, headers: HeaderMap, body: Bytes) -
 
 /// `PATCH /api/identity/idps/{id}` `{name?, metadata_xml? | metadata_url?, mcp_enabled?, mcp_issuer?}`.
 async fn update_idp(State(st): State<AuthState>, headers: HeaderMap, Path(id): Path<String>, body: Bytes) -> Response {
-    let actor = match crate::members::owner(&st.store, &headers, "change sign-in security") {
+    let actor = match super::owner(&st, &headers) {
         Ok(a) => a,
         Err(r) => return r,
     };
@@ -279,7 +279,7 @@ async fn update_idp(State(st): State<AuthState>, headers: HeaderMap, Path(id): P
 }
 
 async fn remove_idp(State(st): State<AuthState>, headers: HeaderMap, Path(id): Path<String>) -> Response {
-    let actor = match crate::members::owner(&st.store, &headers, "change sign-in security") {
+    let actor = match super::owner(&st, &headers) {
         Ok(a) => a,
         Err(r) => return r,
     };

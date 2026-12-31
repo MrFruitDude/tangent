@@ -10,7 +10,7 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 
 const BATCH: usize = 64;
-const FIELDS: &str = "id,team_id,number,title,state_id,priority,assignee_id,creator_id,estimate,due_date,parent_id,label_ids,created_at,updated_at,started_at,completed_at,canceled_at,archived_at,cycle_id,project_id,milestone_id,cycle_added_at,template_id,source,trashed_at,previous_identifiers,recurring_id,sla_started_at,sla_breaches_at,sla_rule_id,delegate_id";
+const FIELDS: &str = "id,team_id,number,title,state_id,priority,assignee_id,creator_id,estimate,due_date,parent_id,label_ids,created_at,updated_at,started_at,completed_at,canceled_at,archived_at,cycle_id,project_id,milestone_id,cycle_added_at,template_id,source,trashed_at,previous_identifiers,recurring_id,sla_started_at,sla_breaches_at,sla_rule_id,delegate_id,delegate_agent_id";
 
 /// One stable integer per live archive entry so FTS rowids survive VACUUM.
 /// Store tokens only, never a second copy of the description. All writes, including

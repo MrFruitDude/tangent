@@ -340,10 +340,17 @@ struct CommandPalette: View {
                 })
             }
             // Agents after people: picking one delegates the issues, their assignees stay.
-            let delegates = Set(ids.map { ws.issues[$0]?.delegateId ?? "" })
+            let delegates = Set(ids.map { ws.issues[$0]?.delegate ?? "" })
             for agent in ws.assignableAgents(issues: ids) {
                 items.append(Item(id: "agent-" + agent.id, title: agent.name, subtitle: "Agent · delegate", checked: delegates == [agent.id], icon: AnyView(Avatar(user: agent))) {
                     ws.pickAssignee(ids, agent.id); return true
+                })
+            }
+            let teams = Set(ids.compactMap { ws.issues[$0]?.teamId })
+            for agent in ws.ownAgentChoices(team: teams.count == 1 ? teams.first : nil, current: delegates.count == 1 ? delegates.first : nil) {
+                guard let id = agent.agentId else { continue }
+                items.append(Item(id: "agent-" + id, title: agent.name, subtitle: "Your agent · delegate", checked: delegates == [id], icon: AnyView(AgentFace(agent: agent))) {
+                    ws.setDelegate(ids, to: id); return true
                 })
             }
             if delegates != [""] {

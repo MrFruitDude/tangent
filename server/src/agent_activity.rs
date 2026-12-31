@@ -42,7 +42,7 @@ const EXCERPT: usize = 280;
 
 /// The records listed, with the fields whose changes count.
 const LISTED: &[(&str, &[&str])] = &[
-    ("issues", &["title", "description", "state_id", "assignee_id", "delegate_id", "priority", "project_id", "cycle_id", "parent_id", "label_ids", "team_id", "estimate", "due_date", "archived_at", "trashed_at"]),
+    ("issues", &["title", "description", "state_id", "assignee_id", "delegate_id", "delegate_agent_id", "priority", "project_id", "cycle_id", "parent_id", "label_ids", "team_id", "estimate", "due_date", "archived_at", "trashed_at"]),
     ("comments", &["body", "resolved_at"]),
     ("documents", &["title", "body"]),
     ("projects", &["name", "description", "status", "lead_id", "start_date", "target_date", "member_ids", "team_ids", "priority", "archived_at"]),

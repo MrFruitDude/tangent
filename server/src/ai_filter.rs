@@ -46,7 +46,8 @@ struct Options {
     me: String,
     statuses: Vec<(String, String, String, String)>, // id, name, type, team key
     users: Vec<(String, String)>,
-    /// Installed agents issues can be delegated to (a delegate is always an agent).
+    /// Agents that can be named as the delegate (it is always an agent): installed ones, and
+    /// people's own that have an issue now.
     agents: Vec<(String, String)>,
     labels: Vec<(String, String)>,
     projects: Vec<(String, String)>,
@@ -100,6 +101,10 @@ fn options(c: &Connection, user: &str, team: Option<&str>) -> rusqlite::Result<O
         .collect::<rusqlite::Result<_>>()?;
     agents.retain(|(id, _)| crate::agent_apps::agent(c, id).ok().flatten().is_some_and(|a| a.assignable));
     agents.dedup();
+    if !access.guest {
+        let own = "SELECT id, name FROM agent_identities WHERE id IN (SELECT delegate_agent_id FROM issues WHERE delegate_agent_id IS NOT NULL AND trashed_at IS NULL) ORDER BY updated_at DESC";
+        agents.extend(c.prepare(own)?.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<rusqlite::Result<Vec<(String, String)>>>()?);
+    }
     o.agents = agents.into_iter().take(MAX_OPTIONS).collect();
     o.labels = rows(&schema::LABELS, "ORDER BY name")?
         .iter()

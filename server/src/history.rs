@@ -31,7 +31,7 @@ use serde::Serialize;
 use serde_json::{Value as Json_, json};
 
 /// Fields every team's history shows.
-pub const ALWAYS: &[&str] = &["state_id", "assignee_id", "delegate_id", "priority", "project_id", "cycle_id", "parent_id", "label_ids", "team_id", "trashed_at", "archived_at"];
+pub const ALWAYS: &[&str] = &["state_id", "assignee_id", "delegate_id", "delegate_agent_id", "priority", "project_id", "cycle_id", "parent_id", "label_ids", "team_id", "trashed_at", "archived_at"];
 /// Fields shown only with verbose history.
 pub const VERBOSE: &[&str] = &["title", "description", "estimate"];
 /// The parent's entry for a sub-issue added or removed.

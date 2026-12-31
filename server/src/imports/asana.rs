@@ -45,7 +45,7 @@ pub async fn fetch(store: &crate::Store, input: &Map<String, Json>) -> Result<Bu
     let mut b = Bundle { source: "asana".into(), scope: format!("asana:{workspace}"), ..Default::default() };
     let person = |b: &mut Bundle, u: &Json| -> Option<String> {
         let gid = u["gid"].as_str()?.to_string();
-        b.add_person(Person { role: None, id: gid.clone(), name: u["name"].as_str().unwrap_or(&gid).to_string(), email: u["email"].as_str().map(str::to_string), handle: None });
+        b.add_person(Person { role: None, inactive: false, id: gid.clone(), name: u["name"].as_str().unwrap_or(&gid).to_string(), email: u["email"].as_str().map(str::to_string), handle: None });
         Some(gid)
     };
     let mut seen = std::collections::HashSet::new();

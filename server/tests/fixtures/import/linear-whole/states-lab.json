@@ -1,0 +1,30 @@
+{
+ "data": {
+  "team": {
+   "states": {
+    "nodes": [
+     {
+      "id": "LAB-todo",
+      "name": "Todo",
+      "type": "unstarted",
+      "color": "#5E6AD2",
+      "description": null,
+      "position": 0
+     },
+     {
+      "id": "LAB-done",
+      "name": "Done",
+      "type": "completed",
+      "color": "#5E6AD2",
+      "description": null,
+      "position": 1
+     }
+    ],
+    "pageInfo": {
+     "hasNextPage": false,
+     "endCursor": null
+    }
+   }
+  }
+ }
+}

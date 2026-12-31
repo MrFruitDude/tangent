@@ -1,0 +1,27 @@
+{
+ "data": {
+  "team": {
+   "cycles": {
+    "nodes": [
+     {
+      "id": "c-1",
+      "number": 1,
+      "name": "October",
+      "description": null,
+      "startsAt": "2026-11-23T00:00:00.000Z",
+      "endsAt": "2026-12-07T00:00:00.000Z",
+      "completedAt": null,
+      "archivedAt": null,
+      "scopeHistory": [],
+      "inProgressScopeHistory": [],
+      "completedScopeHistory": []
+     }
+    ],
+    "pageInfo": {
+     "hasNextPage": false,
+     "endCursor": null
+    }
+   }
+  }
+ }
+}

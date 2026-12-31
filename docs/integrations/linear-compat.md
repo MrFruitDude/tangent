@@ -134,7 +134,8 @@ These are ranked by how many integrations each one unlocks:
 | `PUT /api/files/{id}` | Upload the bytes for a `fileUpload` request, to its signed `uploadUrl` |
 | `GET /api/files/{id}` | Fetch a file, with a token or API key, or with a signed link |
 | `GET /api/graphql-support` | Which fields of each type Tangent answers, and which answer empty (needs a token or API key) |
-| `POST /api/api-keys` | Mint a personal API key for the caller (needs a Tangent token or API key). Body: `{"label": "..."}` |
+| `POST /api/api-keys` | Mint a personal API key for the caller. Needs a Tangent token: an API key makes no keys (`403`). Body: `{"label": "..."}` |
+| `DELETE /api/api-keys/{id}` | Revoke one of your keys. A key can revoke itself, and no other |
 | `POST /oauth/apps` | Register an OAuth app (needs a Tangent token or API key, not an OAuth token). Body: `{"name": "...", "redirectUris": ["..."]}`. Returns the client id and secret. Redirect URIs are `http(s)` URLs or a native app's own scheme (`vscode://publisher.ext/callback`, `raycast://oauth?…`); `javascript:`, `data:`, `file:` and similar schemes and URIs with a fragment are refused. A loopback redirect (`http://127.0.0.1/cb`, `http://[::1]/cb`, `http://localhost/cb`) matches any port at sign-in, so desktop apps can listen on a free port (RFC 8252) |
 | `GET/POST /oauth/authorize` | Consent page for the authorization-code flow, with PKCE S256 or plain |
 | `POST /oauth/token` | `authorization_code` and `refresh_token` grants. Refresh tokens rotate |
@@ -145,7 +146,8 @@ payloads and the OAuth pages use it.
 
 ### Auth
 
-- A **personal API key** is sent bare: `Authorization: tangent_api_…`.
+- A **personal API key** is sent bare: `Authorization: tangent_api_…`. Limited to teams, it shows
+  [only what belongs to them and to the workspace](../security.md).
 - An **OAuth access token** is sent as `Authorization: Bearer …`.
 - Tangent's own sync tokens are accepted in either form.
 - Keys are stored hashed. To mint one from the command line, run
@@ -429,7 +431,7 @@ The SDK requires `https` unless the host is `localhost`, `127.0.0.1` or `[::1]`.
 
 - Rust tests are in `server/tests/compat.rs`, `compat_entities.rs`, `compat_files.rs`,
   `compat_subscriptions.rs`, `compat_limits.rs` and `compat_support.rs`. Run one with, for
-  example, `cargo test --test compat_files`. Image rehosting is tested against a local mock host.
+  example, `cargo test --test all compat_files::`. Image rehosting is tested against a local mock host.
 - The SDK check drives the real `@linear/sdk` against a throwaway server, then generates
   Tangent's own SDK from that server and exercises it:
 

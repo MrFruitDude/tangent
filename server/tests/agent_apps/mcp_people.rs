@@ -596,7 +596,7 @@ async fn session(server: &str, token: &str, prompt: &str) -> String {
 
 /// A real Codex session starts a team over `/mcp`, passes on a decision, and leaves the review to
 /// the person. Two real workers do the work. Costs a few model calls, so only when asked for:
-/// `cargo test --test agent_apps live_session -- --ignored --nocapture`
+/// `cargo test --test all live_session -- --ignored --nocapture`
 #[cfg(unix)]
 #[ignore = "calls a real model"]
 #[tokio::test]

@@ -245,6 +245,25 @@ pub(crate) fn signed_in(store: &Store, headers: &HeaderMap) -> Result<String, Re
     crate::api::bearer_user(store, headers).ok_or_else(|| error(StatusCode::UNAUTHORIZED, "send a Tangent token as `Authorization: Bearer <token>`"))
 }
 
+/// `signed_in`, for what decides how people sign in: passkeys, sessions, the account's email,
+/// connected accounts, the workspace's sign-in settings, and API keys themselves. A personal API
+/// key is refused (403), so that it never becomes a sign-in or another key. Every other token a person has passes, also those that
+/// are no session, such as the first token of a self-hosted server (`TANGENT_TOKEN`).
+pub(crate) fn in_person(store: &Store, headers: &HeaderMap) -> Result<String, Response> {
+    let user = signed_in(store, headers)?;
+    no_key(store, &crate::security::sessions::request_token_hash(headers, None).unwrap_or_default())?;
+    Ok(user)
+}
+
+/// 403 when the token with this hash is a personal API key.
+pub(crate) fn no_key(store: &Store, hash: &str) -> Result<(), Response> {
+    match store.with_conn(|c| crate::compat::keys::is_key(c, hash)) {
+        Ok(false) => Ok(()),
+        Ok(true) => Err(error(StatusCode::FORBIDDEN, "An API key can't do this. Do it in the app, signed in as yourself.")),
+        Err(e) => Err(internal(e)),
+    }
+}
+
 /// The signed-in user if they are an admin or owner; 401 or 403 otherwise.
 pub(crate) fn admin(store: &Store, headers: &HeaderMap) -> Result<String, Response> {
     let user = signed_in(store, headers)?;

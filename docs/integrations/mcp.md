@@ -54,8 +54,8 @@ tangent-server api-key --label "Cursor" --db tangent.db
 docker compose exec server tangent-server api-key --label "Cursor"    # with Compose
 ```
 
-Without `--user EMAIL` the key is for the first user, the owner. Signed-in apps can also make one with `POST /api/api-keys` (see
-[linear-compat.md](linear-compat.md)). Both kinds of token work here.
+Without `--user EMAIL` the key is for the first user, the owner. Someone signed in can also make one
+in the app under Settings › API, or with `POST /api/api-keys` (see [linear-compat.md](linear-compat.md)). An API key can't make another. Both kinds of token work here.
 
 The clients below send that token as `Authorization: Bearer <token>`. Replace `HOST` with
 your server's address and keep the token out of files you share (most clients read it from an
@@ -204,7 +204,8 @@ Clients that implement the MCP authorization spec sign in with OAuth instead of 
   a program on the same computer, a website, or an app that opens certain links.
 - The person approves the client on Tangent's consent page (PKCE, `resource` = this server's
   `/mcp`, RFC 8707) and picks the teams the connection may see: every team they see, or some.
-  Every read and write of that connection stays inside those teams; a project it creates or
+  Every read and write of that connection stays inside those teams and what belongs to the whole
+  workspace ([what a limited key shows](../security.md)); a project it creates or
   changes must belong only to them (a project with no team belongs to the whole workspace, so
   it is outside a team-limited connection too).
 
@@ -287,10 +288,10 @@ When a name matches more than one record, the tool fails and lists the matches w
 | `list_users` | Members and their emails | none |
 | `list_projects` | Projects with status and dates | none |
 | `list_cycles` | Cycles, marked completed, current or upcoming | `team`? |
-| `search_issues` | Find issues, most recently changed first | `text`, `team`, `state`, `assignee` (or `none`), `project` (or `none`), `cycle`, `limit` (default 25, at most 100) |
+| `search_issues` | Find issues, most recently changed first | `text`, `team`, `state`, `assignee` (or `none`), `delegate` (an agent's name or id, `me`, or `none`), `project` (or `none`), `cycle`, `limit` (default 25, at most 100) |
 | `get_issue` | One issue with description, comments, sub-issues, attachments, relations (`blocks`, `blocked_by`, `related`, `duplicate_of`, `duplicated_by`) and releases (of live pipelines) | `issue` |
-| `create_issue` | Create an issue | `team`, `title`, and optionally `description`, `state`, `priority`, `assignee`, `labels`, `project`, `cycle`, `parent`, `estimate`, `due_date`, `links` (`[{url, title}]`, link attachments), `blocks`, `blocked_by`, `related_to` (issue lists, added as relations) |
-| `update_issue` | Change an issue; only the fields you pass change | `issue`, then any of the `create_issue` fields. `null` clears assignee, project, cycle, parent, estimate and due date. `labels` replaces the issue's labels. `links` and the relation lists add to what the issue has; a link or relation it already has is kept once. Two issues can't block each other: asking for the reverse of an existing `blocks` (or both directions at once) is an error. |
+| `create_issue` | Create an issue | `team`, `title`, and optionally `description`, `state`, `priority`, `assignee`, `delegate`, `labels`, `project`, `cycle`, `parent`, `estimate`, `due_date`, `links` (`[{url, title}]`, link attachments), `blocks`, `blocked_by`, `related_to` (issue lists, added as relations) |
+| `update_issue` | Change an issue; only the fields you pass change | `issue`, then any of the `create_issue` fields. `team` moves the issue to that team: it gets a new identifier, the old one keeps working, and its project takes in the team unless you pass `project: null`. `null` clears assignee, project, cycle, parent, estimate and due date. `labels` replaces the issue's labels. `links` and the relation lists add to what the issue has; a link or relation it already has is kept once. Two issues can't block each other: asking for the reverse of an existing `blocks` (or both directions at once) is an error. |
 | `add_comment` | Comment on an issue | `issue`, `body` (Markdown), `parent`? (reply to that comment's thread) |
 | `list_comments` | An issue's comments with ids, authors, threads, and whether each was edited or resolved | `issue` |
 | `update_comment` | Edit one of your comments | `id`, `body` |
@@ -338,6 +339,9 @@ It then passes that id as `agent` on every tool that changes something.
 - **One profile per working agent.** `session` is its thread or session id. The same person's
   agent with the same `session` always gets the same profile back, on any machine. The server
   stores only a hash of it and never shows it.
+- **Without a name.** An agent that the server knows only by its thread is called after its person,
+  with a number: "Ada's agent #7". The number is its own for good, and no other agent ever gets it.
+  Its own name replaces it once it introduces itself. An agent can't choose such a name.
 - **Its own look.** The avatar is a small character the agent puts together from named parts, and
   can change at any time by calling the tool again. For example `"color": "#69D2E7", "avatar":
   {"eyes": "wink", "mouth": "grin", "tilt": -8}`.
@@ -413,6 +417,26 @@ role. It has its own issues, projects and documents, like every team.
 
 A team's page lists its agents, and an agent's card lists its teams. Guests see neither.
 
+### Issues delegated to an agent
+
+A person stays the assignee of an issue, and an agent is the one it is delegated to. That can be an
+installed agent, or one of a person's own. The issue page, the list and the board show the agent
+beside the assignee.
+
+- An agent takes an issue with `update_issue` and `delegate: "me"`, and hands it on with the name or
+  id of another agent of its person. `"none"` or `null` means nobody works on it. `create_issue` takes
+  `delegate` too, `get_issue` shows it, and `search_issues` finds by it.
+- **It starts nothing.** Unlike an installed agent, a person's own agent gets no session, message or
+  webhook. It finds its issues with `search_issues` and `delegate: "me"`. Automations don't react to it either.
+- **Only that person's agents.** You, or your agents, can delegate to your agents, where you see the
+  team. Anyone who can edit the issue can take the delegate away.
+- **It gives no access.** An agent can do what its person can.
+- An issue has one delegate. Choosing an agent of the other kind replaces it.
+- When you leave the workspace, become a guest or lose sight of the team, issues delegated to your
+  agents have no delegate any more. The history keeps who it was. Guests don't see these agents.
+
+Templates and triage rules delegate to installed agents only.
+
 ### What an agent is working on
 
 Every agent has a page. Click its name to open it. It shows who the agent is, its teams, what it
@@ -449,13 +473,29 @@ TANGENT_URL=https://tangent.example.com TANGENT_KEY_FILE=~/.config/tangent/key \
 - Steps say "Edited Sync.swift" or repeat the short description the agent gave. Commands, their
   output and file contents are never sent. Text that looks like a key or password is replaced.
 
+**Agents that say nothing.** With `--t3 NAME` the same program also reads [T3 Code](https://github.com/pingdotgg/t3code)'s
+own record on that computer, without changing it, and tells about every half minute which threads are at
+work. `NAME` is what the computer is called on the board.
+
+- The board then shows every such thread while it runs, also one that never introduced itself
+  ("Ada's agent #7"), and knows within a minute when it stops. A thread that asks its person something is
+  under Waiting.
+- What the agent says with `set_status` comes first. Otherwise its card has the thread's title.
+  **Everyone in the workspace but guests can see that title.** The server doesn't write it down.
+- While someone has the board open, each working card also shows the agent's newest thought or step
+  in a line. It comes from T3 Code's record, for every kind of agent T3 Code runs, and only then:
+  what a person wrote, commands, their output and file contents are never read for it. As with the
+  thoughts on the agent's page, everyone but guests can see it, and it is never saved.
+- A thread that waits for a job or an agent it started counts as working. One that only watches a
+  pull request does not.
+
 ### The board of agents
 
 **Agent work** on the Mac shows every agent and what it is on, in four columns:
 
 | Column | Who is in it |
 |---|---|
-| Working | Agents with a sign of life in the last five minutes |
+| Working | Agents with a sign of life in the last five minutes, or reported at work by their computer |
 | Waiting | Agents that need an answer, a review or another agent. Those that need you come first and are marked |
 | Idle | Agents that went quiet, and tasks nobody has started |
 | Closed | Agents that said they are done, finished tasks, and whatever was not heard from for a week |

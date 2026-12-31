@@ -450,6 +450,37 @@ async fn team_limited_api_keys_are_scoped_on_mcp_too() {
 }
 
 #[tokio::test]
+async fn an_issue_moves_to_the_team_it_belongs_to() {
+    let (store, ada, _sam, tng, _oth) = two_teams().await;
+    let mut c = serve(store.clone(), &ada).await;
+    c.tool("update_issue", json!({"issue": "TNG-1", "state": "In Progress"})).await;
+    c.tool("add_comment", json!({"issue": "TNG-1", "body": "Filed with the wrong team"})).await;
+    let moved = c.tool("update_issue", json!({"issue": "TNG-1", "team": "Other", "priority": "high"})).await;
+    assert_eq!((&moved["identifier"], &moved["team"], &moved["state_type"], &moved["priority"]), (&json!("OTH-2"), &json!("OTH"), &json!("started"), &json!(2)));
+    // The same issue: its comments came along, and its old identifier finds it.
+    let old = c.tool("get_issue", json!({"issue": "TNG-1"})).await;
+    assert_eq!((&old["identifier"], old["comments"].as_array().unwrap().len()), (&json!("OTH-2"), 1));
+    // A state is one of the new team's. The team it is already in changes nothing.
+    assert_eq!(c.tool("update_issue", json!({"issue": "OTH-2", "team": "TNG", "state": "completed"})).await["state_type"], "completed");
+    assert_eq!(c.tool("update_issue", json!({"issue": "TNG-1", "team": "TNG"})).await["identifier"], "TNG-1");
+    assert!(c.tool_error("update_issue", json!({"issue": "TNG-1", "team": null})).await.contains("every issue is in one"));
+    assert!(c.tool_error("update_issue", json!({"issue": "TNG-1", "team": "NOPE"})).await.contains("team"));
+
+    // Its project takes in the new team, unless the issue leaves the project.
+    c.tool("create_project", json!({"name": "Offline mode", "teams": ["TNG"]})).await;
+    c.tool("update_issue", json!({"issue": "TNG-1", "project": "Offline mode"})).await;
+    let out = c.tool("update_issue", json!({"issue": "TNG-1", "team": "OTH", "project": null})).await;
+    assert_eq!((&out["team"], &out["project"]), (&json!("OTH"), &Value::Null));
+
+    // A key limited to one team moves nothing out of it, and doesn't learn of the other.
+    let (key, _) = tangent_server::compat::keys::create(&store, &ada, "mcp", &tangent_server::compat::keys::Limits { scopes: None, teams: Some(vec![tng]) }).unwrap();
+    c.tool("create_issue", json!({"team": "TNG", "title": "Stays"})).await;
+    c.token = key;
+    assert!(c.tool_error("update_issue", json!({"issue": "TNG-2", "team": "OTH"})).await.contains("no team"));
+    assert_eq!(c.tool("get_issue", json!({"issue": "TNG-2"})).await["team"], "TNG");
+}
+
+#[tokio::test]
 async fn mcp_edits_projects_and_comments() {
     let (store, ada, sam, _tng, _oth) = two_teams().await;
     let mut c = serve(store.clone(), &ada).await;

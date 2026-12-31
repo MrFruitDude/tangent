@@ -1,0 +1,194 @@
+{
+ "data": {
+  "team": {
+   "projects": {
+    "nodes": [
+     {
+      "id": "p-live",
+      "name": "Quiet nights",
+      "description": "",
+      "content": null,
+      "archivedAt": null,
+      "trashed": null,
+      "state": "started",
+      "status": {
+       "type": "started"
+      },
+      "priority": 0,
+      "lead": null,
+      "startDate": null,
+      "targetDate": null,
+      "projectMilestones": {
+       "nodes": [],
+       "pageInfo": {
+        "hasNextPage": false,
+        "endCursor": null
+       }
+      },
+      "projectUpdates": {
+       "nodes": [],
+       "pageInfo": {
+        "hasNextPage": false,
+        "endCursor": null
+       }
+      },
+      "comments": {
+       "nodes": [],
+       "pageInfo": {
+        "hasNextPage": false,
+        "endCursor": null
+       }
+      }
+     },
+     {
+      "id": "p-old",
+      "name": "Gateway sunset",
+      "description": "Switch the old gateway off",
+      "content": "## Why\nNobody uses it any more.",
+      "archivedAt": "2026-11-01T10:00:00.000Z",
+      "trashed": null,
+      "state": "completed",
+      "status": {
+       "type": "completed"
+      },
+      "priority": 0,
+      "lead": null,
+      "startDate": null,
+      "targetDate": null,
+      "projectMilestones": {
+       "nodes": [
+        {
+         "id": "m-old",
+         "name": "Traffic at zero",
+         "description": null,
+         "targetDate": null
+        }
+       ],
+       "pageInfo": {
+        "hasNextPage": false,
+        "endCursor": null
+       }
+      },
+      "projectUpdates": {
+       "nodes": [
+        {
+         "id": "up-1",
+         "body": "Half of the traffic moved.",
+         "health": "onTrack",
+         "createdAt": "2026-10-10T10:00:00.000Z",
+         "archivedAt": null,
+         "user": {
+          "id": "u-ada"
+         },
+         "comments": {
+          "nodes": [],
+          "pageInfo": {
+           "hasNextPage": false,
+           "endCursor": null
+          }
+         }
+        },
+        {
+         "id": "up-2",
+         "body": "All of it moved.",
+         "health": "onTrack",
+         "createdAt": "2026-10-10T10:00:00.000Z",
+         "archivedAt": "2026-11-01T10:00:00.000Z",
+         "user": {
+          "id": "u-ada"
+         },
+         "comments": {
+          "nodes": [],
+          "pageInfo": {
+           "hasNextPage": false,
+           "endCursor": null
+          }
+         }
+        },
+        {
+         "id": "up-gone",
+         "body": "Posted by mistake.",
+         "health": "onTrack",
+         "createdAt": "2026-10-10T10:00:00.000Z",
+         "archivedAt": "2026-10-11T10:00:00.000Z",
+         "user": {
+          "id": "u-ada"
+         },
+         "comments": {
+          "nodes": [],
+          "pageInfo": {
+           "hasNextPage": false,
+           "endCursor": null
+          }
+         }
+        }
+       ],
+       "pageInfo": {
+        "hasNextPage": false,
+        "endCursor": null
+       }
+      },
+      "comments": {
+       "nodes": [
+        {
+         "id": "pc-1",
+         "body": "Keep the logs for a year.",
+         "createdAt": "2026-10-05T10:00:00.000Z",
+         "user": {
+          "id": "u-ada"
+         },
+         "parent": null
+        }
+       ],
+       "pageInfo": {
+        "hasNextPage": false,
+        "endCursor": null
+       }
+      }
+     },
+     {
+      "id": "p-bin",
+      "name": "Thrown away",
+      "description": "",
+      "content": null,
+      "archivedAt": "2026-11-01T10:00:00.000Z",
+      "trashed": true,
+      "state": "canceled",
+      "status": {
+       "type": "canceled"
+      },
+      "priority": 0,
+      "lead": null,
+      "startDate": null,
+      "targetDate": null,
+      "projectMilestones": {
+       "nodes": [],
+       "pageInfo": {
+        "hasNextPage": false,
+        "endCursor": null
+       }
+      },
+      "projectUpdates": {
+       "nodes": [],
+       "pageInfo": {
+        "hasNextPage": false,
+        "endCursor": null
+       }
+      },
+      "comments": {
+       "nodes": [],
+       "pageInfo": {
+        "hasNextPage": false,
+        "endCursor": null
+       }
+      }
+     }
+    ],
+    "pageInfo": {
+     "hasNextPage": false,
+     "endCursor": null
+    }
+   }
+  }
+ }
+}

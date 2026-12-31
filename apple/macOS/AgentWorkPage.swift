@@ -3,7 +3,8 @@ import TangentKit
 
 // Agent work: one live board of everyone's agents. Who works on what, who waits for someone, who
 // is idle and what is closed. The server works out the states (server/src/agent_board.rs) and says
-// over the sync socket when to look again. Grouping and wording: TangentKit/AgentBoard.swift.
+// over the sync socket when to look again. What each one thinks right now comes on its own, every
+// few seconds, and only while this page is open. Grouping and wording: TangentKit/AgentBoard.swift.
 
 /// The task another page wants to see, such as a notification in the inbox.
 @MainActor @Observable
@@ -27,6 +28,10 @@ final class AgentBoardUI {
     /// My tasks, for opening one at once.
     private(set) var tasks: [AgentWorkItem] = []
     private(set) var isBehind = false
+    /// What the agents at work think or do right now. Never saved.
+    private(set) var lines: [String: AgentNow.Step] = [:]
+    /// Those that had a line since the page was opened: their cards keep the room for it.
+    private(set) var hadLine: Set<String> = []
     var grouping = AgentBoardGrouping.status { didSet { if !AppModel.automated { UserDefaults.standard.set(grouping.rawValue, forKey: Self.key) } } }
     /// How many idle and closed cards were asked for. Nil: those of the last day.
     private var idle: Int?
@@ -45,6 +50,33 @@ final class AgentBoardUI {
 
     func appear(_ app: AppModel) { visible = true; refresh(app) }
     func disappear() { visible = false; timer?.cancel() }
+
+    /// Asks for the lines, again right after each answer. The server answers when there is something
+    /// new, and the computers send what their agents think only while somebody asks.
+    func listen(_ app: AppModel) async {
+        (lines, hadLine) = ([:], [])
+        defer { lines = [:] }
+        var (version, failures): (Int?, Int) = (nil, 0)
+        while !Task.isCancelled {
+            do {
+                let new = try await app.sync.agentLines(after: version)
+                guard !Task.isCancelled else { return }
+                (version, failures) = (new.version, 0)
+                hadLine.formUnion(new.lines.keys)
+                if new.lines != lines { lines = new.lines }
+                // Slow enough to be read.
+                try? await Task.sleep(for: .seconds(1.5))
+            } catch is AgentBoardUnsupported {
+                return
+            } catch {
+                guard !Task.isCancelled else { return }
+                failures += 1
+                // What it thought before the connection broke may be long over.
+                if failures == 3 { lines = [:] }
+                try? await Task.sleep(for: .seconds(min(30, 1 << min(failures, 5))))
+            }
+        }
+    }
 
     func showMore(_ state: AgentCard.State, _ app: AppModel) {
         let have = board?.column(state).cards.count ?? 0
@@ -114,6 +146,7 @@ final class AgentBoardUI {
 
 struct AgentWorkPage: View {
     @Environment(AppModel.self) private var app
+    @Environment(\.scenePhase) private var phase
     @State private var composing = false
     @State private var selected: AgentWorkItem?
     @State private var notice: String?
@@ -150,10 +183,15 @@ struct AgentWorkPage: View {
         .sheet(item: $selected) { item in AgentTaskEditor(item: ui.tasks.first { $0.id == item.id } ?? item) { ui.saved($0, app) } }
         .onAppear { ui.appear(app); openAsked() }
         .onDisappear { ui.disappear() }
+        .task(id: Listening(account: app.accounts.activeId, on: phase != .background && ui.board != nil)) {
+            if phase != .background, ui.board != nil { await ui.listen(app) }
+        }
         .onChange(of: app.sync.agentsRevision) { ui.refresh(app) }
         .onChange(of: filters.filter) { ui.refresh(app) }
         .onChange(of: AgentWorkUI.shared.opening) { openAsked() }
     }
+
+    private struct Listening: Hashable { var account: String?; var on: Bool }
 
     private var newTask: some View { BarButton(title: "New task", glyph: "plus") { composing = true } }
 
@@ -371,9 +409,12 @@ private struct AgentCardView: View {
             Text(ws.headline(card)).font(.inter(13.5)).lineSpacing(2).lineLimit(3)
                 .foregroundStyle(card.state == .working || card.state == .waiting ? Color.cText : Color.cText2)
                 .frame(maxWidth: .infinity, alignment: .leading)
+            if card.state == .working, let agent = card.agentId { AgentCardLine(agent: agent) }
         }
         .contentShape(Rectangle())
         .accessibilityElement(children: .ignore)
+        // On request only (More Content): it changes every few seconds.
+        .modifier(AgentLineContent(agent: card.state == .working ? card.agentId : nil))
         .accessibilityLabel([author?.signature, card.state.title, ws.waitsFor(card), ws.headline(card), card.timeSentence(Date())].compactMap { $0 }.joined(separator: ", "))
         .accessibilityAddTraits(.isButton)
     }
@@ -420,5 +461,36 @@ private struct AgentCardView: View {
             .font(.inter(12)).foregroundStyle(Color.cText2).lineLimit(1)
             .accessibilityElement(children: .combine)
         }
+    }
+}
+
+/// What the agent thinks or does right now, quieter than what it is on. The room for two lines stays
+/// once there was one, so that cards don't jump while it changes every few seconds.
+private struct AgentCardLine: View {
+    let agent: String
+
+    var body: some View {
+        let ui = AgentBoardUI.shared
+        let step = ui.lines[agent]
+        if step != nil || ui.hadLine.contains(agent) {
+            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                Glyph(name: step?.glyph ?? "sparkle", size: 12).foregroundStyle(Color.cText3).opacity(step == nil ? 0 : 1)
+                    .alignmentGuide(.firstTextBaseline) { $0[.bottom] - 2 }
+                // Two lines measured, not `reservesSpace`: that leaves out the space between them.
+                Text(" \n ").hidden().frame(maxWidth: .infinity, alignment: .leading)
+                    .overlay(alignment: .topLeading) { Text(step?.text ?? "").foregroundStyle(Color.cText2).lineLimit(2) }
+                    .font(.inter(12.5)).lineSpacing(2)
+            }
+            .transaction { $0.animation = nil }
+            .help(step.map { "\($0.text)\n\nEveryone in the workspace can see this. It isn’t saved." } ?? "")
+        }
+    }
+}
+
+private struct AgentLineContent: ViewModifier {
+    let agent: String?
+
+    func body(content: Content) -> some View {
+        content.accessibilityCustomContent("Right now", Text(agent.flatMap { AgentBoardUI.shared.lines[$0]?.text } ?? ""))
     }
 }

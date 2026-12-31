@@ -799,7 +799,9 @@ async fn dir_078_cubelv_agents_over_mcp() {
     for t in ["search_issues", "create_issue", "update_issue", "create_project", "update_project", "list_cycles"] {
         assert!(listed.contains(&t), "{t} is offered");
     }
-    s.api_key().ok("mutation($i: CycleCreateInput!) { cycleCreate(input: $i) { success } }", json!({"i": {"teamId": s.team, "startsAt": "2026-12-01T00:00:00Z", "endsAt": "2026-12-31T00:00:00Z"}})).await;
+    // The server runs on the real clock here, so "current" has to be around today.
+    let day = |n: i64| tangent_server::time::format_ts(tangent_server::time::system_ms() + n * tangent_server::time::DAY_MS);
+    s.api_key().ok("mutation($i: CycleCreateInput!) { cycleCreate(input: $i) { success } }", json!({"i": {"teamId": s.team, "startsAt": day(-7), "endsAt": day(7)}})).await;
     // On demand: call notes → issues, in the current cycle.
     for (title, prio) in [("Customer asks for SAML", 2), ("Dashboard loads slowly", 3)] {
         mcp.tool("create_issue", json!({"team": "TNG", "title": title, "priority": prio, "cycle": "current", "description": "From the Acme call notes"})).await;

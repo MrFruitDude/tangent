@@ -399,6 +399,8 @@ struct IssueCollectionView: UIViewRepresentable {
                 // Agents after people: picking one delegates the issue, the assignee stays.
                 let agents = ws.assignableAgents(issues: [id]).map { a in
                     UIAction(title: a.name, subtitle: "Agent · delegate", state: a.id == issue.delegateId ? .on : .off) { _ in ws.pickAssignee([id], a.id) }
+                } + ws.ownAgentChoices(team: issue.teamId, current: issue.delegateAgentId).compactMap { a in
+                    a.agentId.map { agent in UIAction(title: a.name, subtitle: "Your agent · delegate", state: agent == issue.delegateAgentId ? .on : .off) { _ in ws.setDelegate([id], to: agent) } }
                 }
                 let assignee = UIMenu(title: "Assignee", image: UIImage(systemName: "person"), children: ws.assignablePeople(teams: [issue.teamId]).map { u in
                     UIAction(title: u.name, state: u.id == issue.assigneeId ? .on : .off) { _ in ws.setAssignee([id], u.id) }

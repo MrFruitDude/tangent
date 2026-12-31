@@ -521,6 +521,8 @@ public struct Issue: Record {
     public var slaRuleId: String? = nil
     /// The agent working on it while a person stays assignee (`AgentSessions.swift`).
     public var delegateId: String? = nil
+    /// Or one of a person's own agents (`AgentDelegates.swift`).
+    public var delegateAgentId: String? = nil
 
     public init?(row: Row) {
         guard let id = row["id"]?.string, let teamId = Shared.id(row["team_id"]), let title = row["title"]?.string,
@@ -569,6 +571,7 @@ public struct Issue: Record {
         self.slaHighRiskAt = Dates.parse(row["sla_high_risk_at"]?.string)
         self.slaRuleId = Shared.id(row["sla_rule_id"])
         self.delegateId = Shared.id(row["delegate_id"])
+        self.delegateAgentId = Shared.id(row["delegate_agent_id"])
     }
 }
 

@@ -1,0 +1,11 @@
+{
+ "data": {
+  "comments": {
+   "nodes": [],
+   "pageInfo": {
+    "hasNextPage": false,
+    "endCursor": null
+   }
+  }
+ }
+}

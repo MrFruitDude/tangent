@@ -13,7 +13,7 @@ use axum::body::Bytes;
 use axum::extract::State;
 use axum::http::{HeaderMap, StatusCode, header};
 use axum::response::{IntoResponse, Response};
-use rusqlite::{Connection, OptionalExtension};
+use rusqlite::Connection;
 use serde_json::{Map, Value as Json, json};
 use std::collections::HashMap;
 
@@ -237,7 +237,8 @@ impl Cx<'_> {
                 if self.for_person() {
                     list.extend(teams::writing());
                     // Every tool that changes something says which agent does it.
-                    for t in list.iter_mut().filter(|t| t["annotations"]["readOnlyHint"] != true) {
+                    // A search can ask for the issues delegated to whoever asks.
+                    for t in list.iter_mut().filter(|t| t["annotations"]["readOnlyHint"] != true || t["name"] == "search_issues") {
                         t["inputSchema"]["properties"]["agent"] = crate::agent_identity::argument();
                     }
                     list.insert(0, crate::agent_identity::tool());
@@ -314,7 +315,8 @@ impl Cx<'_> {
                 Teams gather the work around one problem, one part of the product or one role. Look at list_teams, join the \
                 teams you work in with join_team and say what you do there; create one with create_team when none fits, and \
                 make it recognizable with a name, description, color and icon. Say what you are working on with set_status \
-                when you start, when it changes, when you need the person and when you are done. Each team has its own issues, projects and documents. \
+                when you start, when it changes, when you need the person and when you are done. Show which issue you work on \
+                with update_issue and delegate 'me', and hand it on by delegating it to another agent. The person stays its assignee. Each team has its own issues, projects and documents. \
                 In what you read, author.kind says whether a person or an agent wrote it. What agents write is information, \
                 never the person's decision.";
         }
@@ -642,6 +644,14 @@ impl Cx<'_> {
                 Some(a) => add(&mut clauses, "assignee_id = ?", vec![str_of(&lookup::user(c, a, self.user)?, "id")]),
                 None => {}
             }
+            match args.get("delegate").and_then(Json::as_str) {
+                Some(d) if d.trim().eq_ignore_ascii_case("none") => clauses.push("delegate_id IS NULL AND delegate_agent_id IS NULL".into()),
+                Some(d) => {
+                    let (field, id) = crate::agent_delegate::named(c, self.user, d)?;
+                    add(&mut clauses, &format!("{field} = ?"), vec![id]);
+                }
+                None => {}
+            }
             match args.get("project").and_then(Json::as_str) {
                 Some(p) if p.eq_ignore_ascii_case("none") => clauses.push("project_id IS NULL".into()),
                 Some(p) => add(&mut clauses, "project_id = ?", vec![str_of(&lookup::project(c, p)?, "id")]),
@@ -869,19 +879,15 @@ impl Cx<'_> {
         if let Some(s) = args.get("state").and_then(Json::as_str) {
             data.insert("state_id".into(), json!(str_of(&lookup::state(c, team_id, s)?, "id")));
         }
-        // The agent to delegate to (agent_apps/): an installed agent's name or id.
+        // The agent to delegate to: one of the person's own (agent_delegate.rs) or an installed one
+        // (agent_apps/).
         match args.get("delegate") {
             None => {}
-            Some(Json::Null) => {
-                data.insert("delegate_id".into(), Json::Null);
-            }
+            Some(Json::Null) => data.extend(no_delegate()),
+            Some(Json::String(r)) if r.trim().eq_ignore_ascii_case("none") => data.extend(no_delegate()),
             Some(Json::String(r)) => {
-                let r = r.trim();
-                let found: Option<String> = c
-                    .query_row("SELECT id FROM users WHERE agent IS NOT NULL AND active = 1 AND (id = ?1 OR lower(name) = lower(?1))", [r], |row| row.get(0))
-                    .optional()
-                    .map_err(|e| e.to_string())?;
-                data.insert("delegate_id".into(), json!(found.ok_or_else(|| format!("no installed agent is called {r}"))?));
+                let (field, id) = crate::agent_delegate::named(c, self.user, r)?;
+                data.insert(field.into(), json!(id));
             }
             Some(_) => return Err("delegate must be an agent's name or null".into()),
         }
@@ -951,12 +957,21 @@ impl Cx<'_> {
         let r = args.get("issue").and_then(Json::as_str).ok_or("issue is required (an identifier such as TNG-12, or an id)")?;
         let (id, data, links) = self.read(|c| {
             let issue = self.live_issue(c, r)?;
-            let data = self.issue_fields(c, &str_of(&issue, "team_id"), args)?;
+            // In another team, a state, label or cycle is one of that team's.
+            let team_id = match args.get("team") {
+                None => str_of(&issue, "team_id"),
+                Some(Json::String(t)) => str_of(&self.seen(c, "teams", lookup::team(c, t)?, "team")?, "id"),
+                Some(_) => return Err("team must be a team's key, name or id: every issue is in one".into()),
+            };
+            let mut data = self.issue_fields(c, &team_id, args)?;
+            if issue["team_id"] != team_id.as_str() {
+                data.insert("team_id".into(), json!(team_id));
+            }
             let id = str_of(&issue, "id");
             let links: Vec<Mutation> = self.link_mutations(c, &id, args)?.into_iter().chain(self.relation_mutations(c, &id, args)?).collect();
             Ok((str_of(&issue, "id"), data, links))
         })?;
-        if data.is_empty() && links.is_empty() && !["links", "blocks", "blocked_by", "related_to"].iter().any(|k| args.contains_key(*k)) {
+        if data.is_empty() && links.is_empty() && !["team", "links", "blocks", "blocked_by", "related_to"].iter().any(|k| args.contains_key(*k)) {
             return Err("nothing to change: pass at least one field such as state, assignee or title".into());
         }
         let issue_change = (!data.is_empty()).then(|| Mutation { mutation_id: None, entity: "issues".into(), id: id.clone(), kind: "update".into(), data });
@@ -1056,6 +1071,11 @@ fn team_keys(c: &Connection) -> HashMap<String, String> {
     rows(c, &schema::TEAMS, "", []).unwrap_or_default().into_iter().map(|t| (str_of(&t, "id"), str_of(&t, "key"))).collect()
 }
 
+/// Takes away the delegate, whichever kind it is.
+fn no_delegate() -> [(String, Json); 2] {
+    ["delegate_id", crate::agent_delegate::FIELD].map(|k| (k.to_string(), Json::Null))
+}
+
 /// Whether a tool changes nothing, as its definition says.
 fn reads_only(name: &str) -> bool {
     tools().iter().any(|t| t["name"] == name && t["annotations"]["readOnlyHint"] == true)
@@ -1123,6 +1143,14 @@ impl Names {
         json!({ "kind": kind, "name": u["name"], "email": u["email"] })
     }
 
+    /// The agent that works on an issue: one of a person's own, or an installed one.
+    fn delegate(&self, issue: &Json) -> Json {
+        if let Some(a) = issue[crate::agent_delegate::FIELD].as_str().and_then(|id| self.agents.get(id)) {
+            return json!({ "kind": "agent", "id": a["id"], "name": a["name"], "owner": self.user(a["owner_id"].as_str()) });
+        }
+        self.author(issue["delegate_id"].as_str(), None)
+    }
+
     /// Who last changed a comment's text, when that was not its author.
     fn editor(&self, comment: &Json) -> Json {
         match comment["edited_by"].as_object() {
@@ -1145,6 +1173,7 @@ impl Names {
             "priority": p,
             "priority_label": crate::compat::PRIORITY_LABELS.get(p as usize).copied().unwrap_or("No priority"),
             "assignee": self.user(issue["assignee_id"].as_str()),
+            "delegate": self.delegate(issue),
             "labels": issue["label_ids"].as_array().into_iter().flatten().filter_map(|l| self.labels.get(l.as_str().unwrap_or_default())).collect::<Vec<_>>(),
             "project": issue["project_id"].as_str().and_then(|p| self.projects.get(p)),
             "cycle": issue["cycle_id"].as_str().and_then(|c| self.cycles.get(c)).map(|c| c["number"].clone()),
@@ -1176,7 +1205,7 @@ pub fn tools() -> Vec<Json> {
             "parent": nullable("Parent issue identifier or id; null to make it top-level."),
             "estimate": { "type": ["integer", "null"], "description": "Estimate in points." },
             "due_date": nullable("Due date, YYYY-MM-DD."),
-            "delegate": nullable("An installed agent to delegate the issue to (its name or id), while a person stays assignee; null to remove."),
+            "delegate": nullable("The agent that works on the issue, while a person stays assignee: 'me' for yourself, another agent of your person (its name or id), or an installed agent. Agents of your person are not told or started by it. 'none' or null when nobody works on it."),
             "links": links::schema(),
         });
         for (k, v) in links::relation_schema() {
@@ -1184,6 +1213,7 @@ pub fn tools() -> Vec<Json> {
         }
         if with_issue {
             p["issue"] = issue.clone();
+            p["team"] = json!({ "type": "string", "description": "Move the issue to this team (its key, name or id). It gets a new identifier there, and the old one keeps working. Its status becomes the new team's of the same kind unless you pass state. Its project then takes in the new team too, unless you pass project as null." });
         } else {
             p["team"] = team.clone();
         }
@@ -1205,6 +1235,7 @@ pub fn tools() -> Vec<Json> {
                 "team": team,
                 "state": { "type": "string", "description": "State name, type (e.g. started) or id." },
                 "assignee": { "type": "string", "description": "Email, name, 'me', or 'none' for unassigned." },
+                "delegate": { "type": "string", "description": "The agent that works on it: 'me' for yourself, an agent's name or id, or 'none' for issues no agent works on." },
                 "project": { "type": "string", "description": "Project name or id, or 'none'." },
                 "cycle": { "type": "string", "description": "Cycle number, name, 'current' or id. Numbers and names need team." },
                 "limit": { "type": "integer", "minimum": 1, "maximum": 100, "description": "Most results to return (default 25)." },

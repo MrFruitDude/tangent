@@ -465,6 +465,7 @@ struct BoardCard: View {
                 }
                 #endif
                 Spacer(minLength: 0)
+                if fields.assignee, let agent = model.delegate { AgentFace(agent: agent).help("Delegated to \(agent.signature)").agentHoverCard(agent) }
                 if fields.assignee { Avatar(user: issue.assigneeId.flatMap { ws.users[$0] }, size: 18).boardProperty(.assignee, issue, app) }
             }
             HStack(alignment: .firstTextBaseline, spacing: 7) {

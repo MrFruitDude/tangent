@@ -100,7 +100,7 @@ in other workspaces or grant them access.
 4. Add your entry to `entries` in `docs/integrations/catalog.json`. Put it next to the other
    listings in its category.
 5. Run the checks locally:
-   `cd server && cargo test --release --test integrations && cargo test --release --test directory`.
+   `cd server && cargo test --release --test all integrations:: && cargo test --release --test directory`.
 6. Open the pull request with the title `Directory: add <name>`. In the description, say who
    maintains the integration and how users reach you for support.
 

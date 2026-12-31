@@ -1338,7 +1338,7 @@ fn scim_changed(st: &AuthState, headers: &HeaderMap, actor: &str, kind: &str, ta
 
 /// `PUT /api/identity/scim` `{enabled?, role_names?, default_teams?, override?}` (owners).
 async fn put_scim(State(st): State<AuthState>, headers: HeaderMap, body: Bytes) -> Response {
-    let actor = match crate::members::owner(&st.store, &headers, "change sign-in security") {
+    let actor = match super::owner(&st, &headers) {
         Ok(a) => a,
         Err(r) => return r,
     };
@@ -1422,7 +1422,7 @@ async fn put_scim(State(st): State<AuthState>, headers: HeaderMap, body: Bytes) 
 
 /// `POST /api/identity/scim/token` (owners): a new SCIM token, shown once; the old one stops.
 async fn new_token(State(st): State<AuthState>, headers: HeaderMap) -> Response {
-    let actor = match crate::members::owner(&st.store, &headers, "change sign-in security") {
+    let actor = match super::owner(&st, &headers) {
         Ok(a) => a,
         Err(r) => return r,
     };
@@ -1440,7 +1440,7 @@ async fn new_token(State(st): State<AuthState>, headers: HeaderMap) -> Response 
 
 /// `PUT /api/identity/scim/teams/{id}` `{group_name}`: the team's SCIM group mapping.
 async fn put_team_mapping(State(st): State<AuthState>, headers: HeaderMap, Path(team): Path<String>, body: Bytes) -> Response {
-    let actor = match crate::members::owner(&st.store, &headers, "change sign-in security") {
+    let actor = match super::owner(&st, &headers) {
         Ok(a) => a,
         Err(r) => return r,
     };
@@ -1474,7 +1474,7 @@ async fn put_team_mapping(State(st): State<AuthState>, headers: HeaderMap, Path(
 /// `POST /api/identity/scim/teams/{id}/unlink`: stop syncing a team the identity provider
 /// disconnected without deleting the group. The team keeps its members.
 async fn unlink_team(State(st): State<AuthState>, headers: HeaderMap, Path(team): Path<String>) -> Response {
-    let actor = match crate::members::owner(&st.store, &headers, "change sign-in security") {
+    let actor = match super::owner(&st, &headers) {
         Ok(a) => a,
         Err(r) => return r,
     };
@@ -1489,7 +1489,7 @@ async fn unlink_team(State(st): State<AuthState>, headers: HeaderMap, Path(team)
 /// `POST /api/identity/scim/users/{id}/unlink`: take a guest out of the identity provider's
 /// hands; admins manage them in Tangent from then on and SCIM no longer sees them.
 async fn unlink_guest(State(st): State<AuthState>, headers: HeaderMap, Path(id): Path<String>) -> Response {
-    let actor = match crate::members::owner(&st.store, &headers, "change sign-in security") {
+    let actor = match super::owner(&st, &headers) {
         Ok(a) => a,
         Err(r) => return r,
     };

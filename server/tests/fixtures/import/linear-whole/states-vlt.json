@@ -1,0 +1,30 @@
+{
+ "data": {
+  "team": {
+   "states": {
+    "nodes": [
+     {
+      "id": "VLT-todo",
+      "name": "Todo",
+      "type": "unstarted",
+      "color": "#5E6AD2",
+      "description": null,
+      "position": 0
+     },
+     {
+      "id": "VLT-done",
+      "name": "Done",
+      "type": "completed",
+      "color": "#5E6AD2",
+      "description": null,
+      "position": 1
+     }
+    ],
+    "pageInfo": {
+     "hasNextPage": false,
+     "endCursor": null
+    }
+   }
+  }
+ }
+}

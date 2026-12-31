@@ -17,6 +17,19 @@ public struct AgentNow: Decodable, Hashable, Sendable {
         public var at: String
         public var id: String { "\(at)|\(kind)|\(text)" }
         public var date: Date { Dates.parse(at) ?? .distantPast }
+
+        /// The symbol in front of it.
+        public var glyph: String {
+            switch kind {
+            case "thought": "sparkle"
+            case "edit": "square-pen"
+            case "run": "play"
+            case "read": "file-text"
+            case "search": "search"
+            case "message": "message-square"
+            default: "circle-dot"
+            }
+        }
     }
 
     /// Asks for the next change after this one.

@@ -1,0 +1,244 @@
+{
+ "data": {
+  "team": {
+   "issues": {
+    "nodes": [
+     {
+      "id": "o-1",
+      "identifier": "OPS-1",
+      "number": 1,
+      "title": "Move the pager",
+      "description": "",
+      "priority": 0,
+      "estimate": null,
+      "dueDate": null,
+      "createdAt": "2026-10-01T10:00:00.000Z",
+      "updatedAt": "2026-11-20T10:00:00.000Z",
+      "archivedAt": null,
+      "url": "https://linear.app/harbor/issue/OPS-1",
+      "state": {
+       "id": "OPS-todo",
+       "name": "Todo",
+       "type": "unstarted"
+      },
+      "assignee": {
+       "id": "u-eve"
+      },
+      "creator": {
+       "id": "u-ada"
+      },
+      "parent": null,
+      "project": {
+       "id": "p-live"
+      },
+      "cycle": {
+       "id": "c-1"
+      },
+      "projectMilestone": null,
+      "labels": {
+       "nodes": [
+        {
+         "id": "w-bug",
+         "name": "Bug",
+         "color": "#EB5757"
+        },
+        {
+         "id": "w-small",
+         "name": "Small",
+         "color": "#5E6AD2"
+        }
+       ],
+       "pageInfo": {
+        "hasNextPage": false,
+        "endCursor": null
+       }
+      },
+      "comments": {
+       "nodes": [],
+       "pageInfo": {
+        "hasNextPage": false,
+        "endCursor": null
+       }
+      },
+      "attachments": {
+       "nodes": [],
+       "pageInfo": {
+        "hasNextPage": false,
+        "endCursor": null
+       }
+      },
+      "relations": {
+       "nodes": [
+        {
+         "id": "r-o-1-l-1",
+         "type": "related",
+         "relatedIssue": {
+          "id": "l-1"
+         }
+        },
+        {
+         "id": "r-o-1-v-1",
+         "type": "blocks",
+         "relatedIssue": {
+          "id": "v-1"
+         }
+        }
+       ],
+       "pageInfo": {
+        "hasNextPage": false,
+        "endCursor": null
+       }
+      },
+      "history": {
+       "nodes": [],
+       "pageInfo": {
+        "hasNextPage": false,
+        "endCursor": null
+       }
+      }
+     },
+     {
+      "id": "o-2",
+      "identifier": "OPS-2",
+      "number": 2,
+      "title": "Retire the old gateway",
+      "description": "",
+      "priority": 0,
+      "estimate": null,
+      "dueDate": null,
+      "createdAt": "2026-10-01T10:00:00.000Z",
+      "updatedAt": "2026-11-20T10:00:00.000Z",
+      "archivedAt": "2026-11-01T10:00:00.000Z",
+      "url": "https://linear.app/harbor/issue/OPS-2",
+      "state": {
+       "id": "OPS-done",
+       "name": "Done",
+       "type": "completed"
+      },
+      "assignee": null,
+      "creator": {
+       "id": "u-ada"
+      },
+      "parent": null,
+      "project": {
+       "id": "p-old"
+      },
+      "cycle": null,
+      "projectMilestone": {
+       "id": "m-old"
+      },
+      "labels": {
+       "nodes": [
+        {
+         "id": "w-legacy",
+         "name": "Legacy",
+         "color": "#5E6AD2"
+        }
+       ],
+       "pageInfo": {
+        "hasNextPage": false,
+        "endCursor": null
+       }
+      },
+      "comments": {
+       "nodes": [],
+       "pageInfo": {
+        "hasNextPage": false,
+        "endCursor": null
+       }
+      },
+      "attachments": {
+       "nodes": [],
+       "pageInfo": {
+        "hasNextPage": false,
+        "endCursor": null
+       }
+      },
+      "relations": {
+       "nodes": [],
+       "pageInfo": {
+        "hasNextPage": false,
+        "endCursor": null
+       }
+      },
+      "history": {
+       "nodes": [],
+       "pageInfo": {
+        "hasNextPage": false,
+        "endCursor": null
+       }
+      }
+     },
+     {
+      "id": "o-3",
+      "identifier": "OPS-3",
+      "number": 3,
+      "title": "Drain the old queue",
+      "description": "",
+      "priority": 0,
+      "estimate": null,
+      "dueDate": null,
+      "createdAt": "2026-10-01T10:00:00.000Z",
+      "updatedAt": "2026-11-20T10:00:00.000Z",
+      "archivedAt": "2026-11-01T10:00:00.000Z",
+      "url": "https://linear.app/harbor/issue/OPS-3",
+      "state": {
+       "id": "OPS-done",
+       "name": "Done",
+       "type": "completed"
+      },
+      "assignee": null,
+      "creator": {
+       "id": "u-ada"
+      },
+      "parent": null,
+      "project": {
+       "id": "p-old"
+      },
+      "cycle": null,
+      "projectMilestone": null,
+      "labels": {
+       "nodes": [],
+       "pageInfo": {
+        "hasNextPage": false,
+        "endCursor": null
+       }
+      },
+      "comments": {
+       "nodes": [],
+       "pageInfo": {
+        "hasNextPage": false,
+        "endCursor": null
+       }
+      },
+      "attachments": {
+       "nodes": [],
+       "pageInfo": {
+        "hasNextPage": false,
+        "endCursor": null
+       }
+      },
+      "relations": {
+       "nodes": [],
+       "pageInfo": {
+        "hasNextPage": false,
+        "endCursor": null
+       }
+      },
+      "history": {
+       "nodes": [],
+       "pageInfo": {
+        "hasNextPage": false,
+        "endCursor": null
+       }
+      }
+     }
+    ],
+    "pageInfo": {
+     "hasNextPage": false,
+     "endCursor": null
+    }
+   }
+  }
+ }
+}

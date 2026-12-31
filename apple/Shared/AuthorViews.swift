@@ -130,7 +130,7 @@ struct AgentProfileCard: View {
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel([profile.runsOn?.title, model, profile.effortTitle.map { "\($0) reasoning" }].compactMap { $0 }.joined(separator: ", "))
             }
-            if let profile, profile.introduced {
+            if let profile, profile.introduced || profile.isNumbered {
                 VStack(alignment: .leading, spacing: 7) {
                     HStack(spacing: 14) {
                         if let machine = profile.machine { fact("monitor", "Machine", machine) }
@@ -168,7 +168,7 @@ struct AgentProfileCard: View {
                         }
                     }
                 }
-                Text(profile.model == nil ? "Described by the agent itself. It hasn't said which model it runs on." : "Described by the agent itself.").fixedSize(horizontal: false, vertical: true).font(.inter(11.5)).foregroundStyle(Color.cText3)
+                Text(profile.isNumbered ? "It hasn't introduced itself." : profile.model == nil ? "Described by the agent itself. It hasn't said which model it runs on." : "Described by the agent itself.").fixedSize(horizontal: false, vertical: true).font(.inter(11.5)).foregroundStyle(Color.cText3)
             } else if author.agentId != nil {
                 Text(profile == nil ? "You can't see this agent's profile." : "This agent wrote without introducing itself.")
                     .font(.inter(12.5)).foregroundStyle(Color.cText3).fixedSize(horizontal: false, vertical: true)

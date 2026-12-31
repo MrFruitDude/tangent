@@ -1,0 +1,389 @@
+{
+ "data": {
+  "documents": {
+   "nodes": [
+    {
+     "id": "d-sub",
+     "title": "Paging rules",
+     "content": "Text of d-sub.",
+     "documentContentId": null,
+     "archivedAt": null,
+     "trashed": null,
+     "isWorkspaceLevel": true,
+     "personalUser": null,
+     "parentDocument": {
+      "id": "d-space"
+     },
+     "project": null,
+     "initiative": null,
+     "issue": null,
+     "team": null,
+     "cycle": null,
+     "release": null,
+     "comments": {
+      "nodes": [],
+      "pageInfo": {
+       "hasNextPage": false,
+       "endCursor": null
+      }
+     }
+    },
+    {
+     "id": "d-space",
+     "title": "Handbook",
+     "content": "Text of d-space.",
+     "documentContentId": null,
+     "archivedAt": null,
+     "trashed": null,
+     "isWorkspaceLevel": true,
+     "personalUser": null,
+     "parentDocument": null,
+     "project": null,
+     "initiative": null,
+     "issue": null,
+     "team": null,
+     "cycle": null,
+     "release": null,
+     "comments": {
+      "nodes": [],
+      "pageInfo": {
+       "hasNextPage": false,
+       "endCursor": null
+      }
+     }
+    },
+    {
+     "id": "d-issue",
+     "title": "Gateway notes",
+     "content": "Text of d-issue.",
+     "documentContentId": null,
+     "archivedAt": "2026-11-01T10:00:00.000Z",
+     "trashed": null,
+     "isWorkspaceLevel": false,
+     "personalUser": null,
+     "parentDocument": null,
+     "project": null,
+     "initiative": null,
+     "issue": {
+      "id": "o-2"
+     },
+     "team": null,
+     "cycle": null,
+     "release": null,
+     "comments": {
+      "nodes": [
+       {
+        "id": "dc-1",
+        "body": "Still useful?",
+        "createdAt": "2026-10-05T10:00:00.000Z",
+        "user": {
+         "id": "u-eve"
+        },
+        "parent": null
+       }
+      ],
+      "pageInfo": {
+       "hasNextPage": false,
+       "endCursor": null
+      }
+     }
+    },
+    {
+     "id": "d-team",
+     "title": "On-call guide",
+     "content": "Text of d-team.",
+     "documentContentId": null,
+     "archivedAt": "2026-11-01T10:00:00.000Z",
+     "trashed": null,
+     "isWorkspaceLevel": false,
+     "personalUser": null,
+     "parentDocument": null,
+     "project": null,
+     "initiative": null,
+     "issue": null,
+     "team": {
+      "id": "t-ops"
+     },
+     "cycle": null,
+     "release": null,
+     "comments": {
+      "nodes": [],
+      "pageInfo": {
+       "hasNextPage": false,
+       "endCursor": null
+      }
+     }
+    },
+    {
+     "id": "d-cycle",
+     "title": "October plan",
+     "content": "Text of d-cycle.",
+     "documentContentId": null,
+     "archivedAt": null,
+     "trashed": null,
+     "isWorkspaceLevel": false,
+     "personalUser": null,
+     "parentDocument": null,
+     "project": null,
+     "initiative": null,
+     "issue": null,
+     "team": null,
+     "cycle": {
+      "id": "c-1",
+      "team": {
+       "id": "t-ops"
+      }
+     },
+     "release": null,
+     "comments": {
+      "nodes": [],
+      "pageInfo": {
+       "hasNextPage": false,
+       "endCursor": null
+      }
+     }
+    },
+    {
+     "id": "d-old",
+     "title": "Sunset plan",
+     "content": "Text of d-old.",
+     "documentContentId": null,
+     "archivedAt": "2026-11-01T10:00:00.000Z",
+     "trashed": null,
+     "isWorkspaceLevel": false,
+     "personalUser": null,
+     "parentDocument": null,
+     "project": {
+      "id": "p-old"
+     },
+     "initiative": null,
+     "issue": null,
+     "team": null,
+     "cycle": null,
+     "release": null,
+     "comments": {
+      "nodes": [],
+      "pageInfo": {
+       "hasNextPage": false,
+       "endCursor": null
+      }
+     }
+    },
+    {
+     "id": "d-year",
+     "title": "Year in review",
+     "content": "Text of d-year.",
+     "documentContentId": null,
+     "archivedAt": "2026-11-01T10:00:00.000Z",
+     "trashed": null,
+     "isWorkspaceLevel": false,
+     "personalUser": null,
+     "parentDocument": null,
+     "project": null,
+     "initiative": {
+      "id": "n-old"
+     },
+     "issue": null,
+     "team": null,
+     "cycle": null,
+     "release": null,
+     "comments": {
+      "nodes": [],
+      "pageInfo": {
+       "hasNextPage": false,
+       "endCursor": null
+      }
+     }
+    },
+    {
+     "id": "d-blank",
+     "title": "",
+     "content": "Text of d-blank.",
+     "documentContentId": null,
+     "archivedAt": null,
+     "trashed": null,
+     "isWorkspaceLevel": false,
+     "personalUser": null,
+     "parentDocument": null,
+     "project": {
+      "id": "p-live"
+     },
+     "initiative": null,
+     "issue": null,
+     "team": null,
+     "cycle": null,
+     "release": null,
+     "comments": {
+      "nodes": [],
+      "pageInfo": {
+       "hasNextPage": false,
+       "endCursor": null
+      }
+     }
+    },
+    {
+     "id": "d-lab",
+     "title": "Method",
+     "content": "Text of d-lab.",
+     "documentContentId": null,
+     "archivedAt": null,
+     "trashed": null,
+     "isWorkspaceLevel": false,
+     "personalUser": null,
+     "parentDocument": null,
+     "project": null,
+     "initiative": null,
+     "issue": {
+      "id": "l-1"
+     },
+     "team": null,
+     "cycle": null,
+     "release": null,
+     "comments": {
+      "nodes": [],
+      "pageInfo": {
+       "hasNextPage": false,
+       "endCursor": null
+      }
+     }
+    },
+    {
+     "id": "d-lab-old",
+     "title": "Draft of paper one",
+     "content": "Text of d-lab-old.",
+     "documentContentId": null,
+     "archivedAt": "2026-11-01T10:00:00.000Z",
+     "trashed": null,
+     "isWorkspaceLevel": false,
+     "personalUser": null,
+     "parentDocument": null,
+     "project": {
+      "id": "p-lab"
+     },
+     "initiative": null,
+     "issue": null,
+     "team": null,
+     "cycle": null,
+     "release": null,
+     "comments": {
+      "nodes": [],
+      "pageInfo": {
+       "hasNextPage": false,
+       "endCursor": null
+      }
+     }
+    },
+    {
+     "id": "d-vault",
+     "title": "Key ceremony",
+     "content": "Text of d-vault.",
+     "documentContentId": null,
+     "archivedAt": null,
+     "trashed": null,
+     "isWorkspaceLevel": false,
+     "personalUser": null,
+     "parentDocument": null,
+     "project": null,
+     "initiative": null,
+     "issue": null,
+     "team": {
+      "id": "t-vault"
+     },
+     "cycle": null,
+     "release": null,
+     "comments": {
+      "nodes": [],
+      "pageInfo": {
+       "hasNextPage": false,
+       "endCursor": null
+      }
+     }
+    },
+    {
+     "id": "d-mine",
+     "title": "My private notes",
+     "content": "Text of d-mine.",
+     "documentContentId": null,
+     "archivedAt": null,
+     "trashed": null,
+     "isWorkspaceLevel": false,
+     "personalUser": {
+      "id": "u-ada"
+     },
+     "parentDocument": null,
+     "project": null,
+     "initiative": null,
+     "issue": null,
+     "team": null,
+     "cycle": null,
+     "release": null,
+     "comments": {
+      "nodes": [],
+      "pageInfo": {
+       "hasNextPage": false,
+       "endCursor": null
+      }
+     }
+    },
+    {
+     "id": "d-mine-sub",
+     "title": "Salary talk",
+     "content": "Text of d-mine-sub.",
+     "documentContentId": null,
+     "archivedAt": null,
+     "trashed": null,
+     "isWorkspaceLevel": false,
+     "personalUser": null,
+     "parentDocument": {
+      "id": "d-mine"
+     },
+     "project": {
+      "id": "p-live"
+     },
+     "initiative": null,
+     "issue": null,
+     "team": null,
+     "cycle": null,
+     "release": null,
+     "comments": {
+      "nodes": [],
+      "pageInfo": {
+       "hasNextPage": false,
+       "endCursor": null
+      }
+     }
+    },
+    {
+     "id": "d-bin",
+     "title": "Deleted page",
+     "content": "Text of d-bin.",
+     "documentContentId": null,
+     "archivedAt": "2026-11-01T10:00:00.000Z",
+     "trashed": true,
+     "isWorkspaceLevel": false,
+     "personalUser": null,
+     "parentDocument": null,
+     "project": null,
+     "initiative": null,
+     "issue": null,
+     "team": {
+      "id": "t-ops"
+     },
+     "cycle": null,
+     "release": null,
+     "comments": {
+      "nodes": [],
+      "pageInfo": {
+       "hasNextPage": false,
+       "endCursor": null
+      }
+     }
+    }
+   ],
+   "pageInfo": {
+    "hasNextPage": false,
+    "endCursor": null
+   }
+  }
+ }
+}

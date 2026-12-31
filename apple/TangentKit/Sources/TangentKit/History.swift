@@ -73,9 +73,11 @@ extension Workspace {
             let a = name(from, u, missing: "a former member"), b = name(to, u, missing: "a former member")
             if a == nil, e.agentId == nil, to?.string == e.actorId, b != nil { return "self-assigned the issue" }
             return change("assignee", a, b, set: "assigned to", unset: "unassigned")
-        case "delegate_id":
+        case "delegate_id", "delegate_agent_id":
             // ISS-36: issues are delegated to agents; set, swap and clear show like the assignee.
-            let u = { (id: String) in self.users[id]?.name }
+            // An agent that takes an issue itself says so.
+            if from == nil, let me = e.agentId, to?.string == me { return "took on the issue" }
+            let u = { (id: String) in self.agent(id)?.name ?? self.users[id]?.name }
             let a = name(from, u, missing: "a removed agent"), b = name(to, u, missing: "a removed agent")
             switch (a, b) {
             case (nil, let b?): return "delegated the issue to \(b)"
@@ -147,7 +149,7 @@ extension Workspace {
         case "team_id": "team"
         case "state_id": "status"
         case "assignee_id": "assignee"
-        case "delegate_id": "delegate"
+        case "delegate_id", "delegate_agent_id": "delegate"
         case "project_id": "project"
         case "label_ids": "labels"
         case "cycle_id": "cycle"

@@ -1,0 +1,22 @@
+{
+ "data": {
+  "projectStatuses": {
+   "nodes": [
+    {
+     "id": "ps-started",
+     "name": "In Progress",
+     "type": "started"
+    },
+    {
+     "id": "ps-completed",
+     "name": "Completed",
+     "type": "completed"
+    }
+   ],
+   "pageInfo": {
+    "hasNextPage": false,
+    "endCursor": null
+   }
+  }
+ }
+}

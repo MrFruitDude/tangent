@@ -1,0 +1,13 @@
+{
+ "data": {
+  "team": {
+   "projects": {
+    "nodes": [],
+    "pageInfo": {
+     "hasNextPage": false,
+     "endCursor": null
+    }
+   }
+  }
+ }
+}

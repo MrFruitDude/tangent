@@ -1,0 +1,183 @@
+{
+ "data": {
+  "customViews": {
+   "nodes": [
+    {
+     "id": "v-old",
+     "name": "Gateway work",
+     "description": null,
+     "modelName": "Issue",
+     "shared": true,
+     "team": {
+      "id": "t-ops"
+     },
+     "filterData": {
+      "and": [
+       {
+        "project": {
+         "id": {
+          "in": [
+           "p-old"
+          ]
+         }
+        }
+       }
+      ]
+     },
+     "projectFilterData": null,
+     "initiativeFilterData": null,
+     "organizationViewPreferences": null
+    },
+    {
+     "id": "v-chore",
+     "name": "Chores",
+     "description": null,
+     "modelName": "Issue",
+     "shared": true,
+     "team": {
+      "id": "t-ops"
+     },
+     "filterData": {
+      "labels": {
+       "some": {
+        "id": {
+         "in": [
+          "w-chore"
+         ]
+        }
+       }
+      }
+     },
+     "projectFilterData": null,
+     "initiativeFilterData": null,
+     "organizationViewPreferences": null
+    },
+    {
+     "id": "v-all",
+     "name": "All of it",
+     "description": null,
+     "modelName": "Issue",
+     "shared": true,
+     "team": {
+      "id": "t-ops"
+     },
+     "filterData": {
+      "and": []
+     },
+     "projectFilterData": null,
+     "initiativeFilterData": null,
+     "organizationViewPreferences": null
+    },
+    {
+     "id": "v-size",
+     "name": "Anything sized",
+     "description": null,
+     "modelName": "Issue",
+     "shared": true,
+     "team": {
+      "id": "t-ops"
+     },
+     "filterData": {
+      "labels": {
+       "some": {
+        "or": [
+         {
+          "id": {
+           "in": [
+            "w-size"
+           ]
+          }
+         },
+         {
+          "parent": {
+           "id": {
+            "in": [
+             "w-size"
+            ]
+           }
+          }
+         }
+        ]
+       }
+      }
+     },
+     "projectFilterData": null,
+     "initiativeFilterData": null,
+     "organizationViewPreferences": null
+    },
+    {
+     "id": "v-doing",
+     "name": "Projects under way",
+     "description": null,
+     "modelName": "Project",
+     "shared": true,
+     "team": {
+      "id": "t-ops"
+     },
+     "filterData": {},
+     "projectFilterData": {
+      "status": {
+       "id": {
+        "in": [
+         "ps-started"
+        ]
+       }
+      }
+     },
+     "initiativeFilterData": null,
+     "organizationViewPreferences": null
+    },
+    {
+     "id": "v-hard",
+     "name": "Slow work",
+     "description": null,
+     "modelName": "Issue",
+     "shared": true,
+     "team": {
+      "id": "t-ops"
+     },
+     "filterData": {
+      "cycleTime": {
+       "gt": "P5D"
+      }
+     },
+     "projectFilterData": null,
+     "initiativeFilterData": null,
+     "organizationViewPreferences": null
+    },
+    {
+     "id": "v-feed",
+     "name": "Updates",
+     "description": null,
+     "modelName": "FeedItem",
+     "shared": true,
+     "team": {
+      "id": "t-ops"
+     },
+     "filterData": {},
+     "projectFilterData": null,
+     "initiativeFilterData": null,
+     "organizationViewPreferences": null
+    },
+    {
+     "id": "v-vault",
+     "name": "Keys",
+     "description": null,
+     "modelName": "Issue",
+     "shared": true,
+     "team": {
+      "id": "t-vault"
+     },
+     "filterData": {},
+     "projectFilterData": null,
+     "initiativeFilterData": null,
+     "organizationViewPreferences": null
+    }
+   ],
+   "pageInfo": {
+    "hasNextPage": false,
+    "endCursor": null
+   }
+  }
+ }
+}

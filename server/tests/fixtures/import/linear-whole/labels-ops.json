@@ -1,0 +1,38 @@
+{
+ "data": {
+  "team": {
+   "labels": {
+    "nodes": [
+     {
+      "id": "l-oncall",
+      "name": "On call",
+      "color": "#5E6AD2",
+      "description": null,
+      "isGroup": false,
+      "groupType": null,
+      "archivedAt": null,
+      "retiredBy": null,
+      "parent": null,
+      "inheritedFrom": null
+     },
+     {
+      "id": "l-estimate",
+      "name": "Estimate",
+      "color": "#5E6AD2",
+      "description": null,
+      "isGroup": false,
+      "groupType": null,
+      "archivedAt": null,
+      "retiredBy": null,
+      "parent": null,
+      "inheritedFrom": null
+     }
+    ],
+    "pageInfo": {
+     "hasNextPage": false,
+     "endCursor": null
+    }
+   }
+  }
+ }
+}

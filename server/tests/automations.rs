@@ -393,6 +393,23 @@ async fn work_item_events_fire_on_matching_items_and_once_on_starting_to_match()
 
 // ---- AUTO-13: triage -----------------------------------------------------------------------------
 
+/// Saying which of a person's own agents works on an issue sets nothing off (agent_delegate.rs).
+#[tokio::test]
+async fn delegating_to_ones_own_agent_runs_no_automation() {
+    let a = app().await;
+    a.mutate(&a.mia, "issues", "quiet", "create", json!({"team_id": a.tng, "title": "Quiet"})).await.unwrap();
+    let watch = a.automation(&a.mia, json!({"name": "Any change", "team_id": a.tng, "trigger": {"type": "event", "entity": "issues", "event": "updated"}})).await;
+    a.store
+        .with_conn(|c| c.execute("INSERT INTO agent_identities (id, owner_id, name, color, introduced, created_at, updated_at) VALUES ('harbor', ?1, 'Harbor', '#7BC47F', 1, '2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z')", [&a.mia]))
+        .unwrap();
+    for (data, runs) in [(json!({"delegate_agent_id": "harbor"}), 0), (json!({"delegate_agent_id": null}), 0), (json!({"delegate_agent_id": "harbor", "title": "Loud"}), 1)] {
+        a.mutate(&a.mia, "issues", "quiet", "update", data).await.unwrap();
+        let fired = a.pump().await;
+        a.wait_all(&fired).await;
+        assert_eq!(a.runs(&watch).len(), runs);
+    }
+}
+
 #[tokio::test]
 async fn triage_automations_fire_when_matching_issues_land_in_triage() {
     let a = app().await;

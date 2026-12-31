@@ -12,6 +12,9 @@ use tangent_server::compat::Config;
 use tangent_server::{Store, router_full};
 use tower::ServiceExt;
 
+#[path = "shared/alone.rs"]
+mod alone;
+
 struct Page {
     status: StatusCode,
     location: Option<String>,
@@ -92,6 +95,9 @@ async fn the_open_in_app_page_sets_the_browser_preference() {
 /// MOB-06: `TANGENT_UPDATES_DIR` lets the server host the Mac app's update feed and archives.
 #[tokio::test]
 async fn the_server_hosts_the_update_feed_from_its_updates_folder() {
+    if alone::again(module_path!(), "the_server_hosts_the_update_feed_from_its_updates_folder") {
+        return;
+    }
     let dir = std::env::temp_dir().join(format!("tangent-updates-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     std::fs::write(dir.join("appcast.xml"), "<rss><channel/></rss>").unwrap();
@@ -100,7 +106,7 @@ async fn the_server_hosts_the_update_feed_from_its_updates_folder() {
     let r = router();
     // Not configured: nothing is served.
     assert_eq!(get(&r, "/updates/appcast.xml", None).await.status, StatusCode::NOT_FOUND);
-    // SAFETY: the only test in this binary that touches the environment.
+    // SAFETY: this test has a process of its own.
     unsafe { std::env::set_var("TANGENT_UPDATES_DIR", &dir) };
     let p = get(&r, "/updates/appcast.xml", None).await;
     assert_eq!((p.status, p.body.as_str()), (StatusCode::OK, "<rss><channel/></rss>"));

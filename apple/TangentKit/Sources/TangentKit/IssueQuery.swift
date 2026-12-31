@@ -15,7 +15,7 @@ public struct FilterCondition: Codable, Hashable, Sendable {
         case priority        // "0"…"4"
         case estimate        // integer points, nil for unestimated
         case assignee, creator   // user id
-        case delegate        // agent user id the issue is delegated to (AgentSessions.swift)
+        case delegate        // the agent the issue is delegated to, of either kind (AgentDelegates.swift)
         case label           // label id; matches when the issue has any of the values
         case team            // team id
         case project, cycle  // project / cycle id
@@ -994,7 +994,7 @@ extension FilterCondition {
         case .estimate: return one(issue.estimate.map(String.init))
         case .assignee: return one(issue.assigneeId)
         case .creator: return one(issue.creatorId)
-        case .delegate: return one(issue.delegateId)
+        case .delegate: return one(issue.delegate)
         case .label: return issue.labelIds.isEmpty ? [nil] : issue.labelIds.map { $0 }
         case .team: return one(issue.teamId)
         case .parent: return one(issue.parentId)

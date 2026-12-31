@@ -1,10 +1,10 @@
 //! Airbyte export (INT-80): the switch in Settings › Integrations › Airbyte that issues the key
 //! Tangent's open-source Airbyte source (`integrations/airbyte/`) reads the workspace with.
 //!
-//! - Only a workspace owner enables it. Enabling mints one read-only API key labelled
-//!   "Airbyte" for that owner (`compat::keys`, scope `read`): it reads every table the source
-//!   syncs, with that owner's access, through the GraphQL API. The key is shown
-//!   once; Tangent keeps only its hash.
+//! - Only a workspace owner enables it, signed in as themselves: an API key makes no keys.
+//!   Enabling mints one read-only API key labelled "Airbyte" for that owner (`compat::keys`,
+//!   scope `read`): it reads every table the source syncs, with that owner's access, through the
+//!   GraphQL API. The key is shown once; Tangent keeps only its hash.
 //! - Enabling again regenerates the key (the old one stops working). Disabling revokes it.
 //! - The source is a declarative Airbyte manifest over `/graphql`; Airbyte Open Source runs it
 //!   on its own schedule (full refresh). See
@@ -32,7 +32,8 @@ fn error(status: StatusCode, message: impl Into<String>) -> Response {
 }
 
 fn owner(st: &CompatState, headers: &HeaderMap) -> Result<String, Response> {
-    let user = crate::api::bearer_user(&st.store, headers).ok_or_else(|| error(StatusCode::UNAUTHORIZED, "send a Tangent token as `Authorization: Bearer <token>`"))?;
+    // Turning it on makes a key and turning it off revokes one.
+    let user = crate::auth::in_person(&st.store, headers)?;
     let role = st.store.with_conn(|c| crate::auth::role_of(c, &user)).ok().flatten();
     if role.as_deref() == Some("owner") { Ok(user) } else { Err(error(StatusCode::FORBIDDEN, "only a workspace owner can turn on the Airbyte export")) }
 }

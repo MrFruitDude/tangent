@@ -2,6 +2,7 @@
 import json
 import os
 from pathlib import Path
+import sqlite3
 import sys
 import tempfile
 import time
@@ -109,6 +110,157 @@ class Finding(unittest.TestCase):
     def test_old_logs_are_left_alone(self):
         self.log('own.jsonl', [said(tool('introduce_yourself')), result(AGENT)], age=live.RECENT + 60)
         self.assertIsNone(live.Finder(self.home).find(AGENT, 0))
+
+
+class AtWork(unittest.TestCase):
+    """What T3 Code's own record says about its threads."""
+
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.path = Path(folder.name) / 't3.sqlite'
+        self.db = sqlite3.connect(self.path)
+        self.addCleanup(self.db.close)
+        self.db.executescript("""CREATE TABLE orchestration_v2_projection_threads(thread_id,title,payload_json,created_at,updated_at,archived_at,deleted_at,active_provider_thread_id);
+          CREATE TABLE orchestration_v2_projection_runs(thread_id,ordinal,status,requested_at,completed_at,payload_json,run_id);
+          CREATE TABLE orchestration_v2_projection_turn_items(run_id,ordinal,type,status,updated_at,payload_json);
+          CREATE TABLE orchestration_v2_projection_provider_threads(provider_thread_id,payload_json);
+          CREATE TABLE orchestration_v2_projection_messages(message_id,payload_json);
+          INSERT INTO orchestration_v2_projection_messages VALUES('job','{"createdBy":"agent","creationSource":"provider"}'),('person','{"createdBy":"user","creationSource":"web"}');
+          CREATE TABLE orchestration_v2_projection_subagents(thread_id,child_thread_id,completed_at);
+          CREATE TABLE orchestration_v2_projection_runtime_requests(thread_id,status,resolved_at);""")
+
+    @staticmethod
+    def at(minute):
+        return '2026-12-30T%02d:%02d:00.000Z' % (10 + minute // 60, minute % 60)
+
+    def thread(self, name, *runs, line=None, jobs=(), deleted=None, handed_in=None, settled=None):
+        self.db.execute('INSERT INTO orchestration_v2_projection_threads VALUES(?,?,?,?,?,NULL,?,?)',
+                        (name, name.title(), json.dumps({'lineage': line or {}, 'providerInstanceId': 'claudeAgent', 'settledAt': settled}), self.at(0), self.at(280), deleted, 'p-' + name))
+        self.db.execute('INSERT INTO orchestration_v2_projection_provider_threads VALUES(?,?)', ('p-' + name, json.dumps({'pendingBackgroundTasks': [j if isinstance(j, dict) else {'description': j} for j in jobs]})))
+        if line:
+            self.db.execute('INSERT INTO orchestration_v2_projection_subagents VALUES(?,?,?)', (line['parentThreadId'], name, handed_in))
+        for n, (status, start, end, *by) in enumerate(runs):
+            self.db.execute('INSERT INTO orchestration_v2_projection_runs VALUES(?,?,?,?,?,?,?)', (name, n, status, self.at(start), end and self.at(end), json.dumps({'startedAt': self.at(start), 'userMessageId': by[0] if by else 'person'}), f'{name}-{n}'))
+        self.db.commit()
+
+    def test_what_counts_as_at_work(self):
+        self.thread('busy', ('completed', 0, 10), ('completed', 120, 130), ('running', 240, None, 'job'))
+        self.thread('job', ('completed', 100, 120), jobs=['Build it'])
+        self.thread('child', ('running', 250, None), line={'relationshipToParent': 'subagent', 'parentThreadId': 'boss'})
+        self.thread('boss', ('completed', 50, 60), line={'relationshipToParent': 'subagent', 'parentThreadId': 'top'})
+        self.thread('top', ('completed', 40, 45))
+        # Its person went on with it after it had handed in its result: the other one waits for nothing.
+        self.thread('taken', ('running', 250, None), line={'relationshipToParent': 'subagent', 'parentThreadId': 'free'}, handed_in=self.at(200))
+        self.thread('free', ('completed', 50, 60))
+        self.thread('asks', ('waiting', 290, None))
+        self.db.execute("INSERT INTO orchestration_v2_projection_runtime_requests VALUES('asks','pending',NULL)")
+        self.thread('sign-in', ('completed', 200, 210), jobs=[{'description': 'Sign in', 'needsUserAction': True}])
+        self.thread('put away', ('failed', 0, 5), jobs=['Look for a file'], settled=self.at(200))
+        self.thread('settled and back', ('completed', 0, 5), ('running', 250, None), settled=self.at(200))
+        self.thread('over', ('completed', 0, 5))
+        self.thread('gone', ('running', 0, None), deleted=self.at(1))
+        got = {t['session']: t for t in live.threads(self.path)}
+        self.assertEqual({s: t['state'] for s, t in got.items()}, {'busy': 'working', 'job': 'waiting', 'child': 'working', 'boss': 'waiting', 'top': 'waiting', 'taken': 'working', 'asks': 'asks', 'sign-in': 'asks', 'settled and back': 'working'})
+        self.assertEqual(got['busy']['since'], self.at(120), 'since someone wrote after a long pause. A job that took long is part of the work')
+        self.assertEqual((got['job']['jobs'], got['job']['quiet_since'], got['child']['parent']), (['Build it'], self.at(120), 'boss'))
+        self.assertEqual(live.threads(self.path.parent / 'none.sqlite'), [])
+
+    def test_what_is_told(self):
+        self.thread('busy', ('running', 10, None))
+        self.thread('thread:subagent:1', ('running', 10, None), line={'relationshipToParent': 'subagent', 'parentThreadId': 'busy'})
+        self.thread('x' * 201, ('running', 10, None))
+        own = live.Threads('mini', self.path)
+        told = own.due(0)
+        self.assertEqual([(r['session'], r['working'], r['asks'], r['doing'], r['since'], r['harness']) for r in told], [('busy', True, False, 'Busy', self.at(10), 'Claude Code')])
+        self.assertEqual((told[0]['machine'], 'name' in told[0]), ('mini', False), 'the server names it')
+        own.heard(True)
+        self.assertEqual(own.due(10), [], 'not more often than every half minute')
+        self.db.execute("UPDATE orchestration_v2_projection_runs SET status = 'completed'")
+        self.db.commit()
+        self.assertEqual([(r['session'], r['working']) for r in own.due(40)], [('busy', False)])
+        own.heard(False)
+        self.assertEqual([(r['session'], r['working']) for r in own.due(42)], [('busy', False)], 'the server did not hear it, so it is told again')
+        own.heard(True)
+        self.assertEqual(own.due(80), [])
+
+
+    def items(self, run, *rows):
+        self.db.executemany('INSERT INTO orchestration_v2_projection_turn_items VALUES(?,?,?,?,?,?)',
+                            [(run, n, kind, more.pop('status', 'completed'), self.at(n), json.dumps(more)) for n, (kind, more) in enumerate(rows)])
+        self.db.commit()
+
+    def test_the_newest_thought_or_step_and_nothing_private(self):
+        self.thread('busy', ('completed', 0, 5), ('running', 10, None))
+        self.items('busy-0', ('reasoning', {'text': 'What the turn before was about.'}))
+        self.items('busy-1', ('user_message', {'text': 'PRIVATE words of a person'}), ('reasoning', {'text': 'Two edits arrive at once. So the second one is lost.'}),
+                   ('command_execution', {'input': 'cat PRIVATE', 'output': 'PRIVATE', 'title': 'cat PRIVATE', 'description': 'Run the sync tests'}),
+                   ('command_execution', {'input': 'cat PRIVATE', 'output': 'PRIVATE'}), ('file_change', {'fileName': '/Users/ada/PRIVATE/Sync.swift', 'diffStr': 'PRIVATE'}),
+                   ('dynamic_tool', {'toolName': 'Read', 'input': {'file_path': '/Users/ada/PRIVATE/a.md'}, 'output': 'PRIVATE'}), ('dynamic_tool', {'toolName': 'tangent.get_issue', 'input': {'q': 'PRIVATE'}}),
+                   ('web_search', {'patterns': ['PRIVATE']}), ('subagent', {'title': 'Check the tests', 'prompt': 'PRIVATE', 'result': 'PRIVATE'}), ('notification', {'summary': 'PRIVATE'}), ('checkpoint', {}))
+        steps, line = live.recent(self.db, 'busy')
+        self.assertEqual([(s['kind'], s['text']) for s in steps], [
+            ('thought', 'Two edits arrive at once. So the second one is lost.'), ('run', 'Run the sync tests'), ('run', 'Ran a command'), ('edit', 'Edited Sync.swift'), ('read', 'Read a.md'),
+            ('other', 'Used tangent: get issue'), ('search', 'Searched the web'), ('other', 'Started a helper: Check the tests')])
+        self.assertEqual(line, {'kind': 'other', 'text': 'Started a helper: Check the tests', 'at': self.at(8)})
+        self.assertNotIn('PRIVATE', json.dumps([steps, line]))
+        # What says nothing alone doesn't push out what does. A thought just begun waits for its first sentence.
+        self.thread('codex', ('running', 10, None))
+        self.items('codex-0', ('reasoning', {'text': '**Reviewing the sync code**\n\nIt is long.'}), ('command_execution', {'input': 'ls'}), ('reasoning', {'text': 'Now I thi', 'status': 'running'}))
+        self.assertEqual(live.recent(self.db, 'codex')[1]['text'], 'Reviewing the sync code')
+
+    def test_a_thought_in_a_sentence(self):
+        for text, want in [('**Checking the lock**', 'Checking the lock'), ('## Plan\n- one', 'Plan'), ('Good. The lock is held by the old server. I wait.', 'Good. The lock is held by the old server.'),
+                           ('Some tools, e.g. the log reader, stay. Others go.', 'Some tools, e.g. the log reader, stay.'), ('Three things are left to do here:\n- a\n- b', 'Three things are left to do here'),
+                           ('See [the page](https://example.com/x) and `run.py` first. Then', 'See the page and run.py first.'), ('```\ncode\n```', 'code'), ('  \n', ''), (None, '')]:
+            self.assertEqual(live.gist(text), want)
+        long = live.gist('word ' * 100)
+        self.assertTrue(150 < len(long) <= 160 and long.endswith('word…'), long)
+
+    def test_lines_are_read_only_for_who_looks(self):
+        self.thread('busy', ('running', 10, None))
+        self.thread('asks', ('waiting', 10, None))
+        self.db.execute("INSERT INTO orchestration_v2_projection_runtime_requests VALUES('asks','pending',NULL)")
+        for name in ('busy', 'asks'):
+            self.items(name + '-0', ('reasoning', {'text': 'Two edits arrive at once.'}))
+        own = live.Threads('mini', self.path)
+        own.due(0)
+        self.assertEqual(own.looks(['a1'], True), {}, 'the server has not said yet who is who')
+        own.heard(True, {'busy': 'a1', 'asks': 'a2', 'other': 'a3'})
+        self.assertEqual(own.looks([], False), {})
+        board = own.looks([], True)
+        self.assertEqual((list(board), board['a1']['now']['text'], 'steps' in board['a1']), (['a1'], 'Two edits arrive at once.', False), 'who asks its person has a question, not a thought')
+        page = own.looks(['a1'], False)['a1']
+        self.assertEqual((len(page['steps']), 'now' in page), (1, False))
+        own.heard(True)
+        self.assertEqual(own.looks(['a1'], True), {}, 'a server from before knows no threads: the logs are read')
+
+
+class Looking(unittest.TestCase):
+    def test_the_board_is_asked_about_until_it_closes(self):
+        asked, answers = [], [{'watched': [], 'board': True}, {'watched': [], 'board': True}, {'watched': [], 'board': False}]
+
+        class Server:
+            def ask(self, params):
+                asked.append(params)
+                if not answers:
+                    raise KeyboardInterrupt
+                return {'result': answers.pop(0)}
+
+        class Own:
+            def looks(self, watched, board): return {}
+            def due(self, now): return []
+
+        clock = [0.0]
+        was = live.time.monotonic, live.time.sleep
+        live.time.monotonic, live.time.sleep = lambda: clock[0], lambda s: clock.__setitem__(0, clock[0] + s)
+        try:
+            with self.assertRaises(KeyboardInterrupt):
+                live.run(Server(), Path('/nowhere'), Own())
+        finally:
+            live.time.monotonic, live.time.sleep = was
+        self.assertEqual(asked, [{'watched': [], 'board': False}, {}, {}, {'watched': [], 'board': False}])
+        self.assertLess(clock[0], 15)
 
 
 class Sending(unittest.TestCase):

@@ -19,6 +19,9 @@
 //! - Guests don't get it, as with the activity feed. An issue or project the viewer can't see is
 //!   left out of a card, and a filter can't find the card by it.
 //!
+//! `GET /api/agent-board/now`: the newest thought or step of each agent at work, apart from the board
+//! because it changes every few seconds (agent_live.rs). `after=<version>` waits for a newer one.
+//!
 //! `GET /api/agent-board/agents`: when each agent was last active, latest first.
 
 use crate::access::Access;
@@ -53,7 +56,7 @@ const PRESENT: i64 = 5 * 60_000;
 const PAUSE: Duration = Duration::from_secs(2);
 
 pub fn router(store: Arc<Store>) -> Router {
-    Router::new().route("/api/agent-board", get(get_board)).route("/api/agent-board/agents", get(get_agents)).with_state(store)
+    Router::new().route("/api/agent-board", get(get_board)).route("/api/agent-board/agents", get(get_agents)).route("/api/agent-board/now", get(get_now)).with_state(store)
 }
 
 async fn get_board(State(store): State<Arc<Store>>, headers: HeaderMap, Query(q): Query<Pairs>) -> Response {
@@ -74,6 +77,23 @@ async fn get_agents(State(store): State<Arc<Store>>, headers: HeaderMap) -> Resp
         Err(r) => return r,
     };
     answer(tokio::task::spawn_blocking(move || agents(&store, &user)).await)
+}
+
+#[derive(serde::Deserialize)]
+struct After {
+    after: Option<u64>,
+}
+
+async fn get_now(State(store): State<Arc<Store>>, headers: HeaderMap, Query(q): Query<After>) -> Response {
+    let user = match crate::auth::signed_in(&store, &headers) {
+        Ok(u) => u,
+        Err(r) => return r,
+    };
+    match store.with_conn(|c| Access::for_user(c, &user)) {
+        Ok(a) if a.guest => crate::auth::error(StatusCode::FORBIDDEN, "guests don't get the board of agents"),
+        Ok(_) => crate::auth::reply(StatusCode::OK, crate::agent_live::lines(&store, q.after).await),
+        Err(e) => crate::auth::internal(e),
+    }
 }
 
 fn answer(found: Result<rusqlite::Result<Option<Json>>, tokio::task::JoinError>) -> Response {
@@ -134,8 +154,8 @@ struct Card {
 fn own(store: &Store, c: &Connection, roster: &HashMap<String, Agent>, now: i64, mut each: impl FnMut(&Agent, &Said, Status, Option<crate::agent_activity::Wrote>) -> rusqlite::Result<()>) -> rusqlite::Result<()> {
     let (said, heard) = (Said::all(c)?, store.live.heard());
     let nothing = Said::default();
-    // Agents that never said who they are share one stand-in: what it does is nobody's work.
-    for a in roster.values().filter(|a| !a.installed && a.introduced) {
+    // Agents nobody can tell apart share one stand-in: what it does is nobody's work.
+    for a in roster.values().filter(|a| !a.installed && a.one) {
         let s = said.get(&a.who).unwrap_or(&nothing);
         // Asked for only where it matters: what it said is over, or it said nothing.
         let wrote = if s.speaks() { None } else { last_wrote(c, &a.who)? };
@@ -305,12 +325,16 @@ pub fn board(store: &Store, viewer: &str, ask: &Ask) -> rusqlite::Result<Option<
         let mut all: Vec<Card> = vec![];
         let f = &ask.filter;
 
+        let doing = store.live.doing(now);
         own(store, c, &roster, now, |a, said, status, wrote| {
             if !f.takes(a) || status.seen_ms < from {
                 return Ok(());
             }
             // What it said, unless it went on to something else since.
             let said = Some(said).filter(|s| s.text.is_some() && !status.outdated);
+            // Else what its thread is called. What it wrote last may be about anything.
+            let doing = doing.get(&a.who).filter(|_| said.is_none());
+            let wrote = wrote.filter(|_| doing.is_none());
             let place = match (said, &wrote) {
                 (Some(Said { issue: Some(i), .. }), _) => places.issue(i)?,
                 (Some(Said { project: Some(p), .. }), _) => places.project(p)?,
@@ -321,17 +345,17 @@ pub fn board(store: &Store, viewer: &str, ask: &Ask) -> rusqlite::Result<Option<
                 id: format!("agent:{}", a.who),
                 who: a.who.clone(),
                 state: status.state,
-                line: said.and_then(|s| s.text.clone()),
+                line: said.and_then(|s| s.text.clone()).or_else(|| doing.map(|d| d.0.clone())),
                 place,
                 since_ms: match (status.state, said) {
                     (Phase::Idle, _) => status.seen_ms,
                     (_, Some(s)) => s.since_ms,
-                    _ => 0,
+                    _ => doing.map_or(0, |d| d.1),
                 },
                 seen_ms: status.seen_ms,
                 need: (status.state == Phase::Waiting).then(|| (a.owner.clone(), "question")),
                 teammate: false,
-                unsaid: said.is_none(),
+                unsaid: said.is_none() && doing.is_none(),
                 until_ms: status.until_ms,
                 more: json!({ "agent_id": a.who, "actor_id": a.owner }),
             });

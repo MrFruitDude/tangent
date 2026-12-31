@@ -5,6 +5,7 @@ pub mod account;
 pub mod agent_identity;
 pub mod agent_instructions;
 pub mod agent_teams;
+pub mod agent_delegate;
 pub mod agent_live;
 pub mod agent_look;
 pub mod adapters;

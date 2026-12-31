@@ -28,6 +28,12 @@ private let at = Dates.parse("2026-12-29T12:00:00.000Z")!
     #expect(try now(#"{"version":1,"state":"asleep","text":null,"issue_id":null,"since":null,"seen_at":"2026-12-29T11:59:55.000Z","branch":null,"steps":[]}"#).state == .idle)
 }
 
+@Test func theBoardGetsOneLinePerAgent() throws {
+    let v = try JSONDecoder().decode(AgentLines.self, from: Data(#"{"version":7,"lines":{"a1":{"kind":"thought","text":"Two edits arrive at once","at":"2026-12-29T11:59:50.000Z"},"a2":{"kind":"dance","text":"Something new","at":"2026-12-29T11:59:50.000Z"},"a3":{"kind":"run","at":null}}}"#.utf8))
+    #expect(v.version == 7 && v.lines.keys.sorted() == ["a1", "a2"], "one that can't be read doesn't cost the others")
+    #expect(v.lines["a1"]?.glyph == "sparkle" && v.lines["a2"]?.glyph == "circle-dot")
+}
+
 @Test func theLatestStepsComeLastAndOnce() throws {
     let step = { (n: Int) in #"{"kind":"thought","text":"T\#(n)","at":"2026-12-29T11:59:0\#(n).000Z"}"# }
     let v = try now(#"{"version":1,"state":"working","text":null,"issue_id":null,"since":null,"seen_at":null,"branch":null,"steps":[\#([1, 2, 3, 3, 4, 5].map(step).joined(separator: ","))]}"#)

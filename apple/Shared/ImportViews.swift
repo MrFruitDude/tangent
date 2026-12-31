@@ -94,10 +94,11 @@ final class ImportsModel {
         error = nil
         switch plan.step {
         case .team:
-            if let team = plan.teamId, let id = plan.review?.id, let config = app.sync.config {
+            let more = plan.existingDestinations
+            if plan.teamId != nil || !more.isEmpty, let id = plan.review?.id, let config = app.sync.config {
                 busy = true
                 defer { busy = false }
-                if let r = try? await ImportsAPI.review(config, id: id, teamId: team) { plan.received(r) }
+                if let r = try? await ImportsAPI.review(config, id: id, teamId: plan.teamId, more: more) { plan.received(r) }
             }
             if !plan.canKeepNumbers(emptyTeam: teamIsEmpty(app, plan.teamId)) { plan.keepNumbers = false }
             plan.next()
@@ -630,11 +631,22 @@ struct ImportWizard: View {
                 if let source = team.key {
                     Rectangle().fill(Color.cSeparator).frame(height: Tokens.hairline)
                     sourceTeamHeading(team.name, source)
-                    workflowDetails(plan, source: source)
-                    destinationFields(
-                        name: Binding(get: { app.imports.plan?.extraDestinations[source]?.name ?? "" }, set: { app.imports.plan?.extraDestinations[source]?.name = $0 }),
-                        key: Binding(get: { app.imports.plan?.extraDestinations[source]?.key ?? "" }, set: { app.imports.plan?.extraDestinations[source]?.key = $0.uppercased() })
-                    )
+                    if let earlier = team.earlierTeam {
+                        Toggle("Add to \(earlier.name) (\(earlier.key)), where an earlier import put it", isOn: Binding(
+                            get: { app.imports.plan?.extraDestinations[source]?.teamId != nil },
+                            set: { app.imports.plan?.continueEarlier(source, $0) }
+                        ))
+                        .importCheckbox().font(.inter(12.5)).fixedSize(horizontal: false, vertical: true)
+                        .padding(.leading, 40).padding(.trailing, 14).padding(.bottom, 12)
+                        .pointTarget("automation|import|earlier-\(source)")
+                    }
+                    if plan.extraDestinations[source]?.teamId == nil {
+                        workflowDetails(plan, source: source)
+                        destinationFields(
+                            name: Binding(get: { app.imports.plan?.extraDestinations[source]?.name ?? "" }, set: { app.imports.plan?.extraDestinations[source]?.name = $0 }),
+                            key: Binding(get: { app.imports.plan?.extraDestinations[source]?.key ?? "" }, set: { app.imports.plan?.extraDestinations[source]?.key = $0.uppercased() })
+                        )
+                    }
                 }
             }
         }
@@ -749,6 +761,7 @@ struct ImportWizard: View {
                     Text("No supported shared tabs were found for the selected teams.")
                         .font(.inter(12.5)).foregroundStyle(Color.cText3)
                 }
+                ImportCoverage(review: r)
                 LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 10), count: 4), spacing: 10) {
                     ForEach(tiles.filter { $0.1 > 0 || ["Issues", "People"].contains($0.0) }, id: \.0) { t in
                         VStack(alignment: .leading, spacing: 2) {
@@ -916,6 +929,7 @@ struct ImportWizard: View {
         VStack(alignment: .leading, spacing: 14) {
             Text("Match each person to a member, invite them, or leave them out. People left out keep their name on what they wrote, as outside authors.")
                 .font(.inter(12.5)).foregroundStyle(Color.cText3).fixedSize(horizontal: false, vertical: true)
+            invitations(plan)
             VStack(spacing: 0) {
                 let list = plan.review?.people ?? []
                 ForEach(Array(list.enumerated()), id: \.element.id) { i, p in
@@ -923,6 +937,29 @@ struct ImportWizard: View {
                 }
                 if list.isEmpty { Text("No people came with this import.").font(.inter(13)).foregroundStyle(Color.cText3).frame(maxWidth: .infinity, minHeight: 52) }
             }
+            .background(Color.cPanelRaised, in: RoundedRectangle(cornerRadius: 9))
+            .overlay(RoundedRectangle(cornerRadius: 9).strokeBorder(Color.cBorder, lineWidth: 1))
+        }
+    }
+
+    /// How many people get an email, before anything is sent, with one switch for all of them.
+    @ViewBuilder private func invitations(_ plan: ImportPlan) -> some View {
+        let n = plan.invitations.count
+        if n > 0 || plan.canInviteAgain {
+            HStack(alignment: .top, spacing: 10) {
+                Glyph(name: "user-round", size: 14).foregroundStyle(n > 0 ? Color.cText : Color.cText3).padding(.top, 1)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(ImportPlan.invitationLine(n)).font(.inter(13, .medium)).foregroundStyle(Color.cText)
+                    Text(n > 0 ? "Invitations go out when the import starts, to people named in what you import." : "People without an account keep their name on what they wrote.")
+                        .font(.inter(12)).foregroundStyle(Color.cText3).fixedSize(horizontal: false, vertical: true)
+                }
+                Spacer(minLength: 8)
+                BarButton(title: n > 0 ? "Invite nobody" : "Invite them again") {
+                    if n > 0 { app.imports.plan?.inviteNobody() } else { app.imports.plan?.inviteAgain() }
+                }
+                .fixedSize().pointTarget("automation|import|invitations")
+            }
+            .padding(.horizontal, 14).padding(.vertical, 11)
             .background(Color.cPanelRaised, in: RoundedRectangle(cornerRadius: 9))
             .overlay(RoundedRectangle(cornerRadius: 9).strokeBorder(Color.cBorder, lineWidth: 1))
         }
@@ -1003,6 +1040,7 @@ struct ImportWizard: View {
             .padding(16).frame(maxWidth: .infinity, alignment: .leading)
             .background(Color.cPanelRaised, in: RoundedRectangle(cornerRadius: 9))
             .overlay(RoundedRectangle(cornerRadius: 9).strokeBorder(Color.cBorder, lineWidth: 1))
+            invitations(plan)
             Toggle("Label every issue Imported", isOn: Binding(get: { model.plan?.migrationLabel ?? true }, set: { model.plan?.migrationLabel = $0 }))
                 .importCheckbox().font(.inter(13))
             VStack(alignment: .leading, spacing: 3) {
@@ -1080,6 +1118,7 @@ struct ImportWizard: View {
                 VStack(alignment: .leading, spacing: 6) {
                     ForEach(lines, id: \.self) { Text($0).font(.inter(13)).foregroundStyle(Color.cText2) }
                 }
+                if r.status == "done" { ImportCoverage(review: r) }
                 if r.status == "done" {
                     ForEach(r.importedTabIDs.compactMap { app.workspace.views[$0] }.filter { $0.shared }) { view in
                         Button {
@@ -1151,6 +1190,53 @@ struct ImportWizard: View {
                 if r.canUndo, let u = r.undoUntil.flatMap(Dates.parse) {
                     Text("You can undo this import until \(DateText.short(u)).").font(.inter(12)).foregroundStyle(Color.cText3)
                 }
+            }
+        }
+    }
+}
+
+/// What stays in the source, by kind and reason; one line when nothing does.
+private struct ImportCoverage: View {
+    let review: ImportReview
+
+    var body: some View {
+        let done = review.status == "done"
+        if !review.coverage.isEmpty {
+            if review.incomplete.isEmpty {
+                HStack(spacing: 8) {
+                    Glyph(name: "check", size: 13).foregroundStyle(Color.cAccent)
+                    Text(done ? "Everything \(review.sourceName) sent is in Tangent." : "Everything \(review.sourceName) sent can come over.")
+                        .font(.inter(13)).foregroundStyle(Color.cText)
+                }
+            } else {
+                VStack(alignment: .leading, spacing: 0) {
+                    Text(done ? "Stayed in \(review.sourceName)" : "Stays in \(review.sourceName)")
+                        .font(.inter(13, .semibold)).foregroundStyle(Color.cText).padding(.bottom, 8)
+                    ForEach(review.incomplete) { kind in
+                        Rectangle().fill(Color.cSeparator).frame(height: Tokens.hairline)
+                        HStack(alignment: .firstTextBaseline, spacing: 12) {
+                            VStack(alignment: .leading, spacing: 1) {
+                                Text(kind.title).font(.inter(13, .medium)).foregroundStyle(Color.cText)
+                                Text("\(kind.share) \(done ? "here" : "come")").font(.inter(12)).foregroundStyle(Color.cText3).monospacedDigit()
+                            }
+                            .frame(width: 124, alignment: .leading)
+                            VStack(alignment: .leading, spacing: 3) {
+                                ForEach(kind.leftOut, id: \.self) { line in
+                                    HStack(alignment: .firstTextBaseline, spacing: 8) {
+                                        Text("\(line.count)").font(.inter(12.5, .medium)).foregroundStyle(Color.cText).monospacedDigit()
+                                            .frame(minWidth: 22, alignment: .trailing)
+                                        Text(line.reason).font(.inter(12.5)).foregroundStyle(Color.cText2).fixedSize(horizontal: false, vertical: true)
+                                    }
+                                }
+                            }
+                            Spacer(minLength: 0)
+                        }
+                        .padding(.vertical, 8).accessibilityElement(children: .combine)
+                    }
+                }
+                .padding(.horizontal, 14).padding(.top, 12).padding(.bottom, 4)
+                .background(Color.cPanelRaised, in: RoundedRectangle(cornerRadius: 9))
+                .overlay(RoundedRectangle(cornerRadius: 9).strokeBorder(Color.cBorder, lineWidth: 1))
             }
         }
     }

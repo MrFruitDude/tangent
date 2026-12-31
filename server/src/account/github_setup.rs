@@ -39,7 +39,7 @@ pub(crate) fn for_connector(store: &crate::Store, base: &str, user: &str, connec
 }
 
 pub async fn begin(State(st): State<AuthState>, headers: HeaderMap) -> Response {
-    let user = match crate::auth::admin(&st.store, &headers) {
+    let user = match in_person(&st.store, &headers).and_then(|_| crate::auth::admin(&st.store, &headers)) {
         Ok(u) => u,
         Err(r) => return r,
     };

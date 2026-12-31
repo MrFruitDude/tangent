@@ -1,7 +1,7 @@
 //! The public CustomView filter can select attached tabs, but it cannot return
 //! the owning page. Keep them separate until the importer chooses a reviewed page.
 use super::{
-    Json, json,
+    Json, json, leave,
     model::{Bundle, View},
 };
 use std::collections::{HashMap, HashSet};
@@ -77,6 +77,15 @@ pub(crate) fn review(b: &Bundle) -> Json {
     json!({"tabs": tabs, "pages":targets})
 }
 
+const UNPLACED: &str = "You did not choose a page for them";
+
+fn leave_unplaced(b: &mut Bundle) {
+    let tabs: Vec<String> = std::iter::once(&mut b.tabs).chain(b.more_teams.iter_mut().map(|t| &mut t.tabs)).flat_map(|t| t.drain(..)).map(|v| v.id).collect();
+    for id in tabs {
+        leave(&mut b.left_out, "views", UNPLACED, id);
+    }
+}
+
 /// Validate against the exact review before claiming the run or creating any teams.
 /// Only selected tabs join the ordinary view mapping and deduplication pipeline.
 pub(crate) fn select(
@@ -84,10 +93,12 @@ pub(crate) fn select(
     targets: &HashMap<String, String>,
 ) -> Result<(), &'static str> {
     if targets.is_empty() {
+        leave_unplaced(b);
         return Ok(());
     }
     let pages: HashSet<_> = pages(b).into_iter().map(|(k, id, _)| (k, id)).collect();
     let mut found = 0;
+    let mut unplaced = vec![];
     // Check the primary team and the additional teams using disjoint field borrows.
     for (tabs, views) in std::iter::once((&mut b.tabs, &mut b.views)).chain(
         b.more_teams
@@ -96,6 +107,7 @@ pub(crate) fn select(
     ) {
         for v in tabs.drain(..) {
             let Some(target) = targets.get(&v.id) else {
+                unplaced.push(v.id);
                 continue;
             };
             let valid = if !v.workspace {
@@ -112,6 +124,9 @@ pub(crate) fn select(
     }
     if found != targets.len() {
         return Err("Choose only shared tabs from this import review.");
+    }
+    for id in unplaced {
+        leave(&mut b.left_out, "views", UNPLACED, id);
     }
     Ok(())
 }

@@ -1,0 +1,27 @@
+{
+ "data": {
+  "projectStatuses": {
+   "nodes": [
+    {
+     "id": "ps-planned",
+     "name": "Planned",
+     "type": "planned"
+    },
+    {
+     "id": "ps-started",
+     "name": "In Progress",
+     "type": "started"
+    },
+    {
+     "id": "ps-completed",
+     "name": "Completed",
+     "type": "completed"
+    }
+   ],
+   "pageInfo": {
+    "hasNextPage": false,
+    "endCursor": null
+   }
+  }
+ }
+}

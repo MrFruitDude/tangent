@@ -14,6 +14,9 @@ another Linear workspace, or any tool through Tangent's CSV template. The Mac ap
    people with a suggested mapping, and every issue with its status and whether it is closed,
    stale (open and untouched for 183 days) or archived. With `team_id`, issues an earlier import
    from the same place into that team already brought in are marked `already_imported`.
+   `more_teams=KEY:<team id>,…` does the same for the further teams of a Linear import;
+   `more_teams[].earlier_team` names the team an earlier import made. For Linear, `coverage` counts
+   by kind what the source has, what comes, what is there already and what stays, with the reason.
 3. **Run** — `POST /api/imports/<id>/run`:
 
    | Field | Meaning |
@@ -63,7 +66,7 @@ template. `GET /api/issues/<id>/imported-history` is the source's own history of
 | `github` | `repos` (`owner/name`, several allowed); through the installed GitHub App (`TANGENT_GITHUB_APP_ID`, `TANGENT_GITHUB_APP_PRIVATE_KEY` or `_FILE`), or a personal `token` | Issues (not pull requests), labels with their colours, comments, sub-issues, the repositories' projects; closed as done, "not planned" as canceled |
 | `asana` | `token`, `workspace` (optional), `projects` (optional ids) | Projects, tasks, tags as labels, sections as statuses, subtasks, comments, dependencies as blocking relations, due dates |
 | `shortcut` | `token` | Stories, workflow states, epics as projects, story types and labels as labels, estimates, deadlines as due dates, owners, requesters, comments, blocking links, archived stories to the archive |
-| `linear` | `token` (API key of the source workspace), `team` (one key, comma-separated keys or `all`) | New team hierarchies, workflows and estimates, issues (archived included) with their history, comments and replies, labels, estimates, due dates, sub-issues, relations, cycles, projects with milestones and updates, initiatives with updates, project and initiative pages with optional saved revisions, discussions, shared and optional private team and workspace issue views, shared and optional private team and workspace project views, shared and optional private workspace initiative views, uploaded files (copied, links rewritten) |
+| `linear` | `token` (API key of the source workspace), `team` (one key, comma-separated keys or `all`) | New team hierarchies, workflows and estimates, issues (archived included) with their history, comments and replies, labels, estimates, due dates, sub-issues, relations, cycles, projects with milestones and updates, initiatives with updates, archived projects and initiatives (to the archive), documents of projects, initiatives, issues, teams, cycles and the workspace with their nesting and optional saved revisions, every label and label group, discussions, shared and optional private team and workspace issue views, shared and optional private team and workspace project views, shared and optional private workspace initiative views, uploaded files (copied, links rewritten) |
 | `csv` | `csv`, `filename` | Tangent's template: Title, Description, Status, Priority, Assignee, Labels, Estimate, Due Date, Created, Completed |
 
 `base_url` overrides a source's API address (self-hosted Jira or GitHub Enterprise, and the
@@ -108,6 +111,44 @@ creates no import. On `POST /api/imports`, pass the selected IDs in
 Include `team: "all"` with the complete ID list for workspace views.
 Missing or repeated IDs fail before any issue fetch. Key-only requests
 still work without `team_ids`.
+
+## What stays in Linear
+
+The **Review** step lists what stays behind by kind, with the reason. After the import, the same
+list shows what happened. If nothing stays behind, one line says so. The run's `summary.coverage`
+has the counts: `found` equals `imported` plus `already` plus everything under `left_out`.
+
+- **Documents** come from the imported projects, initiatives, issues, teams and cycles, and from
+  the workspace. Sub-pages stay under their page. Documents of other teams, of releases and in
+  Linear’s trash stay. Personal documents and all pages below them stay too, and are only counted.
+  Tangent has no archive for pages, so an archived document becomes an ordinary page.
+- **Archived projects and initiatives** go to Tangent’s archive with their issues, milestones,
+  updates, comments and documents. A project from Linear’s trash goes there as well, so its issues
+  keep their project. An update that someone removed in Linear stays removed.
+- **Labels** come whether or not an issue uses them, with groups, colors and descriptions. When
+  you import several teams, Linear’s workspace labels stay workspace labels. When you import one,
+  they become labels of that team. A retired label arrives archived. If Tangent reserves a name,
+  such as “Estimate”, the label gets “(imported)” added.
+- **Views** come when Tangent can express every condition. That includes empty filters, comparisons
+  of priorities and dates, label groups, blocked and blocking issues, followers and project
+  statuses. Relative times such as “updated in the last two weeks” count whole days in Tangent.
+  Months, issue age and cycle position have no equivalent. A filter that names a person who is not
+  a member yet cannot be kept either.
+- Private views and shared tabs are read only if you select them on the first step.
+
+## Import a Linear workspace again
+
+Connect again and choose the team the first import made. Further teams continue in theirs unless
+you clear the checkbox. Tangent adds what is not there yet: new items, and what an earlier version
+of the importer left out. Issues that came without their archived project join it, also when the
+issues are archived. Undo takes back only what that run added.
+
+## Invitations
+
+People who match no member are suggested for an invitation, except closed accounts and apps.
+**People** and **Confirm** show how many people will be invited at most, and **Invite nobody**
+switches all invitations off. Invitations go out when the import starts, and only to people named
+in what you import. An API run without `users` invites nobody.
 
 ## Private Linear teams
 

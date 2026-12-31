@@ -113,7 +113,8 @@ private func review() throws -> ImportReview {
     let lines = plan.confirmLines(teamName: "Core")
     #expect(lines.first == "2 issues into Core")
     #expect(lines.contains("1 straight to the archive"))
-    #expect(lines.contains("2 matched to members, 1 invited, 0 kept as outside authors"))
+    #expect(lines.contains("2 matched to members, 0 kept as outside authors"))
+    #expect(ImportPlan.invitationLine(plan.invitations.count) == "Up to 1 person will be invited by email", "invitations have their own line and switch")
     #expect(lines.contains("Source numbers kept"))
 }
 
@@ -152,4 +153,70 @@ private func review() throws -> ImportReview {
     var plan = ImportPlan(source: .linear)
     plan.received(report)
     #expect(plan.confirmLines(teamName: "Platform").contains("Up to 6 team templates with matching presets"))
+}
+
+// MARK: What stays behind, invitations and importing again
+
+private func linearReview(status: String = "review", coverage: String, moreTeams: String = "[]", issues: String = "[]") throws -> ImportReview {
+    try JSONDecoder().decode(ImportReview.self, from: Data("""
+    {"id":"imp2","source":"linear","source_name":"Linear","status":"\(status)","created_at":"2026-12-01T12:00:00.000Z","suggested_team":{"name":"Operations","key":"OPS"},
+     "more_teams":\(moreTeams),"counts":{},"coverage":\(coverage),"issues":\(issues),
+     "people":[{"id":"a","name":"Ada","email":"ada@example.com","issues":3,"suggestion":{"action":"member","user_id":"u-ada"}},
+               {"id":"b","name":"Bob","email":"bob@example.com","issues":2,"suggestion":{"action":"invite","email":"bob@example.com"}},
+               {"id":"b2","name":"Bob B","email":"Bob@example.com","issues":2,"suggestion":{"action":"invite","email":"Bob@example.com"}},
+               {"id":"c","name":"Cleo","email":"cleo@example.com","issues":0,"suggestion":{"action":"invite","email":"cleo@example.com"}}],
+     "warnings":[],"summary":null}
+    """.utf8))
+}
+
+@Test func theReviewSaysWhatStaysInTheSourceAndWhy() throws {
+    let r = try linearReview(coverage: #"[{"kind":"documents","found":15,"coming":12,"already":1,"left_out":[{"count":2,"reason":"Personal documents stay private in Linear"}]},{"kind":"labels","found":18,"coming":18,"already":0,"left_out":[]}]"#)
+    #expect(r.incomplete.map(\.title) == ["Documents"])
+    #expect(r.incomplete[0].share == "13 of 15")
+    #expect(r.incomplete[0].leftOut.map(\.count) == [2])
+    let done = try linearReview(status: "done", coverage: #"[{"kind":"views","found":4,"imported":4,"already":0,"left_out":[]}]"#)
+    #expect(done.coverage[0].new == 4 && done.incomplete.isEmpty)
+    #expect(try review().coverage.isEmpty, "other sources and older servers send none")
+}
+
+@Test func everyInvitationCanBeSwitchedOffAtOnceAndBackOn() throws {
+    var plan = ImportPlan(source: .linear)
+    plan.received(try linearReview(coverage: "[]"))
+    #expect(plan.invitations == ["bob@example.com", "cleo@example.com"], "one address is one invitation")
+    #expect(ImportPlan.invitationLine(2) == "Up to 2 people will be invited by email")
+    plan.mapping["c"] = .skip
+    plan.inviteNobody()
+    #expect(plan.invitations.isEmpty && plan.canInviteAgain)
+    #expect(plan.mapping["a"]?.action == "member", "members stay matched")
+    let users = plan.runBody()["users"]?.object ?? [:]
+    #expect(!users.values.contains { $0.object?["action"] == "invite" }, "nothing asks the server to invite")
+    // The step's review arrives again when the team changes. It must not bring them back.
+    plan.received(try linearReview(coverage: "[]"))
+    #expect(plan.invitations.isEmpty)
+    plan.inviteAgain()
+    #expect(plan.invitations == ["bob@example.com"] && !plan.canInviteAgain, "a person left out by hand stays out")
+}
+
+@Test func importingAgainGoesOnInTheTeamsOfTheFirstImport() throws {
+    let teams = #"[{"name":"Research","key":"LAB","issues":2,"earlier_team":{"id":"t-lab","key":"LAB2","name":"Research here"}},{"name":"Web","key":"WEB","issues":1,"earlier_team":null}]"#
+    let there = #"[{"id":"1","key":"OPS-1","title":"Was here","state":"Todo","state_type":"unstarted","closed":false,"stale":false,"archived":false,"already_imported":true}]"#
+    var plan = ImportPlan(source: .linear)
+    plan.received(try linearReview(coverage: #"[{"kind":"issues","found":1,"coming":0,"already":1,"left_out":[]},{"kind":"documents","found":3,"coming":3,"already":0,"left_out":[]}]"#, moreTeams: teams, issues: there))
+    plan.suggestLinearDestinations(usedKeys: ["LAB2"])
+    plan.teamId = "t-ops"
+    #expect(plan.existingDestinations == ["LAB": "t-lab"])
+    plan.step = .team
+    #expect(plan.blocker(teamKeys: ["LAB2"]) == nil, "an existing team keeps its key")
+    #expect(plan.runBody()["more_teams"]?.object?["LAB"] == ["team_id": "t-lab"])
+    #expect(plan.runBody()["more_teams"]?.object?["WEB"] == ["new_team": ["name": "Web", "key": "WEB"]])
+    // No new issue, but documents: that is worth a run.
+    plan.step = .issues
+    #expect(plan.chosen.isEmpty && plan.blocker() == nil)
+    plan.continueEarlier("LAB", false)
+    plan.step = .team
+    #expect(plan.existingDestinations.isEmpty)
+    #expect(plan.blocker(teamKeys: ["LAB2"]) == "Another team uses LAB2.", "a new team needs a key of its own")
+    plan.received(try linearReview(coverage: #"[{"kind":"issues","found":1,"coming":0,"already":1,"left_out":[]}]"#, moreTeams: teams, issues: there))
+    plan.step = .issues
+    #expect(plan.blocker() == "Choose at least one issue.")
 }

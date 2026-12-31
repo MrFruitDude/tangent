@@ -29,6 +29,22 @@ Tokens made on purpose are not sessions: personal API keys, `tangent-server toke
 admin token and `TANGENT_TOKEN`. They don't lapse, logging out leaves them alone, and they are
 managed under Settings › API.
 
+**An API key can't change how anyone signs in.** With a personal API key, adding, renaming or
+removing passkeys, listing or ending sessions, changing the account's email or connected accounts,
+and changing the workspace's [sign-in settings](identity.md) answer `403`. Use the app, or a token
+that is no API key. Reading the account, and everything else a key may do, is unchanged.
+
+**An API key can't make another key** or revoke one, except itself. Make keys in the app under
+Settings › API, or where the server runs with `tangent-server api-key`. The same goes for turning
+the [Airbyte export](integrations/data-export.md#airbyte) on or off, which makes and revokes a key.
+
+**A key limited to teams** shows what belongs to those teams: their issues, their projects (also one
+shared with other teams), and the pages, comments and files on them. It also shows what belongs to
+the whole workspace: people, workspace pages, labels and views, initiatives, customers, and projects
+without a team. It leaves out what is only its person's: their private pages, pages and issues shared
+with them, and pages they wrote in other teams. The same goes for a connection limited to teams and
+for what an automation of some teams reads.
+
 ## Sessions
 
 | Endpoint | What it does |

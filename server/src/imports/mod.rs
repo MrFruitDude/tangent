@@ -3,7 +3,8 @@
 //! 1. **Connect** (`POST /api/imports`): a source adapter fetches everything (`model::Bundle`)
 //!    with the credentials sent; they are used once and never stored. Files are copied into
 //!    Tangent's storage while the credentials are at hand. The import is saved for review.
-//! 2. **Review** (`GET /api/imports/{id}`): counts, the people with a suggested mapping (an
+//! 2. **Review** (`GET /api/imports/{id}`): counts, what the source has and what stays there
+//!    (`coverage.rs`), the people with a suggested mapping (an
 //!    existing member, an invite, or skip), the issues with their status, staleness and whether
 //!    an earlier import into the chosen team already brought them in.
 //! 3. **Run** (`POST /api/imports/{id}/run`): into an existing or a new team, with the chosen
@@ -22,10 +23,12 @@
 //! and `csv` (Tangent's template; also `tangent-server import-csv`).
 
 pub mod asana;
+mod coverage;
 pub mod csv;
 pub mod github;
 pub mod http;
 pub mod jira;
+mod labels;
 pub mod linear;
 mod linear_views;
 mod private_views;
@@ -53,6 +56,7 @@ pub const CLIENT_ID: &str = "import";
 /// The label every imported issue gets (unless the import turns it off).
 pub const MIGRATION_LABEL: &str = "Imported";
 pub const MIGRATION_COLOR: &str = "#8A8F98";
+const INITIATIVES_OFF: &str = "Initiatives are switched off in this workspace";
 /// How long an import can be undone.
 pub const UNDO_DAYS: i64 = 7;
 /// Open issues untouched this long are stale.
@@ -385,6 +389,74 @@ fn previous(c: &Connection, scope: &str, team: &str, now: i64) -> rusqlite::Resu
     Ok(out)
 }
 
+/// Where an earlier, not undone, import put each further team, by its source key.
+fn earlier_teams(c: &Connection, b: &Bundle) -> rusqlite::Result<HashMap<String, (String, String, String)>> {
+    let mut out = HashMap::new();
+    for part in &b.more_teams {
+        let found = c
+            .query_row(
+                "SELECT t.id, t.key, t.name FROM imports im LEFT JOIN import_parts ip ON ip.import_id = im.id AND ip.scope = ?1
+                 JOIN teams t ON t.id = COALESCE(ip.team_id, CASE WHEN im.scope = ?1 THEN im.team_id END)
+                 WHERE im.status = 'done' AND im.undone_at IS NULL AND t.deleted_at IS NULL AND t.retired_at IS NULL
+                 ORDER BY im.finished_ms DESC LIMIT 1",
+                [&part.scope],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+            )
+            .optional()?;
+        if let (Some(key), Some(team)) = (&part.team_key, found) {
+            out.insert(key.to_uppercase(), team);
+        }
+    }
+    Ok(out)
+}
+
+/// Whether some earlier, not undone, import brought this item in, whatever team it was for: a
+/// page of the whole source workspace comes with every team of it.
+fn brought_before(c: &Connection, entity: &str, ext: &str) -> rusqlite::Result<bool> {
+    let Some(e) = crate::schema::entity(entity) else { return Ok(false) };
+    c.query_row(
+        &format!(
+            "SELECT EXISTS(SELECT 1 FROM import_items ii JOIN imports im ON im.id = ii.import_id JOIN {} r ON r.id = ii.entity_id
+             WHERE ii.entity = ?1 AND ii.external_id = ?2 AND im.undone_at IS NULL AND im.status = 'done')",
+            e.name
+        ),
+        [entity, ext],
+        |r| r.get(0),
+    )
+}
+
+/// The items earlier imports brought in, as `coverage` names them.
+fn already_here(c: &Connection, b: &Bundle, prev: &HashMap<(String, String), String>) -> rusqlite::Result<HashSet<(String, String)>> {
+    let mut out: HashSet<(String, String)> = prev
+        .keys()
+        .map(|(entity, ext)| {
+            let kind = match entity.as_str() {
+                "project_templates" | "document_templates" => "templates",
+                other => other,
+            };
+            (kind.to_string(), ext.clone())
+        })
+        .collect();
+    for d in b.docs.iter().filter(|d| d.workspace) {
+        if brought_before(c, "documents", &d.id)? {
+            out.insert(("documents".into(), d.id.clone()));
+        }
+    }
+    // Labels are remembered by team and name. Relations have no row of their own.
+    let made: HashSet<&str> = prev.keys().filter(|(e, _)| e == "labels").filter_map(|(_, ext)| ext.split_once('/').map(|(_, name)| name)).collect();
+    let issues = |id: &str| prev.contains_key(&("issues".to_string(), id.to_string()));
+    out.extend(b.relations.iter().filter(|r| issues(&r.from) && issues(&r.to)).map(|r| ("relations".to_string(), coverage::relation_id(r))));
+    for part in std::iter::once(b).chain(&b.more_teams) {
+        for l in &part.labels {
+            let there = |name: &str| if l.group { made.iter().any(|m| m.strip_suffix(name).is_some_and(|rest| rest.ends_with('/'))) } else { made.contains(name) };
+            if there(&labels::key(&l.name)) {
+                out.insert(("labels".into(), l.id.clone()));
+            }
+        }
+    }
+    Ok(out)
+}
+
 fn undo_until(created_ms: Option<i64>) -> Option<String> {
     created_ms.map(|ms| crate::time::format_ts(ms + UNDO_DAYS * crate::time::DAY_MS))
 }
@@ -406,10 +478,11 @@ fn check_reader(row: &Row, actor: &str) -> Result<(), Refusal> {
 /// The review: what came back and what the run would do with it. `team` (optional) marks the
 /// issues an earlier import into that team already brought in.
 pub fn review(store: &Store, id: &str, team: Option<&str>) -> Result<Json, Refusal> {
-    review_for(store, id, team, None)
+    review_for(store, id, team, &HashMap::new(), None)
 }
 
-fn review_for(store: &Store, id: &str, team: Option<&str>, actor: Option<&str>) -> Result<Json, Refusal> {
+/// `more`: the existing teams further source teams go to, by source key.
+fn review_for(store: &Store, id: &str, team: Option<&str>, more: &HashMap<String, String>, actor: Option<&str>) -> Result<Json, Refusal> {
     let now = store.now_ms();
     store
         .with_conn(|c| -> rusqlite::Result<Result<Json, Refusal>> {
@@ -423,6 +496,13 @@ fn review_for(store: &Store, id: &str, team: Option<&str>, actor: Option<&str>) 
                 Some(t) if row.status == "review" => previous(c, &row.scope, t, store.now_ms())?,
                 _ => HashMap::new(),
             };
+            let mut prev = prev;
+            for part in b.more_teams.iter().filter(|_| row.status == "review") {
+                if let Some(t) = part.team_key.as_ref().and_then(|k| more.get(&k.to_uppercase())) {
+                    prev.extend(previous(c, &part.scope, t, store.now_ms())?);
+                }
+            }
+            let earlier_teams = if row.status == "review" { earlier_teams(c, b)? } else { HashMap::new() };
             // The client sends the IDs selected from this review as one allow-list for
             // the entire run. Every team must participate in that selection.
             let teams = || std::iter::once(b).chain(b.more_teams.iter());
@@ -441,6 +521,8 @@ fn review_for(store: &Store, id: &str, team: Option<&str>, actor: Option<&str>) 
             for p in &b.people {
                 let suggestion = match match_person(c, p)? {
                     Some(user) => json!({ "action": "member", "user_id": user }),
+                    // Nobody invites a closed account or an app by accepting the suggestion.
+                    None if p.inactive => json!({ "action": "skip" }),
                     None => match p.email.as_deref().and_then(crate::auth::normalize_email) {
                         Some(e) => json!({ "action": "invite", "email": e }),
                         None => json!({ "action": "skip" }),
@@ -450,6 +532,8 @@ fn review_for(store: &Store, id: &str, team: Option<&str>, actor: Option<&str>) 
             }
             let mut labels: Vec<&str> = all_issues().flat_map(|i| i.labels.iter().map(String::as_str)).collect();
             labels.extend(teams().flat_map(|t| t.templates.iter()).flat_map(|t| t.labels.iter().map(String::as_str)));
+            labels.extend(teams().flat_map(|t| t.labels.iter()).filter(|l| !l.group).map(|l| l.name.as_str()));
+            let label_groups: HashSet<String> = teams().flat_map(|t| t.labels.iter()).filter(|l| l.group).map(|l| labels::key(&l.name)).collect();
             labels.sort_by_key(|l| l.to_lowercase());
             labels.dedup_by(|a, b| a.eq_ignore_ascii_case(b));
             let issues: Vec<Json> = all_issues()
@@ -477,9 +561,11 @@ fn review_for(store: &Store, id: &str, team: Option<&str>, actor: Option<&str>) 
                 "comments": all_issues().map(|i| i.comments.len()).sum::<usize>(),
                 "files": all_issues().map(|i| i.files.len()).sum::<usize>(),
                 "sub_issues": count(&|i| i.parent.is_some()),
-                "labels": labels.len(),
+                "labels": labels.len() + label_groups.len(),
+                "label_groups": label_groups.len(),
                 "people": b.people.len(),
                 "projects": teams().map(|t| t.projects.len()).sum::<usize>(),
+                "archived_projects": teams().flat_map(|t| &t.projects).filter(|p| p.archived_at.is_some()).count(),
                 "cycles": teams().map(|t| t.cycles.len()).sum::<usize>(),
                 "documents": b.docs.len(),
                 "document_versions": b.docs.iter().map(|d| d.revisions.len()).sum::<usize>(),
@@ -518,12 +604,17 @@ fn review_for(store: &Store, id: &str, team: Option<&str>, actor: Option<&str>) 
                     row["key"] = json!(t.team_key);
                     row
                 })).collect::<Vec<_>>(),
-                "more_teams": b.more_teams.iter().map(|t| json!({ "name": t.team_name, "key": t.team_key, "issues": t.issues.len(), "projects": t.projects.len(), "cycles": t.cycles.len(), "views": t.views.len(), "templates": t.templates.len() })).collect::<Vec<_>>(),
+                "more_teams": b.more_teams.iter().map(|t| json!({ "name": t.team_name, "key": t.team_key, "issues": t.issues.len(), "projects": t.projects.len(), "cycles": t.cycles.len(), "views": t.views.len(), "templates": t.templates.len(),
+                    // The team an earlier import made of it: run into it again to add what is new.
+                    "earlier_team": t.team_key.as_ref().and_then(|k| earlier_teams.get(&k.to_uppercase())).map(|(id, key, name)| json!({ "id": id, "key": key, "name": name })),
+                })).collect::<Vec<_>>(),
                 "team_id": row.team_id,
                 "team": team_row.map(|(k, n)| json!({ "key": k, "name": n })),
                 "created_team": row.created_team,
                 "tab_review": (row.status == "review").then(|| linear::tabs::review(b)),
                 "counts": counts,
+                // Only Linear's adapter notes what it leaves behind.
+                "coverage": if b.source != "linear" { Json::Null } else if row.status == "review" { coverage::preview(b, &already_here(c, b, &prev)?) } else { row.summary["coverage"].clone() },
                 "labels": labels,
                 "projects": teams().flat_map(|t| t.projects.iter()).map(|p| json!({ "id": p.id, "name": p.name })).collect::<Vec<_>>(),
                 "people": people,
@@ -554,7 +645,7 @@ fn list_for(store: &Store, actor: Option<&str>) -> Result<Json, Refusal> {
         .map_err(internal)?;
     let mut out = vec![];
     for id in ids {
-        let mut r = match review_for(store, &id, None, actor) {
+        let mut r = match review_for(store, &id, None, &HashMap::new(), actor) {
             Err((StatusCode::NOT_FOUND, _)) => continue,
             result => result?,
         };
@@ -779,6 +870,18 @@ pub fn run_inviting(store: &Store, id: &str, actor: &str, opts: &Options) -> Res
         }
     };
     let mut workspace = linear_views::Workspace::default();
+    // Workspace labels before any team's, so every team finds them.
+    let existing: Vec<&str> = opts.team_id.iter().chain(opts.more_teams.values().filter_map(|(t, _)| t.as_ref())).map(String::as_str).collect();
+    let (own, shared_labels, retire) = match labels::workspace(store, id, actor, &b, &existing, &mut workspace.outcome) {
+        Ok((own, created, retire)) => (own.into_iter().cloned().collect(), created, retire),
+        Err(e) => {
+            undo_parts(store, &parts);
+            return Err(release(store, cleanup(e)));
+        }
+    };
+    (workspace.labels, workspace.retire) = (own, retire);
+    workspace.several = !b.more_teams.is_empty();
+    let mut before = HashMap::new();
     for part in &b.more_teams {
         let key = part.team_key.clone().unwrap_or_default().to_uppercase();
         let choice = opts.more_teams.get(&key).cloned().unwrap_or((None, Some((part.team_name.clone().unwrap_or_else(|| key.clone()), key.clone()))));
@@ -805,6 +908,10 @@ pub fn run_inviting(store: &Store, id: &str, actor: &str, opts: &Options) -> Res
         };
         let mut pb = part.clone();
         pb.people = b.people.clone();
+        before.extend(store.with_conn(|c| previous(c, &part.scope, &pt, now)).map_err(|e| {
+            undo_parts(store, &parts);
+            release(store, cleanup(internal(e)))
+        })?);
         match run_into(store, id, actor, opts, &pb, &pt, created, now, None, &mut workspace) {
             Ok((sum, inv)) => {
                 new_invites.extend(inv);
@@ -818,7 +925,7 @@ pub fn run_inviting(store: &Store, id: &str, actor: &str, opts: &Options) -> Res
             }
         }
     }
-    let extra = store.with_conn(|c| items_of(c, id)).map_err(|e| release(store, internal(e)))?;
+    let extra = Elsewhere { run: store.with_conn(|c| items_of(c, id)).map_err(|e| release(store, internal(e)))?, before };
     let result = run_into(store, id, actor, opts, &b, &team, created_team, now, Some(&extra), &mut workspace);
     let (mut summary, main_invites) = match result {
         Ok(s) => s,
@@ -827,6 +934,10 @@ pub fn run_inviting(store: &Store, id: &str, actor: &str, opts: &Options) -> Res
             return Err(release(store, cleanup(e)));
         }
     };
+    if let Err(e) = labels::archive(store, actor, &workspace.retire) {
+        undo_parts(store, &parts);
+        return Err(release(store, cleanup(e)));
+    }
     new_invites.extend(main_invites);
     if !parts.is_empty() {
         let team_line = |t: &str, sum: &Json| -> Json {
@@ -871,6 +982,12 @@ pub fn run_inviting(store: &Store, id: &str, actor: &str, opts: &Options) -> Res
             }
         }
     }
+    if shared_labels > 0 {
+        summary["labels"] = json!(summary["labels"].as_i64().unwrap_or(0) + shared_labels as i64);
+    }
+    if b.source == "linear" {
+        summary["coverage"] = workspace.outcome.report(&b);
+    }
     store
         .with_conn(|c| {
             c.execute(
@@ -912,13 +1029,61 @@ fn items_of(c: &Connection, import_id: &str) -> rusqlite::Result<HashMap<(String
     rows.collect()
 }
 
+/// What the other teams of a run brought in: by this run, and by earlier imports into them.
+struct Elsewhere {
+    run: HashMap<(String, String), String>,
+    before: HashMap<(String, String), String>,
+}
+
+/// Projects and initiatives that end this batch in the archive. An archived one refuses every
+/// write, its pages and links included, so new ones are archived last, and one that is there
+/// already is opened for the length of the transaction and put back as it was.
+#[derive(Default)]
+struct Archive {
+    /// (table, id, archived_at, auto_archived_at, updated_at): `None` keeps what the batch wrote.
+    rows: Vec<(&'static crate::schema::Entity, String, String, Option<String>, Option<String>)>,
+    seen: HashSet<String>,
+}
+
+impl Archive {
+    fn created(&mut self, entity: &'static crate::schema::Entity, id: &str, at: &str) {
+        self.rows.push((entity, id.into(), at.into(), None, None));
+    }
+
+    /// Make `id` writable. False when it sits in Tangent's trash.
+    fn open(&mut self, c: &Connection, entity: &'static crate::schema::Entity, id: &str, muts: &mut Vec<Mutation>) -> rusqlite::Result<bool> {
+        // Rows of this batch are not in the database yet, and are open until it ends.
+        let Some(row) = crate::store::read_row(c, entity, id)? else { return Ok(true) };
+        if row["deleted_at"].is_string() {
+            return Ok(false);
+        }
+        if let Some(at) = row["archived_at"].as_str().filter(|_| self.seen.insert(id.to_string())) {
+            let text = |k: &str| row[k].as_str().map(str::to_string);
+            self.rows.push((entity, id.into(), at.into(), text("auto_archived_at"), text("updated_at")));
+            muts.push(m(entity.name, id, "update", json!({ "archived_at": null })));
+        }
+        Ok(true)
+    }
+
+    fn close(&self, tx: &rusqlite::Transaction<'_>, ctx: &mut crate::store::Ctx<'_>) -> rusqlite::Result<()> {
+        for (entity, id, at, auto, updated) in &self.rows {
+            tx.execute(&format!("UPDATE {} SET archived_at = ?1, updated_at = COALESCE(?2, updated_at) WHERE id = ?3", entity.name), params![at, updated, id])?;
+            if auto.is_some() {
+                tx.execute("UPDATE projects SET auto_archived_at = ?1 WHERE id = ?2", params![auto, id])?;
+            }
+            record(tx, ctx, entity, id, None)?;
+        }
+        Ok(())
+    }
+}
+
 /// The Tangent role an invite gets from a source role.
 fn invite_role(role: Option<&str>) -> &'static str {
     if role == Some("guest") { "guest" } else { "member" }
 }
 
 #[allow(clippy::too_many_arguments)]
-fn run_into(store: &Store, import_id: &str, actor: &str, opts: &Options, b: &Bundle, team: &str, created_team: bool, now: i64, extra: Option<&HashMap<(String, String), String>>, workspace: &mut linear_views::Workspace) -> Result<(Json, Vec<NewInvite>), Refusal> {
+fn run_into(store: &Store, import_id: &str, actor: &str, opts: &Options, b: &Bundle, team: &str, created_team: bool, now: i64, extra: Option<&Elsewhere>, workspace: &mut linear_views::Workspace) -> Result<(Json, Vec<NewInvite>), Refusal> {
     let private = b.source == "linear" && store.with_conn(|c| crate::access::team_is_private(c, team)).map_err(internal)?;
     if b.workflow.as_ref().is_some_and(|w| w.private()) && !private {
         return Err(bad("The destination must remain private."));
@@ -926,7 +1091,13 @@ fn run_into(store: &Store, import_id: &str, actor: &str, opts: &Options, b: &Bun
     if let Some(key) = &b.team_key {
         workspace.destinations.insert(key.clone(), team.to_owned());
     }
-    let extra_id = |entity: &str, ext: &str| extra?.get(&(entity.to_string(), ext.to_string())).cloned();
+    let extra_id = |entity: &str, ext: &str| {
+        let (extra, key) = (extra?, (entity.to_string(), ext.to_string()));
+        extra.run.get(&key).or_else(|| extra.before.get(&key)).cloned()
+    };
+    // Written by this run for one of its other teams.
+    let in_this_run = |entity: &str, ext: &str| extra.is_some_and(|e| e.run.contains_key(&(entity.to_string(), ext.to_string())));
+    let mut outcome = std::mem::take(&mut workspace.outcome);
     let prev = store.with_conn(|c| previous(c, &b.scope, team, now)).map_err(internal)?;
 
     // 1. Which issues: chosen, open-only or all, stale ones archived / skipped / kept, and
@@ -937,24 +1108,29 @@ fn run_into(store: &Store, import_id: &str, actor: &str, opts: &Options, b: &Bun
     for i in &b.issues {
         if prev.contains_key(&("issues".to_string(), i.id.clone())) {
             skipped_existing += 1;
+            outcome.kept("issues", &i.id);
             continue;
         }
         if opts.issue_ids.as_ref().is_some_and(|s| !s.contains(&i.id)) {
+            outcome.leave("issues", coverage::NOT_CHOSEN, &i.id);
             continue;
         }
         let is_closed = closed(i);
         if is_closed && opts.include == "open" {
             skipped_closed += 1;
+            outcome.leave("issues", "You chose open issues only", &i.id);
             continue;
         }
         let is_stale = stale(i, now);
         if is_stale && opts.stale == "skip" {
             skipped_stale += 1;
+            outcome.leave("issues", "You chose to leave out issues untouched for 6 months", &i.id);
             continue;
         }
         if i.archived || (is_stale && opts.stale == "archive") || (is_closed && opts.closed == "archive") {
             archive.insert(i.id.clone());
         }
+        outcome.brought("issues", &i.id);
         chosen.push(i);
     }
     let chosen_ids: HashSet<&str> = chosen.iter().map(|i| i.id.as_str()).collect();
@@ -1162,7 +1338,7 @@ fn run_into(store: &Store, import_id: &str, actor: &str, opts: &Options, b: &Bun
 
     // 6. Prefer a prior import's label even when nesting renamed it.
     // Otherwise look up local, inherited and workspace names, in that order.
-    let mut labels = store.with_conn(|c| -> rusqlite::Result<HashMap<String, String>> {
+    let by_name = store.with_conn(|c| -> rusqlite::Result<HashMap<String, String>> {
         let mut labels = HashMap::new();
         let mut local = HashSet::new();
         let mut stmt = c.prepare_cached("SELECT name,id FROM labels WHERE team_id IS ?1 AND archived_at IS NULL AND is_group=0")?;
@@ -1183,38 +1359,58 @@ fn run_into(store: &Store, import_id: &str, actor: &str, opts: &Options, b: &Bun
         }
         Ok(labels)
     }).map_err(internal)?;
-    let mut wanted: Vec<String> = chosen.iter().flat_map(|i| i.labels.iter().cloned()).collect();
-    wanted.extend(new_templates().flat_map(|t| t.labels.iter().cloned()));
+    let shared = std::mem::take(&mut workspace.labels);
+    let source: Vec<&model::Label> = b.labels.iter().filter(|l| !l.workspace).chain(&shared).collect();
+    let earlier: HashSet<String> = prev.iter().filter(|((e, _), _)| e == "labels").map(|(_, id)| id.clone()).collect();
+    let mut plan = store.with_conn(|c| labels::Plan::new(c, Some(team), source, by_name, chosen.iter().copied(), &earlier, workspace.several)).map_err(internal)?;
+    let color = |name: &str| b.label_colors.get(name).map(String::as_str);
+    for name in chosen.iter().flat_map(|i| &i.labels) {
+        plan.want(name, color(name), true);
+    }
+    for name in new_templates().flat_map(|t| &t.labels) {
+        plan.want(name, color(name), false);
+    }
     if opts.migration_label && !chosen.is_empty() {
-        wanted.push(MIGRATION_LABEL.into());
+        plan.want(MIGRATION_LABEL, Some(MIGRATION_COLOR), true);
     }
-    let palette = ["#6E79D6", "#26B5CE", "#4CB782", "#F2C94C", "#F2994A", "#EB5757", "#BB87FC", "#95A2B3"];
-    let mut created_labels = 0;
-    for name in wanted {
-        let key = name.trim().to_lowercase();
-        if key.is_empty() || labels.contains_key(&key) {
-            continue;
-        }
-        let lid = uuid();
-        let color = if name == MIGRATION_LABEL { MIGRATION_COLOR.to_string() } else { b.label_colors.get(&name).cloned().unwrap_or_else(|| palette[created_labels % palette.len()].to_string()) };
-        muts.push(m("labels", &lid, "create", json!({ "team_id": team, "name": name.trim(), "color": color })));
-        items.push(("labels", format!("{team}/{key}"), lid.clone()));
-        labels.insert(key, lid);
-        created_labels += 1;
-    }
+    plan.want_all();
+    plan.note(&mut outcome);
+    muts.append(&mut plan.muts);
+    items.extend(plan.items.drain(..).map(|(ext, id)| ("labels", ext, id)));
+    workspace.retire.append(&mut plan.archive);
+    let (created_labels, labels) = (plan.created, std::mem::take(&mut plan.by_name));
+    drop(plan);
+    workspace.labels = shared;
 
     // 7. Projects, initiatives, cycles: reused from an earlier import of this scope, else created.
     let mut ids: HashMap<(&str, String), String> = HashMap::new();
     let mut skipped_lead = false;
+    let mut archived_hosts = Archive::default();
+    let receives_issue: HashSet<&str> = chosen.iter().filter_map(|i| i.project.as_deref()).collect();
     for p in &b.projects {
         if let Some(existing) = prev.get(&("projects".to_string(), p.id.clone())) {
-            ids.insert(("projects", p.id.clone()), existing.clone());
+            outcome.kept("projects", &p.id);
+            let usable = if receives_issue.contains(p.id.as_str()) {
+                store.with_conn(|c| archived_hosts.open(c, &crate::schema::PROJECTS, existing, &mut muts)).map_err(internal)?
+            } else {
+                true
+            };
+            if usable {
+                ids.insert(("projects", p.id.clone()), existing.clone());
+            }
             continue;
         }
+        outcome.brought("projects", &p.id);
         let pid = uuid();
         let mut data = json!({ "name": p.name, "description": p.description, "team_ids": [team], "lead_team_id": team });
         if let Some(priority) = p.priority {
             data["priority"] = json!(priority);
+        }
+        if let Some(line) = &p.summary {
+            data["summary"] = json!(line);
+        }
+        if let Some(at) = &p.archived_at {
+            archived_hosts.created(&crate::schema::PROJECTS, &pid, at);
         }
         match p.lead.as_ref().and_then(|id| who.get(id)) {
             Some(Who::Member(lead)) => data["lead_id"] = json!(lead),
@@ -1250,6 +1446,16 @@ fn run_into(store: &Store, import_id: &str, actor: &str, opts: &Options, b: &Bun
         }
         ids.insert(("projects", p.id.clone()), pid);
     }
+    // Issues an earlier import brought in without their project, because it left that project
+    // out: they join it now. Archived issues refuse edits, so nobody could do this by hand.
+    let rejoin: Vec<(String, String, Option<String>)> = b.issues.iter()
+        .filter_map(|i| {
+            let source = i.project.as_ref().filter(|p| !prev.contains_key(&("projects".to_string(), (*p).clone())))?;
+            let issue = prev.get(&("issues".to_string(), i.id.clone()))?;
+            let milestone = i.milestone.as_ref().and_then(|x| ids.get(&("milestones", x.clone()))).cloned();
+            Some((issue.clone(), ids.get(&("projects", source.clone()))?.clone(), milestone))
+        })
+        .collect();
     if (!b.initiatives.is_empty() || b.views.iter().any(|v| v.initiative_view)) && !initiatives_on {
         summary.insert("warning".into(), json!("Initiatives are turned off in this workspace, so the source's initiatives and initiative views were not imported."));
     }
@@ -1267,12 +1473,29 @@ fn run_into(store: &Store, import_id: &str, actor: &str, opts: &Options, b: &Bun
         Some(Who::Member(id)) if eligible_owners.contains(id) => Some(id.clone()),
         _ => None,
     };
+    for i in b.initiatives.iter().filter(|_| !initiatives_on) {
+        outcome.leave("initiatives", INITIATIVES_OFF, &i.id);
+    }
     for i in b.initiatives.iter().filter(|_| initiatives_on) {
-        if prev.contains_key(&("initiatives".to_string(), i.id.clone())) {
+        if let Some(there) = prev.get(&("initiatives".to_string(), i.id.clone())) {
+            outcome.kept("initiatives", &i.id);
+            // Projects that come only now still belong to it.
+            for p in &i.projects {
+                let new = !prev.contains_key(&("projects".to_string(), p.clone()));
+                let Some(pid) = ids.get(&("projects", p.clone())).filter(|_| new).cloned().or_else(|| in_this_run("projects", p).then(|| extra_id("projects", p)).flatten()) else { continue };
+                let usable = store.with_conn(|c| Ok::<_, rusqlite::Error>(archived_hosts.open(c, &crate::initiatives::INITIATIVES, there, &mut muts)?
+                    && archived_hosts.open(c, &crate::schema::PROJECTS, &pid, &mut muts)?)).map_err(internal)?;
+                if usable {
+                    muts.push(m("initiative_projects", &uuid(), "create", json!({ "initiative_id": there, "project_id": pid })));
+                }
+            }
             continue;
         }
+        outcome.brought("initiatives", &i.id);
         let iid = uuid();
         let mut data = json!({ "name": i.name, "description": i.description });
+        if let Some(line) = &i.summary { data["summary"] = json!(line); }
+        if let Some(at) = &i.archived_at { archived_hosts.created(&crate::initiatives::INITIATIVES, &iid, at); }
         if let Some(status) = &i.status { data["status"] = json!(status); }
         if let Some(priority) = i.priority { data["priority"] = json!(priority); }
         if let Some(date) = &i.target_date {
@@ -1313,7 +1536,9 @@ fn run_into(store: &Store, import_id: &str, actor: &str, opts: &Options, b: &Bun
         muts.push(m("initiatives", &iid, "create", data));
         items.push(("initiatives", i.id.clone(), iid.clone()));
         for p in &i.projects {
-            if let Some(pid) = ids.get(&("projects", p.clone())).cloned().or_else(|| extra_id("projects", p)) {
+            if let Some(pid) = ids.get(&("projects", p.clone())).cloned().or_else(|| extra_id("projects", p))
+                && store.with_conn(|c| archived_hosts.open(c, &crate::schema::PROJECTS, &pid, &mut muts)).map_err(internal)?
+            {
                 muts.push(m("initiative_projects", &uuid(), "create", json!({ "initiative_id": iid, "project_id": pid })));
             }
         }
@@ -1323,8 +1548,10 @@ fn run_into(store: &Store, import_id: &str, actor: &str, opts: &Options, b: &Bun
     for cy in &b.cycles {
         if let Some(existing) = prev.get(&("cycles".to_string(), cy.id.clone())) {
             ids.insert(("cycles", cy.id.clone()), existing.clone());
+            outcome.kept("cycles", &cy.id);
             continue;
         }
+        outcome.brought("cycles", &cy.id);
         let cid = uuid();
         let mut data = json!({ "team_id": team, "name": cy.name, "starts_at": cy.starts_at, "ends_at": cy.ends_at });
         created_cycles.push((cid.clone(), cy));
@@ -1490,19 +1717,27 @@ fn run_into(store: &Store, import_id: &str, actor: &str, opts: &Options, b: &Bun
     let mut relations = 0;
     let mut seen_rel = HashSet::new();
     for r in &b.relations {
-        let (Some(a), Some(z)) = (issue_ids.get(&r.from).cloned().or_else(|| extra_id("issues", &r.from)), issue_ids.get(&r.to).cloned().or_else(|| extra_id("issues", &r.to))) else { continue };
+        let source = coverage::relation_id(r);
+        let end = |ext: &str| issue_ids.get(ext).cloned().or_else(|| extra_id("issues", ext));
+        let (Some(a), Some(z)) = (end(&r.from), end(&r.to)) else {
+            outcome.leave("relations", "One of the two issues is not part of this import", source);
+            continue;
+        };
         let (a, z) = (&a, &z);
-        if !(chosen_ids.contains(r.from.as_str()) || chosen_ids.contains(r.to.as_str())) || a == z || !crate::schema::RELATION_TYPES.contains(&r.kind.as_str()) {
+        // Relations between two issues of an earlier import came with it.
+        let new = |ext: &str| chosen_ids.contains(ext) || in_this_run("issues", ext);
+        if !new(&r.from) && !new(&r.to) {
+            outcome.kept("relations", source);
+            continue;
+        }
+        if a == z || !crate::schema::RELATION_TYPES.contains(&r.kind.as_str()) {
             continue;
         }
         if !seen_rel.insert((a.clone(), z.clone())) || seen_rel.contains(&(z.clone(), a.clone())) {
+            outcome.leave("relations", "Tangent keeps one relation between two issues", source);
             continue;
         }
-        // Both ends must exist: in this batch or from an earlier import.
-        let exists = |ext: &str| chosen_ids.contains(ext) || prev.contains_key(&("issues".to_string(), ext.to_string())) || extra_id("issues", ext).is_some();
-        if !exists(&r.from) || !exists(&r.to) {
-            continue;
-        }
+        outcome.brought("relations", source);
         muts.push(m("issue_relations", &uuid(), "create", json!({ "issue_id": a, "related_issue_id": z, "type": r.kind })));
         relations += 1;
     }
@@ -1556,35 +1791,103 @@ fn run_into(store: &Store, import_id: &str, actor: &str, opts: &Options, b: &Bun
 
     // 11. Pages (with their discussions) and views.
     let mut doc_ids: Vec<(String, &model::Doc)> = vec![];
-    for d in &b.docs {
-        if prev.contains_key(&("documents".to_string(), d.id.clone())) {
-            continue;
+    // Source page -> the page here and how deep it sits, for the pages nested under it.
+    let mut placed_docs: HashMap<&str, (String, usize)> = HashMap::new();
+    let mut waiting_docs: Vec<&model::Doc> = b.docs.iter().collect();
+    while !waiting_docs.is_empty() {
+        // Pages before their sub-pages. A loop in the source ends as separate pages.
+        let open: HashSet<&str> = waiting_docs.iter().map(|d| d.id.as_str()).collect();
+        let (mut ready, later): (Vec<_>, Vec<_>) = waiting_docs.drain(..).partition(|d| d.parent.as_deref().is_none_or(|p| !open.contains(p)));
+        waiting_docs = later;
+        if ready.is_empty() {
+            ready.append(&mut waiting_docs);
         }
-        let did = uuid();
-        let mut data = json!({ "title": d.title, "body": d.body });
-        let project = d.project.as_ref().and_then(|p| ids.get(&("projects", p.clone())).cloned().or_else(|| extra_id("projects", p)));
-        let initiative = d.initiative.as_ref().and_then(|i| ids.get(&("initiatives", i.clone())).cloned());
-        // Missing project mappings must never move a secondary team's page
-        // to the primary team, including on a repeat import.
-        if b.source == "linear" && d.project.is_some() && project.is_none() {
-            continue;
+        for d in ready {
+            let there = prev.get(&("documents".to_string(), d.id.clone())).cloned().or_else(|| extra_id("documents", &d.id));
+            if let Some(there) = there {
+                outcome.kept("documents", &d.id);
+                let depth = store.with_conn(|c| -> rusqlite::Result<Option<usize>> {
+                    let Some(row) = crate::store::read_row(c, &crate::documents::DOCUMENTS, &there)? else { return Ok(None) };
+                    let (sees, edits) = crate::documents::rights(c, actor, &row)?;
+                    Ok(if sees && edits { Some(crate::documents::chain(c, &row)?.ids.len()) } else { None })
+                }).map_err(internal)?;
+                if let Some(depth) = depth {
+                    placed_docs.insert(&d.id, (there, depth));
+                }
+                continue;
+            }
+            // A page of the whole workspace comes once, whichever team is imported.
+            if d.workspace && store.with_conn(|c| brought_before(c, "documents", &d.id)).map_err(internal)? {
+                outcome.kept("documents", &d.id);
+                continue;
+            }
+            let did = uuid();
+            let mut data = json!({ "title": d.title, "body": d.body });
+            let known = |entity: &'static str, ext: &Option<String>| -> Option<String> {
+                let ext = ext.as_ref()?;
+                ids.get(&(entity, ext.clone())).cloned().or_else(|| prev.get(&(entity.to_string(), ext.clone())).cloned()).or_else(|| extra_id(entity, ext))
+            };
+            let mut open = |entity: &'static crate::schema::Entity, id: &str| store.with_conn(|c| archived_hosts.open(c, entity, id, &mut muts)).map_err(internal);
+            // A missing host must never move a page to another place: that changes who sees it.
+            let mut depth = 1;
+            if let Some((parent, above)) = d.parent.as_deref().and_then(|p| placed_docs.get(p)).filter(|(_, n)| *n < crate::documents::MAX_DEPTH) {
+                data["parent_id"] = json!(parent);
+                depth = above + 1;
+            } else if d.issue.is_some() {
+                let Some(issue) = d.issue.as_ref().and_then(|i| issue_ids.get(i).cloned().or_else(|| extra_id("issues", i))) else {
+                    outcome.leave("documents", "Their issue is not part of this import", &d.id);
+                    continue;
+                };
+                data["issue_id"] = json!(issue);
+            } else if d.project.is_some() && (b.source == "linear" || known("projects", &d.project).is_some()) {
+                let Some(project) = known("projects", &d.project) else {
+                    outcome.leave("documents", "Their project is not part of this import", &d.id);
+                    continue;
+                };
+                if !open(&crate::schema::PROJECTS, &project)? {
+                    outcome.leave("documents", "Their project is in Tangent’s trash", &d.id);
+                    continue;
+                }
+                data["project_id"] = json!(project);
+            } else if d.initiative.is_some() {
+                if let Some(initiative) = known("initiatives", &d.initiative) {
+                    if !open(&crate::initiatives::INITIATIVES, &initiative)? {
+                        outcome.leave("documents", "Their initiative is in Tangent’s trash", &d.id);
+                        continue;
+                    }
+                    data["initiative_id"] = json!(initiative);
+                } else if b.initiatives.iter().any(|i| Some(&i.id) == d.initiative.as_ref() && i.private_lead_key.is_some()) {
+                    // An unavailable initiative (for example when initiatives are off)
+                    // cannot turn its private documents into ordinary team pages.
+                    outcome.leave("documents", "Their private initiative could not be created", &d.id);
+                    continue;
+                } else {
+                    data["team_id"] = json!(team);
+                }
+            } else if let Some(key) = &d.team {
+                let Some(home) = workspace.destinations.get(key) else {
+                    outcome.leave("documents", "Their team is not part of this import", &d.id);
+                    continue;
+                };
+                data["team_id"] = json!(home);
+                // An archived cycle takes no new pages. The page then stays with the team.
+                if let Some(cycle) = known("cycles", &d.cycle)
+                    && !store.with_conn(|c| c.query_row("SELECT EXISTS(SELECT 1 FROM cycles WHERE id = ?1 AND archived_at IS NOT NULL)", [&cycle], |r| r.get::<_, bool>(0))).map_err(internal)?
+                {
+                    data["cycle_id"] = json!(cycle);
+                }
+            } else if d.workspace {
+                data["workspace"] = json!(true);
+            } else {
+                data["team_id"] = json!(team);
+            }
+            muts.push(m("documents", &did, "create", data));
+            outcome.brought("documents", &d.id);
+            items.push(("documents", d.id.clone(), did.clone()));
+            thread(&mut muts, &mut items, &mut discussed, "document_id", &did, &format!("document/{}", d.id), &d.comments);
+            placed_docs.insert(&d.id, (did.clone(), depth));
+            doc_ids.push((did, d));
         }
-        // An unavailable initiative (for example when initiatives are off)
-        // cannot turn its private documents into ordinary team pages.
-        if initiative.is_none() && d.initiative.as_ref().is_some_and(|id| {
-            b.initiatives.iter().any(|i| i.id == *id && i.private_lead_key.is_some())
-        }) {
-            continue;
-        }
-        match (project, initiative) {
-            (Some(p), _) => data["project_id"] = json!(p),
-            (None, Some(i)) => data["initiative_id"] = json!(i),
-            (None, None) => data["team_id"] = json!(team),
-        }
-        muts.push(m("documents", &did, "create", data));
-        items.push(("documents", d.id.clone(), did.clone()));
-        thread(&mut muts, &mut items, &mut discussed, "document_id", &did, &format!("document/{}", d.id), &d.comments);
-        doc_ids.push((did, d));
     }
     use crate::viewfilter::Field;
     let view_id = |field, value: &str| {
@@ -1598,7 +1901,7 @@ fn run_into(store: &Store, import_id: &str, actor: &str, opts: &Options, b: &Bun
             Field::Milestone => mapped("milestones"),
             Field::Cycle => mapped("cycles"),
             Field::Parent => issue_ids.get(value).cloned().or_else(|| extra_id("issues", value)),
-            Field::Creator | Field::Assignee => member(&Some(value.to_owned())),
+            Field::Creator | Field::Assignee | Field::Subscriber => member(&Some(value.to_owned())),
             _ => Some(value.to_owned()),
         }
     };
@@ -1613,13 +1916,17 @@ fn run_into(store: &Store, import_id: &str, actor: &str, opts: &Options, b: &Bun
     // Check duplicates against the owning team's previous imports before
     // deferring its project views. Only the final batch has every mapping.
     let pending = if extra.is_some() { std::mem::take(&mut workspace.pending_projects) } else { Vec::new() };
-    let fresh = b.views.iter().filter(|v| !prev.contains_key(&("views".to_string(), v.id.clone())));
+    let (there, fresh): (Vec<_>, Vec<_>) = b.views.iter().partition(|v| prev.contains_key(&("views".to_string(), v.id.clone())) || extra_id("views", &v.id).is_some());
+    for v in there {
+        outcome.kept("views", &v.id);
+    }
     let mut deferred = Vec::new();
-    let current = fresh.map(|v| (team, v, &who, &invite_ids));
+    let current = fresh.into_iter().map(|v| (team, v, &who, &invite_ids));
     let earlier = pending.iter().flat_map(|part| part.views.iter().map(move |v| (part.team.as_str(), v, &part.people, &part.invites)));
     for (view_team, v, people, invitations) in current.chain(earlier) {
         if v.initiative_view && !initiatives_on {
             skipped_private += usize::from(v.private_owner.is_some());
+            outcome.leave("views", INITIATIVES_OFF, &v.id);
             continue;
         }
         if extra.is_none() && v.project_view {
@@ -1657,10 +1964,12 @@ fn run_into(store: &Store, import_id: &str, actor: &str, opts: &Options, b: &Bun
         });
         if let Some(owner) = v.private_owner.as_deref() {
             skipped_private += 1;
+            // Taken back below for the views that do reach their owner.
+            outcome.leave("views", "Their owner cannot receive them, or a filter names something that is not here", &v.id);
             let Some(email) = private_views::source_email(&b.people, owner) else { continue };
             let Some(recipient) = private_views::recipient(&email, people.get(owner), invitations) else { continue };
             let lookup = |field, value: &str| {
-                if matches!(field, Field::Creator | Field::Assignee) && value == owner {
+                if matches!(field, Field::Creator | Field::Assignee | Field::Subscriber) && value == owner {
                     Some(vid.clone())
                 } else {
                     view_id(field, value)
@@ -1707,6 +2016,7 @@ fn run_into(store: &Store, import_id: &str, actor: &str, opts: &Options, b: &Bun
                 let old = summary.get("warning").and_then(Json::as_str).unwrap_or_default();
                 let warning = format!("{old} Skipped “{}” because a filter refers to something that was not imported.", v.name);
                 summary.insert("warning".into(), json!(warning.trim()));
+                outcome.leave("views", "A filter names something that is not part of this import", &v.id);
                 continue;
             };
             data["filters"] = filters;
@@ -1728,8 +2038,12 @@ fn run_into(store: &Store, import_id: &str, actor: &str, opts: &Options, b: &Bun
                     let old = summary.get("warning").and_then(Json::as_str).unwrap_or_default();
                     let warning = format!("{old} Skipped “{}” because its page was not imported.", v.name);
                     summary.insert("warning".into(), json!(warning.trim()));
+                    outcome.leave("views", "Their page is not part of this import", &v.id);
                     continue;
                 };
+                if key == "project_id" {
+                    store.with_conn(|c| archived_hosts.open(c, &crate::schema::PROJECTS, &id, &mut muts)).map_err(internal)?;
+                }
                 data[key] = json!(id);
             }
             imported_tabs.push(vid.clone());
@@ -1742,6 +2056,7 @@ fn run_into(store: &Store, import_id: &str, actor: &str, opts: &Options, b: &Bun
         }
         workspace_views += usize::from(v.workspace && !opts.tab_targets.contains_key(&v.id));
         muts.push(m("views", &vid, "create", data));
+        outcome.brought("views", &v.id);
         items.push(("views", v.id.clone(), vid));
     }
 
@@ -1754,6 +2069,7 @@ fn run_into(store: &Store, import_id: &str, actor: &str, opts: &Options, b: &Bun
             if t.entity() == "templates" && t.data["kind"] != "form" {
                 standard.insert(t.id.clone(), existing.clone());
             }
+            outcome.kept("templates", &t.id);
             continue;
         }
         let data = t.resolve(team, &allowed, |entity, value| {
@@ -1770,8 +2086,10 @@ fn run_into(store: &Store, import_id: &str, actor: &str, opts: &Options, b: &Bun
             let name = t.data["name"].as_str().unwrap_or_default();
             let message = format!("{old} Skipped the template “{name}” because a preset is unavailable in this team.");
             summary.insert("warning".into(), json!(message.trim()));
+            outcome.leave("templates", "A preset is not available in this team", &t.id);
             continue;
         };
+        outcome.brought("templates", &t.id);
         let tid = uuid();
         if t.entity() == "templates" && data["kind"] != "form" {
             standard.insert(t.id.clone(), tid.clone());
@@ -1791,6 +2109,7 @@ fn run_into(store: &Store, import_id: &str, actor: &str, opts: &Options, b: &Bun
     // Recheck visibility under the write lock. Changing the destination
     // while the review runs must not publish private work or expand access.
     let mut access_changed = false;
+    let mut rejoined = 0;
     let result = store.mutate_computed_with(actor, Some(CLIENT_ID), |c| {
         if b.source == "linear" {
             if crate::access::team_is_private(c, team)? != private
@@ -1807,7 +2126,16 @@ fn run_into(store: &Store, import_id: &str, actor: &str, opts: &Options, b: &Bun
             }
         }
         Ok(muts)
-    }, |tx, ctx| linear::cycles::restore(tx, ctx, team, b, &created_cycles));
+    }, |tx, ctx| {
+        linear::cycles::restore(tx, ctx, team, b, &created_cycles)?;
+        for (issue, project, milestone) in &rejoin {
+            if tx.execute("UPDATE issues SET project_id = ?1, milestone_id = ?2 WHERE id = ?3 AND team_id = ?4 AND project_id IS NULL", params![project, milestone, issue, team])? > 0 {
+                record(tx, ctx, &crate::schema::ISSUES, issue, None)?;
+                rejoined += 1;
+            }
+        }
+        archived_hosts.close(tx, ctx)
+    });
     if access_changed {
         revoke_invites(store, &invites);
         return Err(bad("Team access changed. Review the destinations before trying again."));
@@ -1932,6 +2260,7 @@ fn run_into(store: &Store, import_id: &str, actor: &str, opts: &Options, b: &Bun
                 continue;
             }
             skipped_private -= 1;
+            outcome.brought("views", &plan.external_id);
             match plan.recipient {
                 private_views::Recipient::Member(_) => private_count += 1,
                 private_views::Recipient::Invitation(_) => waiting += 1,
@@ -1990,6 +2319,8 @@ fn run_into(store: &Store, import_id: &str, actor: &str, opts: &Options, b: &Bun
     summary.insert("files".into(), json!(stats.1));
     summary.insert("file_links".into(), json!(stats.2));
     summary.insert("archived".into(), json!(stats.3));
+    summary.insert("rejoined_projects".into(), json!(rejoined));
+    summary.insert("archived_projects".into(), json!(b.projects.iter().filter(|p| p.archived_at.is_some() && !prev.contains_key(&("projects".to_string(), p.id.clone()))).count()));
     summary.insert("sub_issues".into(), json!(parent_set.len()));
     summary.insert("labels".into(), json!(created_labels));
     summary.insert("projects".into(), json!(items.iter().filter(|(e, _, _)| *e == "projects").count()));
@@ -2029,6 +2360,7 @@ fn run_into(store: &Store, import_id: &str, actor: &str, opts: &Options, b: &Bun
     summary.insert("skipped_stale".into(), json!(skipped_stale));
     summary.insert("skipped_closed".into(), json!(skipped_closed));
     summary.insert("kept_numbers".into(), json!(opts.keep_numbers));
+    workspace.outcome = outcome;
     Ok((Json::Object(summary), new_invites))
 }
 
@@ -2103,7 +2435,15 @@ fn remove_items(store: &Store, id: &str, actor: &str) -> Result<usize, Refusal> 
     for v in of("views") {
         muts.push(m("views", &v, "delete", json!({})));
     }
-    for d in of("documents") {
+    // Sub-pages before the page above them, which would take them along.
+    let mut docs: Vec<(usize, String)> = store.with_conn(|c| {
+        of("documents").into_iter().map(|d| {
+            let depth = crate::store::read_row(c, &crate::documents::DOCUMENTS, &d)?.map(|row| crate::documents::chain(c, &row)).transpose()?.map_or(0, |chain| chain.ids.len());
+            Ok((depth, d))
+        }).collect::<rusqlite::Result<_>>()
+    }).map_err(internal)?;
+    docs.sort_by(|a, b| b.0.cmp(&a.0));
+    for (_, d) in docs {
         muts.push(m("documents", &d, "delete", json!({})));
     }
     let issues = of("issues");
@@ -2268,7 +2608,9 @@ async fn get_route(State(store): State<Arc<Store>>, headers: HeaderMap, Path(id)
         Ok(a) => a,
         Err(r) => return r,
     };
-    match review_for(&store, &id, q.get("team_id").map(String::as_str), Some(&actor)) {
+    // `more_teams=WEB:<team id>,API:<team id>`
+    let more = q.get("more_teams").map(|v| v.split(',').filter_map(|p| p.split_once(':')).map(|(k, t)| (k.trim().to_uppercase(), t.trim().to_string())).collect()).unwrap_or_default();
+    match review_for(&store, &id, q.get("team_id").map(String::as_str), &more, Some(&actor)) {
         Ok(j) => AxJson(j).into_response(),
         Err(e) => refusal(e),
     }

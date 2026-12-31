@@ -1,0 +1,102 @@
+{
+ "data": {
+  "issueLabels": {
+   "nodes": [
+    {
+     "id": "w-bug",
+     "name": "Bug",
+     "color": "#EB5757",
+     "description": "Something is broken",
+     "isGroup": false,
+     "groupType": null,
+     "archivedAt": null,
+     "retiredBy": null,
+     "parent": null,
+     "inheritedFrom": null
+    },
+    {
+     "id": "w-chore",
+     "name": "Chore",
+     "color": "#5E6AD2",
+     "description": null,
+     "isGroup": false,
+     "groupType": null,
+     "archivedAt": null,
+     "retiredBy": null,
+     "parent": null,
+     "inheritedFrom": null
+    },
+    {
+     "id": "w-size",
+     "name": "Size",
+     "color": "#5E6AD2",
+     "description": null,
+     "isGroup": true,
+     "groupType": "singleSelect",
+     "archivedAt": null,
+     "retiredBy": null,
+     "parent": null,
+     "inheritedFrom": null
+    },
+    {
+     "id": "w-small",
+     "name": "Small",
+     "color": "#5E6AD2",
+     "description": null,
+     "isGroup": false,
+     "groupType": null,
+     "archivedAt": null,
+     "retiredBy": null,
+     "parent": {
+      "id": "w-size"
+     },
+     "inheritedFrom": null
+    },
+    {
+     "id": "w-large",
+     "name": "Large",
+     "color": "#5E6AD2",
+     "description": null,
+     "isGroup": false,
+     "groupType": null,
+     "archivedAt": null,
+     "retiredBy": null,
+     "parent": {
+      "id": "w-size"
+     },
+     "inheritedFrom": null
+    },
+    {
+     "id": "w-area",
+     "name": "Area",
+     "color": "#5E6AD2",
+     "description": null,
+     "isGroup": true,
+     "groupType": "multiSelect",
+     "archivedAt": null,
+     "retiredBy": null,
+     "parent": null,
+     "inheritedFrom": null
+    },
+    {
+     "id": "w-legacy",
+     "name": "Legacy",
+     "color": "#5E6AD2",
+     "description": null,
+     "isGroup": false,
+     "groupType": null,
+     "archivedAt": null,
+     "retiredBy": {
+      "id": "u-ada"
+     },
+     "parent": null,
+     "inheritedFrom": null
+    }
+   ],
+   "pageInfo": {
+    "hasNextPage": false,
+    "endCursor": null
+   }
+  }
+ }
+}

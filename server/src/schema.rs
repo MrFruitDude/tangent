@@ -295,6 +295,8 @@ pub static ISSUES: Entity = Entity {
         ro("sla_rule_id", Text),
         // The agent working on the issue while a person stays assignee (agent_apps/).
         w("delegate_id", Text),
+        // Or one of a person's own agents (agent_delegate.rs). At most one of the two is set.
+        w("delegate_agent_id", Text),
     ],
 };
 
@@ -1022,6 +1024,7 @@ pub const ADDED_COLUMNS: &[(&str, &str, &str)] = &[
     // Agent apps (agent_apps/).
     ("users", "agent", "TEXT"),
     ("issues", "delegate_id", "TEXT"),
+    ("issues", "delegate_agent_id", "TEXT"),
     // Which of a person's agents wrote it (agent_identity.rs).
     ("ops", "agent_id", "TEXT"),
     ("issues", "agent_id", "TEXT"),

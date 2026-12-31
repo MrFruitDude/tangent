@@ -14,7 +14,7 @@
 //!   `state` is bound to the browser that opened the start page (a short-lived HttpOnly cookie),
 //!   so a GitHub consent link sent to someone else cannot attach their account to the sender.
 
-use crate::auth::{AuthState, Email, error, internal, json_body, normalize_email, reply, signed_in};
+use crate::auth::{AuthState, Email, error, in_person, internal, json_body, normalize_email, reply, signed_in};
 use crate::schema::{self, Entity, Field, Kind};
 use crate::store::{Ctx, Mutation, MutationError, fail, hash_token, read_row, record};
 use axum::body::Bytes;
@@ -627,7 +627,7 @@ fn change_mail(server: &str, name: &str, to: &str, new_email: &str, code: &str, 
 
 /// `POST /api/account/email` `{email}`: start a change; mails a code to both addresses.
 pub async fn start_email(State(st): State<AuthState>, headers: HeaderMap, body: Bytes) -> Response {
-    let user = match signed_in(&st.store, &headers) {
+    let user = match in_person(&st.store, &headers) {
         Ok(u) => u,
         Err(r) => return r,
     };
@@ -702,7 +702,7 @@ pub async fn start_email(State(st): State<AuthState>, headers: HeaderMap, body: 
 /// the address changes (an op on the user, so every replica sees it) and pending sign-in
 /// codes for the old address stop working.
 pub async fn confirm_email(State(st): State<AuthState>, headers: HeaderMap, body: Bytes) -> Response {
-    let user = match signed_in(&st.store, &headers) {
+    let user = match in_person(&st.store, &headers) {
         Ok(u) => u,
         Err(r) => return r,
     };
@@ -771,7 +771,7 @@ pub async fn confirm_email(State(st): State<AuthState>, headers: HeaderMap, body
 
 /// `DELETE /api/account/email`: drop a pending change.
 pub async fn cancel_email(State(st): State<AuthState>, headers: HeaderMap) -> Response {
-    let user = match signed_in(&st.store, &headers) {
+    let user = match in_person(&st.store, &headers) {
         Ok(u) => u,
         Err(r) => return r,
     };
@@ -899,7 +899,7 @@ fn secure_flag(st: &AuthState) -> &'static str {
 /// names the account being connected, ties the connection to that browser, and links on to the
 /// GitHub page that asks them to allow it. GitHub sends them back to the callback below.
 pub async fn start_github(State(st): State<AuthState>, headers: HeaderMap) -> Response {
-    let user = match signed_in(&st.store, &headers) {
+    let user = match in_person(&st.store, &headers) {
         Ok(u) => u,
         Err(r) => return r,
     };
@@ -1182,7 +1182,7 @@ fn save_identity(st: &AuthState, headers: &HeaderMap, user: &str, new: &Linked<'
 
 /// `DELETE /api/account/identities/{id}`: unlink one of your own connected accounts.
 pub async fn unlink_identity(State(st): State<AuthState>, headers: HeaderMap, Path(id): Path<String>) -> Response {
-    let user = match signed_in(&st.store, &headers) {
+    let user = match in_person(&st.store, &headers) {
         Ok(u) => u,
         Err(r) => return r,
     };

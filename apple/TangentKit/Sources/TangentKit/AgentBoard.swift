@@ -248,6 +248,28 @@ public struct AgentSeen: Decodable, Hashable, Sendable, Identifiable {
     }
 }
 
+/// What each agent at work thinks or does right now, by `AgentIdentity.id`. The computers send this
+/// only while someone has the board open, and nobody saves it (server/src/agent_live.rs).
+public struct AgentLines: Decodable, Hashable, Sendable {
+    /// Asks for the next change after this one.
+    public var version: Int
+    public var lines: [String: AgentNow.Step]
+
+    enum CodingKeys: String, CodingKey { case version, lines }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        version = try c.decode(Int.self, forKey: .version)
+        // One this app can't read doesn't cost the others.
+        lines = try c.decode([String: Line].self, forKey: .lines).compactMapValues(\.step)
+    }
+
+    private struct Line: Decodable {
+        var step: AgentNow.Step?
+        init(from decoder: Decoder) throws { step = try? AgentNow.Step(from: decoder) }
+    }
+}
+
 /// The server predates the board.
 public struct AgentBoardUnsupported: Error {}
 
@@ -256,6 +278,12 @@ extension SyncEngine {
     public func agentBoard(_ filter: AgentFilter, idle: Int? = nil, closed: Int? = nil) async throws -> AgentBoard {
         let more = [idle.map { URLQueryItem(name: "idle", value: String($0)) }, closed.map { URLQueryItem(name: "closed", value: String($0)) }].compactMap { $0 }
         return try await board("/api/agent-board" + (workspace.query(filter) + more).asQuery)
+    }
+
+    /// What the agents at work are thinking or doing. With `after`, the answer comes when something
+    /// newer than that version is there, or after about 25 seconds.
+    public func agentLines(after: Int? = nil) async throws -> AgentLines {
+        try await board("/api/agent-board/now" + (after.map { "?after=\($0)" } ?? ""), wait: 45)
     }
 
     /// The agents by when they were last active, latest first: up to 200.
@@ -270,8 +298,9 @@ extension SyncEngine {
         _ = try await send(req)
     }
 
-    private func board<T: Decodable>(_ path: String) async throws -> T {
-        guard let req = request(path) else { throw SyncError.badResponse(0) }
+    private func board<T: Decodable>(_ path: String, wait: TimeInterval? = nil) async throws -> T {
+        guard var req = request(path) else { throw SyncError.badResponse(0) }
+        if let wait { req.timeoutInterval = wait }
         do {
             return try JSONDecoder().decode(T.self, from: try await send(req))
         } catch SyncError.badResponse(404) {

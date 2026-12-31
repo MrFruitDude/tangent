@@ -1,6 +1,6 @@
 //! AI-21: the server operator's provider (`TANGENT_AI_*`) is the self-hosted "platform billing".
 //! A workspace connection takes over its model family; switching it off goes back to the server
-//! default. Its own test binary, since it sets process environment variables.
+//! default. Its test runs in a process of its own, since it sets environment variables.
 
 use axum::Router;
 use axum::body::Body;
@@ -12,6 +12,9 @@ use tangent_server::auth::{self, AuthConfig, Mailer};
 use tangent_server::compat::Config;
 use tangent_server::{Store, router_full};
 use tower::ServiceExt;
+
+#[path = "shared/alone.rs"]
+mod alone;
 
 async fn mock() -> (String, Arc<Mutex<Vec<String>>>) {
     let keys = Arc::new(Mutex::new(vec![]));
@@ -45,8 +48,11 @@ async fn send(router: &Router, token: &str, method: &str, path: &str, body: Valu
 
 #[tokio::test]
 async fn switching_a_connection_off_returns_to_the_server_default() {
+    if alone::again(module_path!(), "switching_a_connection_off_returns_to_the_server_default") {
+        return;
+    }
     let (base, keys) = mock().await;
-    // SAFETY: this test binary has one test, so nothing reads the environment concurrently.
+    // SAFETY: this test has a process of its own, so nothing reads the environment concurrently.
     unsafe {
         std::env::set_var("TANGENT_AI_PROVIDER", "anthropic");
         std::env::set_var("TANGENT_AI_BASE_URL", &base);

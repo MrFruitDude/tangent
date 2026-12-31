@@ -18,7 +18,7 @@ const fn connection(operation: &'static str, parent: &'static str, field: &'stat
 }
 
 const COMMENT: &str = "id body createdAt user { id } parent { id }";
-const UPDATE: &str = "id body health createdAt user { id }";
+const UPDATE: &str = "id body health createdAt archivedAt user { id }";
 const HISTORY: &str = "id createdAt actor { id name } botActor { name userDisplayName type } descriptionUpdatedBy { name }
     actorId fromStateId toStateId fromAssigneeId toAssigneeId fromProjectId toProjectId
     fromTeamId toTeamId fromCycleId toCycleId fromParentId toParentId
@@ -38,11 +38,16 @@ pub(super) const TEMPLATES: Connection =
     connection("TeamTemplates", "team", "templates", 100, "id team { id } type name description icon content sortOrder hasFormFields templateData", &[]);
 pub(super) const MEMBERS: Connection = connection("TeamMembers", "team", "members", 100, "id", &[]);
 pub(super) const STATES: Connection = connection("TeamStates", "team", "states", 100, "id name type color description position", &[]);
-pub(super) const LABELS: Connection = connection("TeamLabels", "team", "labels", 100, "id name color isGroup parent { id }", &[]);
+pub(super) const LABELS: Connection = connection("TeamLabels", "team", "labels", 100, LABEL, &[]);
+/// A null team in a response may mean hidden access, so the source filters.
+pub(super) const WORKSPACE_LABELS: Connection = connection("WorkspaceLabels", "", "issueLabels", 100, LABEL, &[]);
+const LABEL: &str = "id name color description isGroup groupType archivedAt retiredBy { id } parent { id } inheritedFrom { id }";
+/// Project views name a status by its id; the importer keeps the status category.
+pub(super) const PROJECT_STATUSES: Connection = connection("ProjectStatuses", "", "projectStatuses", 100, "id name type", &[]);
 pub(super) const TEAMS: Connection = connection("Teams", "", "teams", 100, "id key name visibility parent { id } inheritWorkflowStatuses inheritIssueEstimation defaultIssueState { id } triageEnabled requirePriorityToLeaveTriage
     issueEstimationType issueEstimationAllowZero issueEstimationExtended
     cyclesEnabled timezone cycleDuration cycleCooldownTime cycleStartDay upcomingCycleCount cycleIssueAutoAssignStarted cycleIssueAutoAssignCompleted", &[]);
-pub(super) const USERS: Connection = connection("Users", "", "users", 100, "id name displayName email admin guest owner", &[]);
+pub(super) const USERS: Connection = connection("Users", "", "users", 100, "id name displayName email active app admin guest owner", &[]);
 const VIEW: &str = "id name description modelName shared team { id } filterData";
 pub(super) const TEAM_TABS: Connection = connection("TeamTabs", "", "customViews", 100, VIEW, &[]);
 pub(super) const PAGE_TABS: Connection = connection("PageTabs", "", "customViews", 100, VIEW, &[]);
@@ -83,7 +88,7 @@ pub(super) const PROJECTS: Connection = connection(
     "team",
     "projects",
     10,
-    "id name description state status { type } priority lead { id } startDate targetDate",
+    "id name description content archivedAt trashed state status { type } priority lead { id } startDate targetDate",
     &[
         connection("ProjectMilestones", "project", "projectMilestones", 10, "id name description targetDate", &[]),
         connection("ProjectUpdates", "project", "projectUpdates", 5, UPDATE, &[connection("ProjectUpdateComments", "projectUpdate", "comments", 5, COMMENT, &[])]),
@@ -95,7 +100,7 @@ pub(super) const INITIATIVES: Connection = connection(
     "",
     "initiatives",
     10,
-    "id name description status priority owner { id } targetDate targetDateResolution visibility leadTeam { id visibility }",
+    "id name description content archivedAt trashed status priority owner { id } targetDate targetDateResolution visibility leadTeam { id visibility }",
     &[
         connection("InitiativeProjects", "initiative", "projects", 10, "id", &[]),
         connection("InitiativeUpdates", "initiative", "initiativeUpdates", 5, UPDATE, &[connection("InitiativeUpdateComments", "initiativeUpdate", "comments", 5, COMMENT, &[])]),
@@ -107,7 +112,8 @@ pub(super) const DOCUMENTS: Connection = connection(
     "",
     "documents",
     20,
-    "id title content documentContentId personalUser { id } project { id } initiative { id }",
+    "id title content documentContentId archivedAt trashed isWorkspaceLevel personalUser { id } parentDocument { id }
+    project { id } initiative { id } issue { id } team { id } cycle { id team { id } } release { id }",
     &[connection("DocumentComments", "document", "comments", 5, COMMENT, &[])],
 );
 
@@ -121,14 +127,17 @@ impl Connection {
             "PrivateProjectTabs" => r#", filter: { team: { null: false }, hasFacet: true, shared: { eq: false }, modelName: { eq: "Project" } }"#,
             "TeamTabs" => r#", filter: { team: { null: false }, hasFacet: true, shared: { eq: true }, modelName: { in: ["Issue", "Project"] } }"#,
             "PageTabs" => r#", filter: { team: { null: true }, hasFacet: true, shared: { eq: true }, modelName: { in: ["Issue", "Project"] } }"#,
-            "Views" => r#", filter: { team: { null: false }, hasFacet: false, shared: { eq: true }, modelName: { in: ["Issue", "Project"] } }"#,
+            // Shared views of any kind: one Tangent has no view for is counted, not dropped here.
+            "Views" => ", filter: { team: { null: false }, hasFacet: false, shared: { eq: true } }",
             "PrivateViews" => r#", filter: { team: { null: false }, hasFacet: false, shared: { eq: false }, modelName: { eq: "Issue" } }"#,
             "PrivateWorkspaceViews" => r#", filter: { team: { null: true }, hasFacet: false, shared: { eq: false }, modelName: { eq: "Issue" } }"#,
             "PrivateTeamProjectViews" => r#", filter: { team: { null: false }, hasFacet: false, shared: { eq: false }, modelName: { eq: "Project" } }"#,
             "PrivateInitiativeViews" => r#", filter: { team: { null: true }, hasFacet: false, shared: { eq: false }, modelName: { eq: "Initiative" } }"#,
             "PrivateProjectViews" => r#", filter: { team: { null: true }, hasFacet: false, shared: { eq: false }, modelName: { eq: "Project" } }"#,
-            "WorkspaceViews" => r#", filter: { team: { null: true }, hasFacet: false, shared: { eq: true }, modelName: { in: ["Issue", "Project", "Initiative"] } }"#,
-            "Cycles" => ", includeArchived: true",
+            "WorkspaceViews" => ", filter: { team: { null: true }, hasFacet: false, shared: { eq: true } }",
+            // Lists leave archived rows out unless asked. A deleted row never comes back this way.
+            "Cycles" | "Projects" | "ProjectMilestones" | "ProjectUpdates" | "Initiatives" | "InitiativeProjects" | "InitiativeUpdates" | "Documents" | "TeamLabels" | "ProjectStatuses" => ", includeArchived: true",
+            "WorkspaceLabels" => ", filter: { team: { null: true } }, includeArchived: true",
             "Users" => ", includeDisabled: true",
             "InitiativeComments" => ", filter: { initiative: { id: { eq: $id } } }",
             _ => "",
@@ -240,7 +249,7 @@ mod tests {
                 walk(child);
             }
         }
-        for c in [TEAMS, USERS, ISSUES, CYCLES, PROJECTS, INITIATIVES, DISCUSSION, DOCUMENTS, TEAM_TABS, PAGE_TABS, PRIVATE_ISSUE_TABS, PRIVATE_PROJECT_TABS, VIEWS, WORKSPACE_VIEWS, PRIVATE_VIEWS, PRIVATE_WORKSPACE_VIEWS, PRIVATE_PROJECT_VIEWS, PRIVATE_TEAM_PROJECT_VIEWS, PRIVATE_INITIATIVE_VIEWS, TEMPLATES, STATES, MEMBERS, LABELS] {
+        for c in [TEAMS, USERS, ISSUES, CYCLES, PROJECTS, INITIATIVES, DISCUSSION, DOCUMENTS, TEAM_TABS, PAGE_TABS, PRIVATE_ISSUE_TABS, PRIVATE_PROJECT_TABS, VIEWS, WORKSPACE_VIEWS, PRIVATE_VIEWS, PRIVATE_WORKSPACE_VIEWS, PRIVATE_PROJECT_VIEWS, PRIVATE_TEAM_PROJECT_VIEWS, PRIVATE_INITIATIVE_VIEWS, TEMPLATES, STATES, MEMBERS, LABELS, WORKSPACE_LABELS, PROJECT_STATUSES] {
             walk(&c);
         }
         check(super::super::DOCUMENT_HISTORY);

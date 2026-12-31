@@ -256,8 +256,14 @@ impl Store {
         if let Some(key) = key {
             crate::security::encryption::apply_key(&conn, key)?;
         }
+        Self::migrate(&mut conn)?;
+        Ok(Self::over(conn, path, key))
+    }
+
+    /// Bring a database, new or from any earlier version, to the current schema.
+    fn migrate(conn: &mut Connection) -> anyhow::Result<()> {
         conn.execute_batch(schema::MIGRATIONS)?;
-        let link_sources_new = external_links::source_column_is_new(&conn)?;
+        let link_sources_new = external_links::source_column_is_new(conn)?;
         let priority_rank_new: bool = conn.query_row("SELECT COUNT(*) = 0 FROM pragma_table_info('issues') WHERE name = 'priority_sort_order'", [], |r| r.get(0))?;
         // Columns added after v1 shipped: add them to databases created before.
         for (table, column, decl) in schema::ADDED_COLUMNS {
@@ -266,25 +272,25 @@ impl Store {
                 conn.execute_batch(&format!("ALTER TABLE {table} ADD COLUMN {column} {decl}"))?;
             }
         }
-        crate::initiatives::migrate(&conn)?;
-        crate::customers::migrate(&conn)?;
-        crate::asks::migrate(&conn)?;
-        project_taxonomy::migrate(&conn)?;
-        crate::documents::migrate(&conn)?;
-        crate::teams::migrate(&conn)?;
-        crate::team_home::migrate(&conn)?;
-        crate::doc_collab::migrate(&conn)?;
-        crate::notify_delivery::migrate(&conn)?;
-        project_templates::migrate(&conn)?;
-        rules::migrate(&conn)?;
-        crate::releases::migrate(&conn)?;
-        crate::ai_writing::migrate(&conn)?;
-        crate::reviews::migrate(&conn)?;
+        crate::initiatives::migrate(conn)?;
+        crate::customers::migrate(conn)?;
+        crate::asks::migrate(conn)?;
+        project_taxonomy::migrate(conn)?;
+        crate::documents::migrate(conn)?;
+        crate::teams::migrate(conn)?;
+        crate::team_home::migrate(conn)?;
+        crate::doc_collab::migrate(conn)?;
+        crate::notify_delivery::migrate(conn)?;
+        project_templates::migrate(conn)?;
+        rules::migrate(conn)?;
+        crate::releases::migrate(conn)?;
+        crate::ai_writing::migrate(conn)?;
+        crate::reviews::migrate(conn)?;
         if priority_rank_new {
             // Existing issues keep their relative order in priority-ordered views.
             conn.execute_batch("UPDATE issues SET priority_sort_order = sort_order")?;
         }
-        crate::targets::migrate_comments(&mut conn)?;
+        crate::targets::migrate_comments(conn)?;
         conn.execute_batch(
             "CREATE INDEX IF NOT EXISTS issues_cycle ON issues(cycle_id);
              CREATE INDEX IF NOT EXISTS issues_project ON issues(project_id);
@@ -304,63 +310,63 @@ impl Store {
              CREATE INDEX IF NOT EXISTS issues_snoozed ON issues(snoozed_until) WHERE snoozed_until IS NOT NULL;",
         )?;
         conn.execute_batch(triage::LEAVE_TRIAGE_TRIGGER)?;
-        crate::compat::db::migrate(&conn)?;
-        crate::auth::migrate(&conn)?;
-        crate::teams::migrate_member_count(&conn)?;
-        crate::account::migrate(&conn)?;
-        crate::audit::migrate(&conn)?;
-        crate::exports::migrate(&conn)?;
-        crate::members::migrate(&conn)?;
-        crate::calendar::migrate(&conn)?;
-        crate::cycles::migrate(&conn)?;
-        external_links::migrate(&conn)?;
-        crate::connections::migrate(&conn)?;
-        crate::github_app::migrate(&conn)?;
-        crate::github_issues::migrate(&conn)?;
-        crate::codehost_out::ensure(&conn)?;
-        crate::ai::migrate(&conn)?;
-        crate::triage_ai::migrate(&conn)?;
-        crate::captions::migrate(&conn)?;
-        crate::thread_summaries::migrate(&conn)?;
-        crate::agent::migrate(&conn)?;
-        crate::agent_apps::migrate(&conn)?;
-        crate::agent_identity::migrate(&conn)?;
-        crate::agent::local::migrate(&conn)?;
-        crate::agent_teams::migrate(&conn)?;
-        crate::agent_live::migrate(&conn)?;
-        crate::agent_activity::migrate(&conn)?;
-        crate::home::migrate(&conn)?;
-        crate::agent_instructions::migrate(&conn)?;
-        crate::agent_review::migrate(&conn)?;
-        crate::mcp_auth::migrate(&conn)?;
-        crate::automations::migrate(&conn)?;
-        crate::chat::migrate(&conn)?;
-        crate::chat::teams::migrate(&conn)?;
-        crate::support::migrate(&conn)?;
-        crate::monitoring::migrate(&conn)?;
-        crate::jira_sync::migrate(&conn)?;
-        crate::project_page::migrate(&conn)?;
-        lifecycle::migrate(&conn)?;
-        recurring::migrate(&conn)?;
-        crate::comments::migrate(&conn)?;
-        crate::imports::migrate(&conn)?;
-        crate::workspace::migrate(&conn)?;
-        crate::security::migrate(&conn)?;
-        crate::identity::migrate(&conn)?;
-        crate::launch::migrate(&conn)?;
-        crate::pulse::migrate(&conn)?;
-        crate::dashboards::migrate(&conn)?;
-        crate::analytics_feed::migrate(&conn)?;
-        crate::access::backfill_op_scopes(&conn)?;
-        crate::alerts::tracking::backfill(&conn)?;
+        crate::compat::db::migrate(conn)?;
+        crate::auth::migrate(conn)?;
+        crate::teams::migrate_member_count(conn)?;
+        crate::account::migrate(conn)?;
+        crate::audit::migrate(conn)?;
+        crate::exports::migrate(conn)?;
+        crate::members::migrate(conn)?;
+        crate::calendar::migrate(conn)?;
+        crate::cycles::migrate(conn)?;
+        external_links::migrate(conn)?;
+        crate::connections::migrate(conn)?;
+        crate::github_app::migrate(conn)?;
+        crate::github_issues::migrate(conn)?;
+        crate::codehost_out::ensure(conn)?;
+        crate::ai::migrate(conn)?;
+        crate::triage_ai::migrate(conn)?;
+        crate::captions::migrate(conn)?;
+        crate::thread_summaries::migrate(conn)?;
+        crate::agent::migrate(conn)?;
+        crate::agent_apps::migrate(conn)?;
+        crate::agent_identity::migrate(conn)?;
+        crate::agent::local::migrate(conn)?;
+        crate::agent_teams::migrate(conn)?;
+        crate::agent_live::migrate(conn)?;
+        crate::agent_activity::migrate(conn)?;
+        crate::home::migrate(conn)?;
+        crate::agent_instructions::migrate(conn)?;
+        crate::agent_review::migrate(conn)?;
+        crate::mcp_auth::migrate(conn)?;
+        crate::automations::migrate(conn)?;
+        crate::chat::migrate(conn)?;
+        crate::chat::teams::migrate(conn)?;
+        crate::support::migrate(conn)?;
+        crate::monitoring::migrate(conn)?;
+        crate::jira_sync::migrate(conn)?;
+        crate::project_page::migrate(conn)?;
+        lifecycle::migrate(conn)?;
+        recurring::migrate(conn)?;
+        crate::comments::migrate(conn)?;
+        crate::imports::migrate(conn)?;
+        crate::workspace::migrate(conn)?;
+        crate::security::migrate(conn)?;
+        crate::identity::migrate(conn)?;
+        crate::launch::migrate(conn)?;
+        crate::pulse::migrate(conn)?;
+        crate::dashboards::migrate(conn)?;
+        crate::analytics_feed::migrate(conn)?;
+        crate::access::backfill_op_scopes(conn)?;
+        crate::alerts::tracking::backfill(conn)?;
         // One-time upgrades: later writes already carry the right scope.
-        if first_run_of(&conn, "rescope_relation_ops")? {
-            relations::rescope_relation_ops(&conn)?;
+        if first_run_of(conn, "rescope_relation_ops")? {
+            relations::rescope_relation_ops(conn)?;
         }
-        if first_run_of(&conn, "rescope_page_default_ops")? {
-            crate::saved_views::rescope_default_ops(&conn)?;
+        if first_run_of(conn, "rescope_page_default_ops")? {
+            crate::saved_views::rescope_default_ops(conn)?;
         }
-        let label_usage_is_new = labels::migrate(&conn)?;
+        let label_usage_is_new = labels::migrate(conn)?;
         {
             // Every team has its locked Duplicate status (older databases get one now).
             let tx = conn.transaction()?;
@@ -374,10 +380,18 @@ impl Store {
             external_links::backfill(&tx, &mut ctx, link_sources_new)?;
             templates::backfill_sources(&tx, &mut ctx)?;
             triage::backfill(&tx, &mut ctx)?;
+            if first_run_of(&tx, "number_unnamed_agents")? {
+                crate::agent_identity::backfill(&tx, &mut ctx)?;
+            }
             lifecycle::backfill_auto_archive(&tx, &mut ctx)?;
             archive::migrate(&tx)?;
             tx.commit()?;
         }
+        Ok(())
+    }
+
+    /// A store over a migrated connection.
+    fn over(conn: Connection, path: &str, key: Option<&str>) -> Self {
         let (events, _) = broadcast::channel(1024);
         // Uploaded files live next to the database: `tangent.db` -> `tangent-files/`.
         let files_dir = (path != ":memory:").then(|| {
@@ -385,11 +399,11 @@ impl Store {
             let stem = p.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_else(|| "tangent".into());
             p.with_file_name(format!("{stem}-files"))
         });
-        Ok(Self { conn: Mutex::new(conn), events, work_changed: tokio::sync::watch::channel(()).0, live: Default::default(), clock: AtomicI64::new(0), files_dir: Mutex::new(files_dir), max_upload: AtomicUsize::new(DEFAULT_MAX_UPLOAD), allow_private_outbound: AtomicBool::new(crate::outbound::private_allowed_by_env()),
+        Self { conn: Mutex::new(conn), events, work_changed: tokio::sync::watch::channel(()).0, live: Default::default(), clock: AtomicI64::new(0), files_dir: Mutex::new(files_dir), max_upload: AtomicUsize::new(DEFAULT_MAX_UPLOAD), allow_private_outbound: AtomicBool::new(crate::outbound::private_allowed_by_env()),
             github_api: Mutex::new(None),
             trusted_proxies: Default::default(),
             file_key: Mutex::new(key.map(crate::security::encryption::file_key)),
-        })
+        }
     }
 
     /// The store's "now" in epoch ms: the system clock unless a test fixed it.
@@ -465,8 +479,26 @@ impl Store {
         *self.file_key.lock().unwrap_or_else(|e| e.into_inner()) = key;
     }
 
+    /// An empty database in memory, for tests. Migrating one takes hundreds of statements, so a
+    /// process does it once and hands out copies.
     pub fn open_memory() -> anyhow::Result<Self> {
-        Self::open(":memory:")
+        static EMPTY: Mutex<Option<Connection>> = Mutex::new(None);
+        let mut conn = Connection::open_in_memory()?;
+        {
+            let mut empty = EMPTY.lock().unwrap_or_else(|e| e.into_inner());
+            let empty = match &mut *empty {
+                Some(ready) => ready,
+                none => {
+                    let mut first = Connection::open_in_memory()?;
+                    Self::migrate(&mut first)?;
+                    none.insert(first)
+                }
+            };
+            rusqlite::backup::Backup::new(empty, &mut conn)?.step(-1)?;
+        }
+        // A setting of the connection, not of the database (`schema::MIGRATIONS`).
+        conn.execute_batch("PRAGMA foreign_keys = ON")?;
+        Ok(Self::over(conn, ":memory:", None))
     }
 
     fn lock(&self) -> std::sync::MutexGuard<'_, Connection> {
@@ -1159,6 +1191,9 @@ fn apply_one(tx: &Transaction<'_>, ctx: &mut Ctx<'_>, m: &Mutation) -> Result<()
     crate::thread_summaries::before_write(tx, ctx, m, entity, &data)?;
     rules::before_write(tx, ctx, m, entity, &mut data)?;
     crate::agent_apps::before_write(tx, ctx, m, entity, &mut data)?;
+    if entity.name == "issues" {
+        crate::agent_delegate::before_write(tx, ctx, m, &mut data)?;
+    }
     if entity.name == "issues" && m.kind == "update" {
         lifecycle::clear_outside_assignee(tx, m, &mut data)?;
     }
@@ -2126,4 +2161,23 @@ fn apply_state_timestamps(tx: &Transaction<'_>, ctx: &Ctx<'_>, state_id: &str, d
 pub(crate) fn first_run_of(conn: &Connection, name: &str) -> rusqlite::Result<bool> {
     conn.execute("CREATE TABLE IF NOT EXISTS applied_upgrades (name TEXT PRIMARY KEY, applied_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)", [])?;
     Ok(conn.execute("INSERT OR IGNORE INTO applied_upgrades (name) VALUES (?1)", [name])? == 1)
+}
+
+#[cfg(test)]
+mod memory_tests {
+    use super::*;
+
+    /// `open_memory` hands out copies: each has to be what opening a new database gives, and its own.
+    #[test]
+    fn a_copied_database_is_a_new_one() {
+        let schema = |s: &Store| -> Vec<(String, String)> {
+            s.with_conn(|c| c.prepare("SELECT type || ' ' || name, COALESCE(sql, '') FROM sqlite_master ORDER BY 1").unwrap().query_map([], |r| Ok((r.get(0)?, r.get(1)?))).unwrap().map(Result::unwrap).collect())
+        };
+        let on = |s: &Store| s.with_conn(|c| c.query_row("PRAGMA foreign_keys", [], |r| r.get::<_, i64>(0)).unwrap());
+        let (a, b, new) = (Store::open_memory().unwrap(), Store::open_memory().unwrap(), Store::open(":memory:").unwrap());
+        assert_eq!(schema(&a), schema(&new));
+        assert_eq!((on(&a), on(&new)), (1, 1));
+        a.create_user("Ada", None, "#111").unwrap();
+        assert_eq!((a.user_count(), b.user_count(), Store::open_memory().unwrap().user_count()), (1, 0, 0));
+    }
 }

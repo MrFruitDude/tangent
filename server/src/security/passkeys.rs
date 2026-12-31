@@ -25,7 +25,7 @@
 
 use super::webauthn::{self, RelyingParty, b64, unb64};
 use crate::auth::pages::{DONE, escape, page_with_script};
-use crate::auth::{AuthState, connect_url, error, insert_token, internal, json_body, reply, secret, signed_in};
+use crate::auth::{AuthState, connect_url, error, in_person, insert_token, internal, json_body, reply, secret, signed_in};
 use crate::schema;
 use crate::store::{hash_token, read_row};
 use axum::Router;
@@ -130,7 +130,7 @@ fn registrant(st: &AuthState, headers: &HeaderMap, input: &Map<String, Json>) ->
             Err(e) => Err(internal(e)),
         };
     }
-    signed_in(&st.store, headers)
+    in_person(&st.store, headers)
 }
 
 fn passkey_json(r: &rusqlite::Row<'_>) -> rusqlite::Result<Json> {
@@ -276,7 +276,7 @@ async fn register_finish(State(st): State<AuthState>, headers: HeaderMap, body: 
 
 /// `PATCH /api/passkeys/{id}` `{name}`
 async fn rename(State(st): State<AuthState>, headers: HeaderMap, Path(id): Path<String>, body: Bytes) -> Response {
-    let user = match signed_in(&st.store, &headers) {
+    let user = match in_person(&st.store, &headers) {
         Ok(u) => u,
         Err(r) => return r,
     };
@@ -296,7 +296,7 @@ async fn rename(State(st): State<AuthState>, headers: HeaderMap, Path(id): Path<
 
 /// `DELETE /api/passkeys/{id}`
 async fn remove(State(st): State<AuthState>, headers: HeaderMap, Path(id): Path<String>) -> Response {
-    let user = match signed_in(&st.store, &headers) {
+    let user = match in_person(&st.store, &headers) {
         Ok(u) => u,
         Err(r) => return r,
     };
@@ -322,7 +322,7 @@ async fn remove(State(st): State<AuthState>, headers: HeaderMap, Path(id): Path<
 /// `POST /api/passkeys/register/link` → `{url, expires_at}`: a one-time page to add a passkey
 /// in the browser.
 async fn register_link(State(st): State<AuthState>, headers: HeaderMap) -> Response {
-    let user = match signed_in(&st.store, &headers) {
+    let user = match in_person(&st.store, &headers) {
         Ok(u) => u,
         Err(r) => return r,
     };

@@ -520,6 +520,23 @@ async fn mentions_start_sessions_and_replies_and_stop_requests_prompt_the_agent(
     assert_eq!(ev["action"], "created");
     let bad: serde_json::Map<String, Value> = serde_json::from_value(json!({"issue": "TNG-2", "delegate": "Nobody"})).unwrap();
     assert!(tangent_server::mcp::call_as(&a.store, &a.mia, "http://tangent.test", "mcp", "update_issue", &bad).unwrap_err().contains("no installed agent"));
+    // One of Mia's own agents takes the issue over (agent_delegate.rs): Coder's session is
+    // dismissed as when its delegation is removed, and nothing starts for the new one.
+    a.store
+        .with_conn(|c| c.execute("INSERT INTO agent_identities (id, owner_id, name, color, introduced, created_at, updated_at) VALUES ('harbor', ?1, 'Harbor', '#7BC47F', 1, '2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z')", [&a.mia]))
+        .unwrap();
+    let held = || a.store.with_conn(|c| c.query_row("SELECT delegate_id, delegate_agent_id FROM issues WHERE id = ?1", [&fresh], |r| Ok((r.get::<_, Option<String>>(0)?, r.get::<_, Option<String>>(1)?)))).unwrap();
+    let update = |data: Value| a.store.mutate(&a.mia, None, &[m("issues", &fresh, "update", data)]);
+    let sessions = a.sessions_on(&fresh).len();
+    update(json!({"delegate_agent_id": "harbor"})).unwrap();
+    assert_eq!(held(), (None, Some("harbor".into())));
+    assert_eq!(a.sessions_on(&fresh).len(), sessions);
+    assert!(a.sessions_on(&fresh).iter().all(|s| s["dismissed_at"].is_string()));
+    // Back to the installed agent, from an app that knows only that kind: a new session starts.
+    update(json!({"delegate_id": coder})).unwrap();
+    assert_eq!(held(), (Some(coder.clone()), None));
+    assert_eq!(a.sessions_on(&fresh).len(), sessions + 1);
+    assert!(update(json!({"delegate_id": coder, "delegate_agent_id": "harbor"})).unwrap_err().message.contains("one delegate"));
     let _ = (&a.sec, &a.pia, &a.adam, &a.owner);
 }
 
@@ -2250,7 +2267,7 @@ else:
 
 /// Real coding agents on one task, through the signed-in CLI on this computer. Costs a few model
 /// calls for each agent, so it only runs when asked for:
-/// `TANGENT_LIVE_HARNESS=codex TANGENT_LIVE_AGENTS=4 cargo test --test agent_apps live_agents -- --ignored --nocapture`
+/// `TANGENT_LIVE_HARNESS=codex TANGENT_LIVE_AGENTS=4 cargo test --test all agent_apps::live_agents -- --ignored --nocapture`
 /// `claude,codex` runs both. With `TANGENT_LIVE_ANSWER_AFTER=75` the lead has to ask a person who takes that
 /// many seconds, so the agents end their turns and are woken.
 #[cfg(unix)]

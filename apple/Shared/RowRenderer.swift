@@ -16,6 +16,8 @@ struct IssueRowModel: Equatable {
     var assigneeColor: String?
     /// Their uploaded picture (PREF-14), drawn instead of the initials once loaded.
     var assigneeAvatar: String?
+    /// The agent it is delegated to, drawn beside the assignee.
+    var delegate: Author?
     var date: String
     var updated: String
     var due: String?
@@ -55,7 +57,7 @@ struct IssueRowModel: Equatable {
     static func == (a: IssueRowModel, b: IssueRowModel) -> Bool {
         a.id == b.id && a.identifier == b.identifier && a.title == b.title && a.stateType == b.stateType
             && a.stateProgress == b.stateProgress && a.stateColor == b.stateColor && a.priority == b.priority
-            && a.labels.map(\.name) == b.labels.map(\.name) && a.labels.map(\.tip) == b.labels.map(\.tip) && a.assigneeInitials == b.assigneeInitials && a.assigneeAvatar == b.assigneeAvatar && a.date == b.date
+            && a.labels.map(\.name) == b.labels.map(\.name) && a.labels.map(\.tip) == b.labels.map(\.tip) && a.assigneeInitials == b.assigneeInitials && a.assigneeAvatar == b.assigneeAvatar && a.delegate == b.delegate && a.date == b.date
             && a.updated == b.updated && a.due == b.due && a.overdue == b.overdue && a.estimate == b.estimate
             && a.dueTone == b.dueTone && a.dueTooltip == b.dueTooltip && a.estimateText == b.estimateText
             && a.slaStatus == b.slaStatus && a.slaText == b.slaText && a.slaElapsed == b.slaElapsed
@@ -80,6 +82,7 @@ struct IssueRowModel: Equatable {
         assigneeInitials = assignee?.initials
         assigneeColor = assignee?.color
         assigneeAvatar = assignee?.avatarUrl
+        delegate = ws.delegate(of: issue)
         date = DateText.short(issue.createdAt)
         updated = DateText.short(issue.updatedAt)
         if let d = issue.dueDate, let day = RelativeDate.dayFormatter.date(from: String(d.prefix(10))) {
@@ -333,7 +336,14 @@ enum RowRenderer {
         if f.assignee {
             property?(.assignee, CGRect(x: right - 21, y: midY - 18, width: 25, height: 36))
             drawAssignee(ctx, in: CGRect(x: right - 17, y: midY - 8.5, width: 17, height: 17), model: model, palette: p)
-            right -= 17 + 10
+            right -= 17
+            if let agent = model.delegate {
+                let face = CGRect(x: right - 4 - 17, y: midY - 8.5, width: 17, height: 17)
+                IconDrawing.agent(ctx, in: face, color: agent.color, look: agent.avatar)
+                labelTips.append((face, "Delegated to \(agent.signature)"))
+                right -= 4 + 17
+            }
+            right -= 10
         }
         if f.estimate, let text = model.estimateText {
             let w = TextDrawing.width(text, font: chipFont)
@@ -472,7 +482,12 @@ enum RowRenderer {
         x += 16 + 12
         var right = bounds.maxX - 16
         drawAssignee(ctx, in: CGRect(x: right - 20, y: midY - 10, width: 20, height: 20), model: model, palette: p)
-        right -= 20 + 10
+        right -= 20
+        if let agent = model.delegate {
+            IconDrawing.agent(ctx, in: CGRect(x: right - 5 - 20, y: midY - 10, width: 20, height: 20), color: agent.color, look: agent.avatar)
+            right -= 5 + 20
+        }
+        right -= 10
         if !model.labels.isEmpty {
             let shown = model.labels.prefix(3)
             for (i, label) in shown.enumerated().reversed() {

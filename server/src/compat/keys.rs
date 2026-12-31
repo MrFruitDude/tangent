@@ -11,6 +11,8 @@
 //! - Members list and revoke their own keys; admins list every key in the workspace and revoke
 //!   any of them, or all at once. Whether non-admins may mint keys is the workspace permission
 //!   `create_api_keys`, which admins set (`members::PERMISSIONS`).
+//! - Only someone signed in makes keys and revokes them ([`in_person`]). A key can list its
+//!   person's keys and revoke itself, and no other.
 
 use super::{Caller, CompatState, Credential, authenticate};
 use crate::access::{Access, Resolver};
@@ -109,6 +111,11 @@ pub fn create(store: &Store, user: &str, label: &str, limits: &Limits) -> anyhow
     })?;
     let row = store.with_conn(|c| one(c, &id))?.unwrap_or(Value::Null);
     Ok((key, row))
+}
+
+/// Whether the token with this hash is a personal API key, limited or not.
+pub(crate) fn is_key(c: &Connection, hash: &str) -> rusqlite::Result<bool> {
+    c.query_row("SELECT EXISTS (SELECT 1 FROM tokens WHERE token_hash = ?1 AND label LIKE 'api-key:%')", [hash], |r| r.get(0))
 }
 
 /// The caller behind a personal API key or native token (`None` if unknown or inactive).
@@ -226,6 +233,19 @@ fn full_caller(st: &CompatState, headers: &HeaderMap) -> Result<Caller, Response
     authenticate(&st.store, headers).filter(Caller::is_full).ok_or_else(|| error(StatusCode::UNAUTHORIZED, "sign in with a Tangent token or API key"))
 }
 
+/// The hash of the token this request carries, sent bare or as `Bearer`, as `authenticate` reads it.
+fn asking(headers: &HeaderMap) -> String {
+    let raw = headers.get(axum::http::header::AUTHORIZATION).and_then(|v| v.to_str().ok()).unwrap_or_default().trim();
+    hash_token(raw.strip_prefix("Bearer ").or_else(|| raw.strip_prefix("bearer ")).unwrap_or(raw).trim())
+}
+
+/// `full_caller`, but no API key (`auth::in_person`, for these routes that also take a bare token).
+pub(super) fn in_person(st: &CompatState, headers: &HeaderMap) -> Result<Caller, Response> {
+    let c = full_caller(st, headers)?;
+    crate::auth::no_key(&st.store, &asking(headers))?;
+    Ok(c)
+}
+
 fn admin_caller(st: &CompatState, headers: &HeaderMap) -> Result<Caller, Response> {
     let c = full_caller(st, headers)?;
     let role = st.store.with_conn(|conn| crate::auth::role_of(conn, &c.user_id)).ok().flatten().unwrap_or_default();
@@ -269,15 +289,18 @@ pub async fn list_mine(State(st): State<CompatState>, headers: HeaderMap) -> Res
     }
 }
 
-/// `DELETE /api/api-keys/{id}`: revoke one of the caller's own keys.
+/// `DELETE /api/api-keys/{id}`: revoke one of the caller's own keys. A key may revoke itself only.
 pub async fn revoke_mine(State(st): State<CompatState>, headers: HeaderMap, Path(id): Path<String>) -> Response {
     let c = match full_caller(&st, &headers) {
         Ok(c) => c,
         Err(r) => return r,
     };
-    let owner: Option<String> = st.store.with_conn(|conn| conn.query_row("SELECT user_id FROM api_keys WHERE id = ?1", [&id], |r| r.get(0)).optional()).ok().flatten();
-    if owner.as_deref() != Some(c.user_id.as_str()) {
-        return error(StatusCode::NOT_FOUND, "no key with that id");
+    let key: Option<(String, String)> = st.store.with_conn(|conn| conn.query_row("SELECT user_id, token_hash FROM api_keys WHERE id = ?1", [&id], |r| Ok((r.get(0)?, r.get(1)?))).optional()).ok().flatten();
+    let Some((_, hash)) = key.filter(|(owner, _)| *owner == c.user_id) else { return error(StatusCode::NOT_FOUND, "no key with that id") };
+    if hash != asking(&headers)
+        && let Err(r) = in_person(&st, &headers)
+    {
+        return r;
     }
     match delete(&st, std::slice::from_ref(&id)) {
         Ok(_) => {
@@ -301,7 +324,7 @@ pub async fn list_all(State(st): State<CompatState>, headers: HeaderMap) -> Resp
 
 /// `DELETE /api/admin/api-keys/{id}`: revoke anyone's key (admins).
 pub async fn revoke_any(State(st): State<CompatState>, headers: HeaderMap, Path(id): Path<String>) -> Response {
-    let c = match admin_caller(&st, &headers) {
+    let c = match in_person(&st, &headers).and_then(|_| admin_caller(&st, &headers)) {
         Ok(c) => c,
         Err(r) => return r,
     };
@@ -317,9 +340,9 @@ pub async fn revoke_any(State(st): State<CompatState>, headers: HeaderMap, Path(
 }
 
 /// `POST /api/admin/api-keys/revoke-all` `{userId?}`: revoke every key in the workspace, or
-/// every key of one person (admins). The caller's own key, if they signed in with one, goes too.
+/// every key of one person (admins).
 pub async fn revoke_all(State(st): State<CompatState>, headers: HeaderMap, body: axum::body::Bytes) -> Response {
-    let c = match admin_caller(&st, &headers) {
+    let c = match in_person(&st, &headers).and_then(|_| admin_caller(&st, &headers)) {
         Ok(c) => c,
         Err(r) => return r,
     };

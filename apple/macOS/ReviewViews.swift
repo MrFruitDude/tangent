@@ -653,6 +653,12 @@ struct ReviewRowMenu: View {
         Button("Open review") { Task { await ReviewsUI.shared.openReview(pr, app) } }
         Button("Open on GitHub") { if let u = URL(string: pr.url) { NSWorkspace.shared.open(u) } }
         Button("Show details") { ReviewsUI.shared.selected = pr.id }
+        // Conflicts, requested changes or failing checks: a draft there with the whole task.
+        if let fix = PullRequestFix(pr), T3CodeLink.isInstalled {
+            Divider()
+            Button("Send to T3 Code") { if !T3CodeLink.send(fix) { ReviewsUI.shared.notice = "Couldn’t open T3 Code." } }
+            Divider()
+        }
         Menu("Snooze") {
             ForEach(SnoozeChoice.allCases, id: \.self) { c in Button(c.title) { app.workspace.snoozeReview(pr.id, c) } }
         }

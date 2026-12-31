@@ -49,8 +49,8 @@ pub struct Agent {
     pub runs: [Option<String>; 3],
     pub machine: Option<String>,
     pub teams: Vec<String>,
-    /// False for the stand-in of agents that never said who they are.
-    pub introduced: bool,
+    /// False for the stand-in that agents nobody can tell apart share.
+    pub one: bool,
     /// When its profile last changed. Empty for an installed agent.
     pub updated: String,
 }
@@ -137,9 +137,9 @@ pub fn period(pairs: &[(String, String)], now: i64) -> Result<(Option<i64>, Opti
 /// Every agent of the workspace, by `Agent::who`, with the teams `access` sees it in.
 pub fn roster(c: &Connection, access: &Access) -> rusqlite::Result<HashMap<String, Agent>> {
     let mut out = HashMap::new();
-    let mut q = c.prepare_cached("SELECT id, owner_id, name, harness, provider, model, machine, introduced, updated_at FROM agent_identities")?;
+    let mut q = c.prepare_cached(&format!("SELECT id, owner_id, name, harness, provider, model, machine, {}, updated_at FROM agent_identities", crate::agent_identity::ONE_AGENT))?;
     let own = q.query_map([], |r| {
-        Ok(Agent { who: r.get(0)?, installed: false, owner: r.get(1)?, name: r.get(2)?, runs: [r.get(3)?, r.get(4)?, r.get(5)?], machine: r.get(6)?, teams: vec![], introduced: r.get(7)?, updated: r.get(8)? })
+        Ok(Agent { who: r.get(0)?, installed: false, owner: r.get(1)?, name: r.get(2)?, runs: [r.get(3)?, r.get(4)?, r.get(5)?], machine: r.get(6)?, teams: vec![], one: r.get(7)?, updated: r.get(8)? })
     })?;
     for a in own {
         let a = a?;
@@ -147,7 +147,7 @@ pub fn roster(c: &Connection, access: &Access) -> rusqlite::Result<HashMap<Strin
     }
     let mut q = c.prepare_cached("SELECT id, json_extract(agent, '$.owner_id'), name FROM users WHERE agent IS NOT NULL")?;
     let installed = q.query_map([], |r| {
-        Ok(Agent { who: r.get(0)?, installed: true, owner: r.get(1)?, name: r.get(2)?, runs: [None, None, None], machine: None, teams: vec![], introduced: true, updated: String::new() })
+        Ok(Agent { who: r.get(0)?, installed: true, owner: r.get(1)?, name: r.get(2)?, runs: [None, None, None], machine: None, teams: vec![], one: true, updated: String::new() })
     })?;
     for a in installed {
         let a = a?;

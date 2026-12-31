@@ -36,7 +36,8 @@ pub enum Field {
     Estimate,
     Assignee,
     Creator,
-    /// The agent the issue is delegated to (`issues.delegate_id`, agent_apps/).
+    /// The agent the issue is delegated to: installed (`issues.delegate_id`, agent_apps/) or a
+    /// person's own (`issues.delegate_agent_id`, agent_delegate.rs).
     Delegate,
     Label,
     Team,
@@ -435,7 +436,7 @@ fn values_of(field: Field, issue: &Json, snap: &Snapshot) -> Vec<Option<String>>
         Field::Estimate => vec![issue.get("estimate").and_then(Json::as_i64).map(|v| v.to_string())],
         Field::Assignee => one("assignee_id"),
         Field::Creator => one("creator_id"),
-        Field::Delegate => one("delegate_id"),
+        Field::Delegate => vec![str_of(issue, "delegate_id").or_else(|| str_of(issue, crate::agent_delegate::FIELD)).map(str::to_string)],
         Field::Label => {
             let ids: Vec<Option<String>> =
                 issue.get("label_ids").and_then(Json::as_array).into_iter().flatten().filter_map(|v| v.as_str().map(|s| Some(s.to_string()))).collect();

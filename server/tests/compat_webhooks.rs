@@ -84,6 +84,36 @@ impl App {
 
 type Delivery = (axum::http::HeaderMap, Vec<u8>);
 
+/// Saying which of a person's own agents works on an issue is nobody else's event
+/// (`agent_delegate.rs`), and later events don't mention it.
+#[tokio::test]
+async fn delegating_to_ones_own_agent_sends_no_webhook() {
+    let a = app();
+    compat::webhooks::spawn(a.store.clone(), Arc::new(config()));
+    let (url, got) = receiver_with(|_| StatusCode::OK).await;
+    let id = a.issue("Quiet");
+    a.hook(&url, &["Issue"], None).await;
+    a.store
+        .with_conn(|c| c.execute("INSERT INTO agent_identities (id, owner_id, name, color, introduced, created_at, updated_at) VALUES ('harbor', ?1, 'Harbor', '#7BC47F', 1, '2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z')", [&a.admin]))
+        .unwrap();
+    a.mutate(&a.admin, "issues", &id, "update", json!({ "delegate_agent_id": "harbor" }));
+    a.mutate(&a.admin, "issues", &id, "update", json!({ "delegate_agent_id": null }));
+    a.mutate(&a.admin, "issues", &id, "update", json!({ "delegate_agent_id": "harbor", "title": "Loud" }));
+    // The issue's own creation may arrive too. Deliveries keep their order, so once the last change
+    // is here, the ones before it were not sent.
+    let updates = || got.payloads().into_iter().filter(|p| p["action"] == "update").collect::<Vec<_>>();
+    for _ in 0..200 {
+        if updates().iter().any(|p| p["data"]["title"] == "Loud") {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    let all = updates();
+    assert_eq!(all.len(), 1, "{all:?}");
+    assert_eq!((&all[0]["data"]["title"], &all[0]["updatedFrom"]["title"]), (&json!("Loud"), &json!("Quiet")));
+    assert!(!all[0].to_string().contains("harbor") && !all[0].to_string().contains("delegateAgent"), "{}", all[0]);
+}
+
 #[derive(Clone, Default)]
 struct Received(Arc<Mutex<Vec<Delivery>>>);
 

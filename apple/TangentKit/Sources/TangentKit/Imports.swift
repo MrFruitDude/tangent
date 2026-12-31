@@ -172,7 +172,10 @@ public struct ImportReview: Decodable, Sendable, Identifiable {
         public var cycles: Int
         public var views: Int
         public var templates: Int
-        enum CodingKeys: String, CodingKey { case name, key, issues, projects, cycles, views, templates }
+        /// The team an earlier import made of it, while that import is not undone.
+        public struct Earlier: Decodable, Sendable, Hashable { public let id, key, name: String }
+        public var earlierTeam: Earlier?
+        enum CodingKeys: String, CodingKey { case name, key, issues, projects, cycles, views, templates, earlierTeam = "earlier_team" }
         public init(from d: Decoder) throws {
             let c = try d.container(keyedBy: CodingKeys.self)
             name = try c.decodeIfPresent(String.self, forKey: .name)
@@ -182,6 +185,7 @@ public struct ImportReview: Decodable, Sendable, Identifiable {
             cycles = try c.decodeIfPresent(Int.self, forKey: .cycles) ?? 0
             views = try c.decodeIfPresent(Int.self, forKey: .views) ?? 0
             templates = try c.decodeIfPresent(Int.self, forKey: .templates) ?? 0
+            earlierTeam = try c.decodeIfPresent(Earlier.self, forKey: .earlierTeam)
         }
     }
     /// How a source person is brought in.
@@ -272,6 +276,39 @@ public struct ImportReview: Decodable, Sendable, Identifiable {
         static func statusCount(_ n: Int) -> String { n == 1 ? "1 status" : "\(n) statuses" }
     }
 
+    /// One kind of thing the source has: how many there are, how many come (or came), and why
+    /// the rest stays. Only Linear reports this.
+    public struct Coverage: Decodable, Sendable, Identifiable, Equatable {
+        public struct Reason: Decodable, Sendable, Hashable {
+            public let count: Int
+            public let reason: String
+        }
+        public let kind: String
+        public let found: Int
+        /// Brought in by this import: planned before the run, done after it.
+        public let new: Int
+        public let already: Int
+        public let leftOut: [Reason]
+        public var id: String { kind }
+        enum CodingKeys: String, CodingKey { case kind, found, coming, imported, already, leftOut = "left_out" }
+        public init(from d: Decoder) throws {
+            let c = try d.container(keyedBy: CodingKeys.self)
+            kind = try c.decode(String.self, forKey: .kind)
+            found = try c.decode(Int.self, forKey: .found)
+            new = try c.decodeIfPresent(Int.self, forKey: .imported) ?? c.decodeIfPresent(Int.self, forKey: .coming) ?? 0
+            already = try c.decodeIfPresent(Int.self, forKey: .already) ?? 0
+            leftOut = try c.decodeIfPresent([Reason].self, forKey: .leftOut) ?? []
+        }
+
+        /// "Documents".
+        public var title: String { kind.prefix(1).uppercased() + kind.dropFirst() }
+        /// "13 of 15", with what an earlier import brought counted as here.
+        public var share: String { "\(new + already) of \(found)" }
+    }
+    public let coverage: [Coverage]
+    /// The kinds of which something stays in the source.
+    public var incomplete: [Coverage] { coverage.filter { !$0.leftOut.isEmpty } }
+
     public let workflows: [Workflow]
     public var scheduledTeamIDs: [String] {
         summary.object?["scheduled_teams"]?.array?.compactMap(\.string) ?? []
@@ -328,7 +365,7 @@ public struct ImportReview: Decodable, Sendable, Identifiable {
 
     enum CodingKeys: String, CodingKey {
         case id, source, sourceName = "source_name", status, createdAt = "created_at", error, suggestedTeam = "suggested_team", moreTeams = "more_teams", teamId = "team_id", team, createdTeam = "created_team",
-             tabReview = "tab_review", counts, people, issues, workflows, warnings, summary, canUndo = "can_undo", undoUntil = "undo_until", undoneAt = "undone_at"
+             tabReview = "tab_review", coverage, counts, people, issues, workflows, warnings, summary, canUndo = "can_undo", undoUntil = "undo_until", undoneAt = "undone_at"
     }
 
     public init(from d: Decoder) throws {
@@ -342,6 +379,7 @@ public struct ImportReview: Decodable, Sendable, Identifiable {
         suggestedTeam = try c.decodeIfPresent(TeamRef.self, forKey: .suggestedTeam) ?? TeamRef()
         tabReview = try c.decodeIfPresent(TabReview.self, forKey: .tabReview)
         workflows = try c.decodeIfPresent([Workflow].self, forKey: .workflows) ?? []
+        coverage = try c.decodeIfPresent([Coverage].self, forKey: .coverage) ?? []
         moreTeams = try c.decodeIfPresent([MoreTeam].self, forKey: .moreTeams) ?? []
         teamId = try c.decodeIfPresent(String.self, forKey: .teamId)
         team = try c.decodeIfPresent(TeamRef.self, forKey: .team)
@@ -587,10 +625,54 @@ public struct ImportPlan: Sendable {
     public struct Destination: Sendable, Equatable {
         public var name: String
         public var key: String
+        /// The existing team it goes into. Without one it becomes a new team.
+        public var teamId: String?
+        public init(name: String, key: String, teamId: String? = nil) { self.name = name; self.key = key; self.teamId = teamId }
         var normalizedKey: String { key.trimmingCharacters(in: .whitespacesAndNewlines).uppercased() }
-        var body: JSON { ["name": .string(name.trimmingCharacters(in: .whitespacesAndNewlines)), "key": .string(normalizedKey)] }
+        var body: JSON {
+            if let teamId { return ["team_id": .string(teamId)] }
+            return ["new_team": ["name": .string(name.trimmingCharacters(in: .whitespacesAndNewlines)), "key": .string(normalizedKey)]]
+        }
     }
     public var extraDestinations: [String: Destination] = [:]
+
+    /// Add a further source team to the team an earlier import made of it, or to a new one.
+    public mutating func continueEarlier(_ source: String, _ on: Bool) {
+        guard let earlier = review?.moreTeams.first(where: { $0.key == source })?.earlierTeam else { return }
+        extraDestinations[source]?.teamId = on ? earlier.id : nil
+    }
+
+    /// The existing teams further source teams go into, by source key.
+    public var existingDestinations: [String: String] { extraDestinations.compactMapValues(\.teamId) }
+
+    // MARK: Invitations
+
+    /// The addresses that get an invitation: at most these, because only people named in what is
+    /// imported are invited.
+    public var invitations: Set<String> {
+        Set(mapping.values.filter { $0.action == "invite" }.compactMap { $0.email?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() }.filter { !$0.isEmpty })
+    }
+
+    /// People switched off by `inviteNobody`, so that switching back on restores the same choice.
+    private var uninvited: [String: ImportReview.Mapping] = [:]
+    public var canInviteAgain: Bool { !uninvited.isEmpty }
+
+    /// Nobody gets an invitation. Those people keep their names on what they wrote.
+    public mutating func inviteNobody() {
+        for (id, choice) in mapping where choice.action == "invite" {
+            uninvited[id] = choice
+            mapping[id] = .skip
+        }
+    }
+
+    public mutating func inviteAgain() {
+        for (id, choice) in uninvited where mapping[id]?.action == "skip" { mapping[id] = choice }
+        uninvited = [:]
+    }
+
+    public static func invitationLine(_ n: Int) -> String {
+        n == 0 ? "Nobody will be invited" : "Up to \(n) \(n == 1 ? "person" : "people") will be invited by email"
+    }
 
     /// Preserve original keys where possible, including those of teams later in the list.
     public mutating func suggestLinearDestinations(usedKeys: Set<String>) {
@@ -612,7 +694,9 @@ public struct ImportPlan: Sendable {
         newTeamKey = available(review.suggestedTeam.key ?? "")
         for team in review.moreTeams {
             guard let source = team.key else { continue }
-            extraDestinations[source] = Destination(name: team.name ?? source, key: available(source))
+            // An import that runs again goes on where the last one put this team.
+            extraDestinations[source] = team.earlierTeam.map { Destination(name: $0.name, key: $0.key, teamId: $0.id) }
+                ?? Destination(name: team.name ?? source, key: available(source))
         }
     }
 
@@ -674,6 +758,7 @@ public struct ImportPlan: Sendable {
             extraDestinations = [:]
             excluded = []
             mapping = [:]
+            uninvited = [:]
         }
         review = r
         for team in r.moreTeams {
@@ -712,7 +797,7 @@ public struct ImportPlan: Sendable {
         case .team:
             var used = teamKeys
             var destinations = teamId == nil ? [Destination(name: newTeamName, key: newTeamKey)] : []
-            destinations += review?.moreTeams.compactMap { team in team.key.flatMap { extraDestinations[$0] } } ?? []
+            destinations += review?.moreTeams.compactMap { team in team.key.flatMap { extraDestinations[$0] } }.filter { $0.teamId == nil } ?? []
             for destination in destinations {
                 let key = destination.normalizedKey
                 if destination.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return "Name the new team." }
@@ -720,7 +805,10 @@ public struct ImportPlan: Sendable {
                 if !used.insert(key).inserted { return "Another team uses \(key)." }
             }
             return nil
-        case .issues: return chosen.isEmpty ? "Choose at least one issue." : nil
+        case .issues:
+            // A second import may bring only what the first left out: documents, projects, labels.
+            let others = review?.coverage.contains { $0.kind != "issues" && $0.new > 0 } == true
+            return chosen.isEmpty && !others ? "Choose at least one issue." : nil
         case .people:
             for (pid, m) in mapping where m.action == "invite" && !(m.email ?? "").contains("@") {
                 return "Enter an email for \(review?.people.first { $0.id == pid }?.name ?? "everyone you invite")."
@@ -763,7 +851,7 @@ public struct ImportPlan: Sendable {
             body["tab_targets"] = .object(tabTargets.mapValues(JSON.string))
         }
         if !extraDestinations.isEmpty {
-            body["more_teams"] = .object(extraDestinations.mapValues { .object(["new_team": $0.body]) })
+            body["more_teams"] = .object(extraDestinations.mapValues(\.body))
         }
         var users: [String: JSON] = [:]
         for (pid, m) in mapping {
@@ -788,7 +876,7 @@ public struct ImportPlan: Sendable {
         if key == review?.suggestedTeam.key {
             return teamId == nil ? Destination(name: newTeamName, key: newTeamKey) : nil
         }
-        return extraDestinations[key]
+        return extraDestinations[key].flatMap { $0.teamId == nil ? $0 : nil }
     }
 
     public func linksParent(_ flow: ImportReview.Workflow) -> Bool {
@@ -837,10 +925,10 @@ public struct ImportPlan: Sendable {
         }
         let archived = issues.filter(archives).count
         if archived > 0 { lines.append("\(archived) straight to the archive") }
+        // Invitations have their own line and switch on this step.
         let members = mapping.values.filter { $0.action == "member" }.count
-        let invites = Set(mapping.values.filter { $0.action == "invite" }.compactMap(\.email)).count
         let outside = mapping.values.filter { $0.action == "skip" }.count
-        lines.append("\(members) matched to members, \(invites) invited, \(outside) kept as outside authors")
+        lines.append("\(members) matched to members, \(outside) kept as outside authors")
         if let r = review {
             for (k, word) in [("projects", "project"), ("cycles", "cycle"), ("documents", "document")] where r.count(k) > 0 {
                 lines.append(Self.count(r.count(k), word))
@@ -913,8 +1001,11 @@ public enum ImportsAPI {
     }
 
     /// The review again, marking what an earlier import into `teamId` brought in.
-    public static func review(_ c: ServerConfig, id: String, teamId: String?, session: URLSession = .shared) async throws -> ImportReview {
-        let q = teamId.map { "?team_id=\($0)" } ?? ""
+    /// `more`: the existing teams further source teams go into, by source key.
+    public static func review(_ c: ServerConfig, id: String, teamId: String?, more: [String: String] = [:], session: URLSession = .shared) async throws -> ImportReview {
+        var parts = teamId.map { ["team_id=\($0)"] } ?? []
+        if !more.isEmpty { parts.append("more_teams=" + more.sorted { $0.key < $1.key }.map { "\($0.key):\($0.value)" }.joined(separator: ",")) }
+        let q = parts.isEmpty ? "" : "?" + parts.joined(separator: "&")
         return try JSONDecoder().decode(ImportReview.self, from: try await Membership.send(c.url, "/api/imports/\(id)\(q)", method: "GET", body: nil, token: c.token, session: session))
     }
 

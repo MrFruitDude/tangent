@@ -571,7 +571,8 @@ extension Workspace {
         case .creator:
             return keyed("creator", none: "No creator", key: \.creatorId, title: userTitle, color: { self.users[$0]?.color }, order: userOrder)
         case .delegate:
-            return keyed("delegate", none: "No delegate", key: \.delegateId, title: userTitle, color: { self.users[$0]?.color }, order: userOrder)
+            let name = { (id: String) in self.agent(id)?.name ?? "A removed agent" }
+            return keyed("delegate", none: "No delegate", key: \.delegate, title: name, color: { self.agent($0)?.color }, order: { (name($0), $0) < (name($1), $1) })
         case .template:
             let name = { (id: String) in self.templates[id]?.name ?? "Deleted template" }
             return keyed("template", none: "No template", key: \.templateId, title: name, order: { (name($0), $0) < (name($1), $1) })

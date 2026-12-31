@@ -1,0 +1,146 @@
+{
+ "data": {
+  "team": {
+   "issues": {
+    "nodes": [
+     {
+      "id": "l-1",
+      "identifier": "LAB-1",
+      "number": 1,
+      "title": "Measure latency",
+      "description": "",
+      "priority": 0,
+      "estimate": null,
+      "dueDate": null,
+      "createdAt": "2026-10-01T10:00:00.000Z",
+      "updatedAt": "2026-11-20T10:00:00.000Z",
+      "archivedAt": null,
+      "url": "https://linear.app/harbor/issue/LAB-1",
+      "state": {
+       "id": "LAB-todo",
+       "name": "Todo",
+       "type": "unstarted"
+      },
+      "assignee": null,
+      "creator": {
+       "id": "u-ada"
+      },
+      "parent": null,
+      "project": null,
+      "cycle": null,
+      "projectMilestone": null,
+      "labels": {
+       "nodes": [],
+       "pageInfo": {
+        "hasNextPage": false,
+        "endCursor": null
+       }
+      },
+      "comments": {
+       "nodes": [],
+       "pageInfo": {
+        "hasNextPage": false,
+        "endCursor": null
+       }
+      },
+      "attachments": {
+       "nodes": [],
+       "pageInfo": {
+        "hasNextPage": false,
+        "endCursor": null
+       }
+      },
+      "relations": {
+       "nodes": [
+        {
+         "id": "r-l-1-l-2",
+         "type": "blocks",
+         "relatedIssue": {
+          "id": "l-2"
+         }
+        }
+       ],
+       "pageInfo": {
+        "hasNextPage": false,
+        "endCursor": null
+       }
+      },
+      "history": {
+       "nodes": [],
+       "pageInfo": {
+        "hasNextPage": false,
+        "endCursor": null
+       }
+      }
+     },
+     {
+      "id": "l-2",
+      "identifier": "LAB-2",
+      "number": 2,
+      "title": "Publish the numbers",
+      "description": "",
+      "priority": 0,
+      "estimate": null,
+      "dueDate": null,
+      "createdAt": "2026-10-01T10:00:00.000Z",
+      "updatedAt": "2026-11-20T10:00:00.000Z",
+      "archivedAt": null,
+      "url": "https://linear.app/harbor/issue/LAB-2",
+      "state": {
+       "id": "LAB-todo",
+       "name": "Todo",
+       "type": "unstarted"
+      },
+      "assignee": null,
+      "creator": {
+       "id": "u-ada"
+      },
+      "parent": null,
+      "project": null,
+      "cycle": null,
+      "projectMilestone": null,
+      "labels": {
+       "nodes": [],
+       "pageInfo": {
+        "hasNextPage": false,
+        "endCursor": null
+       }
+      },
+      "comments": {
+       "nodes": [],
+       "pageInfo": {
+        "hasNextPage": false,
+        "endCursor": null
+       }
+      },
+      "attachments": {
+       "nodes": [],
+       "pageInfo": {
+        "hasNextPage": false,
+        "endCursor": null
+       }
+      },
+      "relations": {
+       "nodes": [],
+       "pageInfo": {
+        "hasNextPage": false,
+        "endCursor": null
+       }
+      },
+      "history": {
+       "nodes": [],
+       "pageInfo": {
+        "hasNextPage": false,
+        "endCursor": null
+       }
+      }
+     }
+    ],
+    "pageInfo": {
+     "hasNextPage": false,
+     "endCursor": null
+    }
+   }
+  }
+ }
+}

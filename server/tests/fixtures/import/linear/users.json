@@ -9,7 +9,9 @@
      "email": "ada@example.com",
      "admin": true,
      "owner": false,
-     "guest": false
+     "guest": false,
+     "active": true,
+     "app": false
     }
    ],
    "pageInfo": {

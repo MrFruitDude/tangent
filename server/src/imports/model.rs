@@ -18,6 +18,9 @@ pub struct Person {
     /// source has roles (Linear). Only guest restrictions carry over to new invitations.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub role: Option<String>,
+    /// No invitation is suggested: the account is switched off in the source, or it is an app.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub inactive: bool,
 }
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
@@ -123,6 +126,12 @@ pub struct Project {
     pub name: String,
     #[serde(default)]
     pub description: String,
+    /// The one line under the name, when the source keeps it apart from the full text.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub summary: Option<String>,
+    /// When the source archived it: it lands in Tangent's archive, with everything in it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub archived_at: Option<String>,
     /// A Tangent project status (backlog, planned, started, paused, completed, canceled).
     #[serde(default)]
     pub status: Option<String>,
@@ -195,6 +204,20 @@ pub struct Doc {
     /// The initiative the page belongs to, when it isn't a project's.
     #[serde(default)]
     pub initiative: Option<String>,
+    /// The issue the page belongs to (source id).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub issue: Option<String>,
+    /// The key of the source team whose page this is, and its cycle there.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub team: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cycle: Option<String>,
+    /// A page of the whole workspace.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub workspace: bool,
+    /// The page this one is nested under (source id). It still names its own place.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub parent: Option<String>,
     /// Earlier versions of the page, oldest first (the last one is `body` or older).
     #[serde(default)]
     pub revisions: Vec<DocRevision>,
@@ -253,6 +276,10 @@ pub struct Initiative {
     pub name: String,
     #[serde(default)]
     pub description: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub summary: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub archived_at: Option<String>,
     #[serde(default)]
     pub projects: Vec<String>,
     /// Updates posted on the initiative (with their comments), any order.
@@ -269,6 +296,42 @@ pub struct Relation {
     pub from: String,
     pub to: String,
     pub kind: String,
+}
+
+/// A label or label group of the source, whether or not an issue uses it. Issues, templates and
+/// views name labels; this carries what the name alone does not.
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+pub struct Label {
+    pub id: String,
+    pub name: String,
+    #[serde(default)]
+    pub color: Option<String>,
+    #[serde(default)]
+    pub description: Option<String>,
+    /// The group it is in (source id).
+    #[serde(default)]
+    pub parent: Option<String>,
+    #[serde(default)]
+    pub group: bool,
+    /// A group that allows one of its labels per issue.
+    #[serde(default)]
+    pub exclusive: bool,
+    /// A label of the whole source workspace rather than of one team.
+    #[serde(default)]
+    pub workspace: bool,
+    /// Retired: it stays where it is used, and cannot be newly applied.
+    #[serde(default)]
+    pub archived: bool,
+}
+
+/// Things of one kind the source has and the import leaves there, with the reason in words.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct LeftOut {
+    /// `documents`, `projects`, `labels`, ... (`coverage::KINDS`).
+    pub kind: String,
+    pub reason: String,
+    /// Source ids, so nothing is counted twice. Never shown.
+    pub ids: std::collections::BTreeSet<String>,
 }
 
 /// One saved version of a page in the source.
@@ -336,12 +399,23 @@ pub struct Bundle {
     pub initiatives: Vec<Initiative>,
     #[serde(default)]
     pub relations: Vec<Relation>,
+    /// Every label and group of this team; the workspace's are on the first bundle.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub labels: Vec<Label>,
+    /// While fetching: projects from the source's trash, and sub-team copies of labels, by copy id, with the original's id.
+    #[serde(skip)]
+    pub binned_projects: Vec<String>,
+    #[serde(skip)]
+    pub inherited_labels: std::collections::HashMap<String, String>,
     /// Label colours the source knows, by name.
     #[serde(default)]
     pub label_colors: std::collections::BTreeMap<String, String>,
     /// What did not come over and why (shown on the review step).
     #[serde(default)]
     pub warnings: Vec<String>,
+    /// What stays in the source, by kind and reason.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub left_out: Vec<LeftOut>,
     /// More teams brought in by the same run (Linear: whole teams at once). Each part has its
     /// own team, issues, cycles, projects, pages and views; people live in the first bundle.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]

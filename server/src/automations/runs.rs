@@ -351,6 +351,10 @@ fn candidates(c: &Connection, op: &crate::store::Op) -> rusqlite::Result<Vec<Can
             // An issue moved into another team (AUTO-47).
             if op.entity == "issues" && !created {
                 let before = prev_data(c, "issues", &op.id, op.seq)?;
+                // Saying which of a person's own agents works on it sets nothing off (agent_delegate.rs).
+                if before.as_ref().is_some_and(|b| crate::agent_delegate::only_change(b, data)) {
+                    return Ok(vec![]);
+                }
                 let (from, to) = (before.as_ref().and_then(|b| b["team_id"].as_str()).map(str::to_string), data["team_id"].as_str().map(str::to_string));
                 if let (Some(from), Some(to)) = (from, to)
                     && from != to

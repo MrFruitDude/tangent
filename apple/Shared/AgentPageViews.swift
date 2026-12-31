@@ -199,7 +199,7 @@ private struct AgentStream: View {
                 ForEach(steps) { step in
                     let newest = step.id == steps.last?.id
                     HStack(alignment: .firstTextBaseline, spacing: 9) {
-                        Glyph(name: glyph(step.kind), size: 14).foregroundStyle(newest ? Color.cText : Color.cText3)
+                        Glyph(name: step.glyph, size: 14).foregroundStyle(newest ? Color.cText : Color.cText3)
                             .alignmentGuide(.firstTextBaseline) { $0[.bottom] - 2.5 }
                         Text(step.text).font(.inter(newest ? 14 : 13)).foregroundStyle(newest ? Color.cText : Color.cText2)
                             .lineSpacing(3).lineLimit(newest ? 5 : 2)
@@ -215,18 +215,6 @@ private struct AgentStream: View {
             }
             // The panel keeps its height while lines come and go.
             .frame(minHeight: 100, alignment: .bottom)
-        }
-    }
-
-    private func glyph(_ kind: String) -> String {
-        switch kind {
-        case "thought": "sparkle"
-        case "edit": "square-pen"
-        case "run": "play"
-        case "read": "file-text"
-        case "search": "search"
-        case "message": "message-square"
-        default: "circle-dot"
         }
     }
 }

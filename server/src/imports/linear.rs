@@ -4,20 +4,25 @@
 //! related / duplicate relations (kept between the teams of one run), cycles with their issues,
 //! projects with their milestones, updates (and their comments) and discussion, the team's issue, form, project and document templates and custom
 //! views; initiatives over those projects with their updates (and comments) and discussion;
-//! documents of those projects and initiatives with their earlier versions and comments; people
+//! documents of those projects, initiatives, issues, teams and of the workspace with their
+//! nesting, earlier versions and comments; every label and label group, used or not; people
 //! with their workspace role; and uploaded files referenced from descriptions, comments and
-//! documents (copied into Tangent's storage).
+//! documents (copied into Tangent's storage). Archived projects, initiatives and documents come
+//! too. What stays in Linear is counted by kind and reason (`coverage.rs`).
 
 use super::http::{Http, base, text};
-use super::model::{self, Bundle, Comment, Cycle, Doc, DocRevision, FileRef, Initiative, Issue, Person, Project, ProjectUpdate, Relation, View};
+use super::coverage::leave;
+use super::model::{self, Bundle, Comment, Cycle, FileRef, Initiative, Issue, Person, Project, ProjectUpdate, Relation, View};
 use serde_json::{Map, Value as Json, json};
 
 const API: &str = "https://api.linear.app";
 
 pub(super) mod cycles;
 mod display;
+mod documents;
 pub(super) mod hierarchy;
 mod history;
+mod labels;
 mod pages;
 pub(super) mod project_views;
 pub(super) mod tabs;
@@ -72,6 +77,36 @@ fn health(h: Option<&str>) -> Option<String> {
         "offTrack" => "off_track".to_string(),
         _ => "on_track".to_string(),
     })
+}
+
+/// Status reports of a project or initiative, uploads copied. Archiving an update is how Linear
+/// removes one, so those stay behind, unless they were archived together with their host.
+async fn updates_of(http: &Http<'_>, uploads: &str, conn: &Json, host_archived: Option<&str>, actor: &str, files: &mut Vec<FileRef>) -> Vec<ProjectUpdate> {
+    let mut updates = vec![];
+    for u in conn["nodes"].as_array().into_iter().flatten() {
+        if let Some(at) = u["archivedAt"].as_str().and_then(model::ts)
+            && host_archived.is_none_or(|host| at.as_str() < host)
+        {
+            continue;
+        }
+        updates.push(ProjectUpdate {
+            id: u["id"].as_str().unwrap_or_default().to_string(),
+            body: copy_uploads(http, uploads, u["body"].as_str().unwrap_or_default(), actor, files).await,
+            health: health(u["health"].as_str()),
+            author: u["user"]["id"].as_str().map(str::to_string),
+            created_at: u["createdAt"].as_str().and_then(model::ts),
+            comments: comments_of(http, uploads, &u["comments"], actor, files).await,
+        });
+    }
+    updates
+}
+
+/// The full text and, when Linear has both, the one line under the name.
+async fn overview(http: &Http<'_>, uploads: &str, row: &Json, actor: &str, files: &mut Vec<FileRef>) -> (String, Option<String>) {
+    let line = row["description"].as_str().unwrap_or_default();
+    let text = row["content"].as_str().filter(|t| !t.trim().is_empty());
+    let summary = text.and(Some(line.trim())).filter(|l| !l.is_empty()).map(str::to_owned);
+    (copy_uploads(http, uploads, text.unwrap_or(line), actor, files).await, summary)
 }
 
 /// Markdown for a stored page version (Linear keeps versions as a ProseMirror document).
@@ -148,7 +183,7 @@ pub fn prosemirror_markdown(doc: &Json) -> String {
 }
 
 /// One team's issues, cycles, projects and shared views.
-async fn fetch_team(http: &Http<'_>, url: &str, uploads: &str, api: &str, team: &Json, actor: &str, names: &mut super::linear_views::Names) -> Result<Bundle, String> {
+async fn fetch_team(http: &Http<'_>, url: &str, uploads: &str, api: &str, team: &Json, actor: &str, workspace_labels: &[model::Label], names: &mut super::linear_views::Names) -> Result<Bundle, String> {
     let team_id = team["id"].as_str().unwrap_or_default().to_string();
     let mut b = Bundle {
         source: "linear".into(),
@@ -158,6 +193,7 @@ async fn fetch_team(http: &Http<'_>, url: &str, uploads: &str, api: &str, team: 
         ..Default::default()
     };
     workflow::load(http, url, team, &mut b, names).await?;
+    let groups = labels::team(http, url, &team_id, workspace_labels, &mut b, names).await?;
     for n in pages::ISSUES.fetch(http, url, Some(&team_id)).await? {
         let id = n["id"].as_str().unwrap_or_default().to_string();
         let mut files = vec![];
@@ -247,21 +283,18 @@ async fn fetch_team(http: &Http<'_>, url: &str, uploads: &str, api: &str, team: 
     for p in pages::PROJECTS.fetch(http, url, Some(&team_id)).await? {
         let status = p["status"]["type"].as_str().or_else(|| p["state"].as_str()).map(|s| s.to_lowercase()).filter(|s| crate::schema::PROJECT_STATUSES.contains(&s.as_str()));
         let mut files = vec![];
-        let mut updates = vec![];
-        for u in p["projectUpdates"]["nodes"].as_array().into_iter().flatten() {
-            updates.push(ProjectUpdate {
-                id: u["id"].as_str().unwrap_or_default().to_string(),
-                body: copy_uploads(http, uploads, u["body"].as_str().unwrap_or_default(), actor, &mut files).await,
-                health: health(u["health"].as_str()),
-                author: u["user"]["id"].as_str().map(str::to_string),
-                created_at: u["createdAt"].as_str().and_then(model::ts),
-                comments: comments_of(http, uploads, &u["comments"], actor, &mut files).await,
-            });
+        let archived_at = p["archivedAt"].as_str().and_then(model::ts);
+        if p["trashed"] == true {
+            b.binned_projects.push(p["id"].as_str().unwrap_or_default().into());
         }
+        let updates = updates_of(http, uploads, &p["projectUpdates"], archived_at.as_deref(), actor, &mut files).await;
+        let (description, summary) = overview(http, uploads, &p, actor, &mut files).await;
         b.projects.push(Project {
             id: p["id"].as_str().unwrap_or_default().to_string(),
             name: p["name"].as_str().unwrap_or("Project").to_string(),
-            description: copy_uploads(http, uploads, p["description"].as_str().unwrap_or_default(), actor, &mut files).await,
+            description,
+            summary,
+            archived_at,
             status,
             lead: p["lead"]["id"].as_str().map(str::to_owned),
             priority: p["priority"].as_u64().filter(|n| *n <= 4).map(|n| n as u8),
@@ -282,7 +315,7 @@ async fn fetch_team(http: &Http<'_>, url: &str, uploads: &str, api: &str, team: 
             comments: comments_of(http, uploads, &p["comments"], actor, &mut files).await,
         });
     }
-    templates::fetch(http, url, uploads, actor, &team_id, &mut b, names).await?;
+    templates::fetch(http, url, uploads, actor, &team_id, &mut b, names, groups).await?;
     Ok(b)
 }
 
@@ -388,14 +421,17 @@ pub async fn fetch(store: &crate::Store, input: &Map<String, Json>, actor: &str)
     }
     let mut parts = vec![];
     let mut names = std::collections::HashMap::new();
+    let workspace_labels = labels::workspace(&http, &url).await?;
     for t in &chosen {
         let id = t["id"].as_str().ok_or("Linear omitted a team ID")?;
         let mut local = super::linear_views::Names { team: id.to_owned(), ..Default::default() };
-        parts.push(fetch_team(&http, &url, &uploads, &api, t, actor, &mut local).await?);
+        parts.push(fetch_team(&http, &url, &uploads, &api, t, actor, &workspace_labels, &mut local).await?);
         names.insert(id, local);
     }
     hierarchy::prepare(&mut parts, &chosen)?;
+    labels::settle(&mut parts);
     let mut b = parts.remove(0);
+    b.labels.extend(workspace_labels);
 
     for u in pages::USERS.fetch(&http, &url, None).await? {
         let role = if u["guest"] == true {
@@ -413,6 +449,7 @@ pub async fn fetch(store: &crate::Store, input: &Map<String, Json>, actor: &str)
             email: u["email"].as_str().map(str::to_string),
             handle: u["displayName"].as_str().map(str::to_string),
             role: Some(role.into()),
+            inactive: u["active"] == false || u["app"] == true,
         });
     }
 
@@ -432,10 +469,18 @@ pub async fn fetch(store: &crate::Store, input: &Map<String, Json>, actor: &str)
         (true, pages::PRIVATE_PROJECT_VIEWS, Some(("private_project_views", "Project"))),
         (true, pages::PRIVATE_INITIATIVE_VIEWS, Some(("private_initiative_views", "Initiative"))),
     ] {
-        if (workspace && !all) || permission.is_some_and(|(key, _)| input.get(key).and_then(Json::as_bool) != Some(true)) {
+        // Shared views of the whole workspace come only with every team. Count them all the same.
+        let count_only = workspace && !all && permission.is_none();
+        if (workspace && !all && !count_only) || permission.is_some_and(|(key, _)| input.get(key).and_then(Json::as_bool) != Some(true)) {
             continue;
         }
         let rows = query.fetch(&http, &url, None).await?;
+        if count_only {
+            for v in rows.iter().filter(|v| v["shared"] == true && v["team"].is_null()) {
+                leave(&mut b.left_out, "views", "They belong to the whole workspace. Select all teams to bring them", v["id"].as_str().unwrap_or_default());
+            }
+            continue;
+        }
         let attached = permission.is_some_and(|(key, _)| key == "private_team_tabs");
         fetched.extend(rows.into_iter().map(|v| (workspace, permission.map(|(_, model)| model), attached, v)));
     }
@@ -446,6 +491,17 @@ pub async fn fetch(store: &crate::Store, input: &Map<String, Json>, actor: &str)
             fetched.extend(rows.into_iter().map(|v| (workspace, None, true, v)));
         }
     }
+    // The labels of each group, and the project statuses, for filters that name them by id.
+    let mut groups: std::collections::HashMap<String, Vec<String>> = std::collections::HashMap::new();
+    for l in std::iter::once(&b).chain(&parts).flat_map(|p| &p.labels) {
+        if l.group {
+            groups.entry(l.id.clone()).or_default();
+        }
+        if let Some(parent) = &l.parent {
+            groups.entry(parent.clone()).or_default().push(l.id.clone());
+        }
+    }
+    let statuses = if fetched.iter().any(|(_, _, _, v)| v["modelName"] == "Project") { pages::PROJECT_STATUSES.fetch(&http, &url, None).await? } else { vec![] };
     let mut unsupported_private = 0;
     for (workspace, model, tab, v) in fetched {
         if tab && v["modelName"] != "Issue" && v["modelName"] != "Project" {
@@ -458,6 +514,7 @@ pub async fn fetch(store: &crate::Store, input: &Map<String, Json>, actor: &str)
         let project_view = v["modelName"] == "Project";
         let initiative_view = workspace && v["modelName"] == "Initiative";
         if !project_view && !initiative_view && v["modelName"] != "Issue" {
+            leave(&mut b.left_out, "views", "Tangent has no view of this kind", v["id"].as_str().unwrap_or_default());
             continue;
         }
         let private_owner = if private {
@@ -468,11 +525,15 @@ pub async fn fetch(store: &crate::Store, input: &Map<String, Json>, actor: &str)
         };
         let owner = if workspace {
             if v.get("team") != Some(&Json::Null) {
+                leave(&mut b.left_out, "views", documents::OTHER_TEAM, v["id"].as_str().unwrap_or_default());
                 continue;
             }
             None
         } else {
-            let Some(local) = v["team"]["id"].as_str().and_then(|id| names.get(id)) else { continue };
+            let Some(local) = v["team"]["id"].as_str().and_then(|id| names.get(id)) else {
+                leave(&mut b.left_out, "views", documents::OTHER_TEAM, v["id"].as_str().unwrap_or_default());
+                continue;
+            };
             Some(local)
         };
         let id = v["id"].as_str().ok_or("Linear omitted a view ID")?;
@@ -481,13 +542,14 @@ pub async fn fetch(store: &crate::Store, input: &Map<String, Json>, actor: &str)
         }
         let name = v["name"].as_str().unwrap_or("View").to_owned();
         let filters = if project_view {
-            project_views::translate(&v["projectFilterData"])
+            project_views::translate(&v["projectFilterData"], &statuses)
         } else if initiative_view {
             project_views::translate_initiative(&v["initiativeFilterData"])
         } else {
-            super::linear_views::translate(&v["filterData"], owner)
+            super::linear_views::translate(&v["filterData"], super::linear_views::Known { owner, me: private_owner.as_deref(), groups: Some(&groups) })
         };
         let Some(filters) = filters else {
+            leave(&mut b.left_out, "views", "Tangent cannot express all of their filters", id);
             if private {
                 unsupported_private += 1;
             } else {
@@ -495,6 +557,10 @@ pub async fn fetch(store: &crate::Store, input: &Map<String, Json>, actor: &str)
             }
             continue;
         };
+        if super::linear_views::rounds_to_days(&filters) {
+            let label = if private { "A private view".into() } else { format!("“{name}”") };
+            b.warnings.push(format!("{label} counts whole days in Tangent. Linear counts from the exact time."));
+        }
         let (mut display, partial) = if project_view {
             project_views::display(&v)
         } else if initiative_view {
@@ -532,7 +598,13 @@ pub async fn fetch(store: &crate::Store, input: &Map<String, Json>, actor: &str)
             for i in init {
                 let projects: Vec<String> =
                     i["projects"]["nodes"].as_array().into_iter().flatten().filter_map(|p| p["id"].as_str().map(str::to_string)).filter(|p| project_ids.contains(p)).collect();
+                let id = i["id"].as_str().unwrap_or_default();
+                if i["trashed"] == true {
+                    leave(&mut b.left_out, "initiatives", "They are in Linear’s trash", id);
+                    continue;
+                }
                 if !all && projects.is_empty() {
+                    leave(&mut b.left_out, "initiatives", "None of their projects is part of this import", id);
                     continue;
                 }
                 let mut public_lead_key = None;
@@ -543,6 +615,7 @@ pub async fn fetch(store: &crate::Store, input: &Map<String, Json>, actor: &str)
                             .and_then(|t| t["key"].as_str()).map(str::to_owned);
                         if all && public_lead_key.is_none() {
                             b.warnings.push("Skipped an initiative because its lead team was unavailable.".into());
+                            leave(&mut b.left_out, "initiatives", "Linear does not show their lead team", id);
                             continue;
                         }
                         None
@@ -550,23 +623,16 @@ pub async fn fetch(store: &crate::Store, input: &Map<String, Json>, actor: &str)
                     lead => {
                         let Some(source) = chosen.iter().find(|t| t["id"] == lead["id"] && t["visibility"] != "public") else {
                             b.warnings.push("Skipped an initiative because its private lead team was not imported.".into());
+                            leave(&mut b.left_out, "initiatives", "Their private lead team is not part of this import", id);
                             continue;
                         };
                         Some(source["key"].as_str().unwrap().to_owned())
                     }
                 };
                 let mut files = vec![];
-                let mut updates = vec![];
-                for u in i["initiativeUpdates"]["nodes"].as_array().into_iter().flatten() {
-                    updates.push(ProjectUpdate {
-                        id: u["id"].as_str().unwrap_or_default().to_string(),
-                        body: copy_uploads(&http, &uploads, u["body"].as_str().unwrap_or_default(), actor, &mut files).await,
-                        health: health(u["health"].as_str()),
-                        author: u["user"]["id"].as_str().map(str::to_string),
-                        created_at: u["createdAt"].as_str().and_then(model::ts),
-                        comments: comments_of(&http, &uploads, &u["comments"], actor, &mut files).await,
-                    });
-                }
+                let archived_at = i["archivedAt"].as_str().and_then(model::ts);
+                let updates = updates_of(&http, &uploads, &i["initiativeUpdates"], archived_at.as_deref(), actor, &mut files).await;
+                let (description, summary) = overview(&http, &uploads, &i, actor, &mut files).await;
                 let comments = pages::DISCUSSION.fetch(&http, &url, i["id"].as_str()).await?;
                 let discussion = Json::Object([("nodes".into(), Json::Array(comments))].into_iter().collect());
                 b.initiatives.push(Initiative {
@@ -580,7 +646,9 @@ pub async fn fetch(store: &crate::Store, input: &Map<String, Json>, actor: &str)
                         .filter(|r| crate::schema::DATE_RESOLUTIONS.contains(r)).map(str::to_owned),
                     id: i["id"].as_str().unwrap_or_default().to_string(),
                     name: i["name"].as_str().unwrap_or("Initiative").to_string(),
-                    description: copy_uploads(&http, &uploads, i["description"].as_str().unwrap_or_default(), actor, &mut files).await,
+                    description,
+                    summary,
+                    archived_at,
                     projects,
                     updates,
                     comments: comments_of(&http, &uploads, &discussion, actor, &mut files).await,
@@ -589,61 +657,28 @@ pub async fn fetch(store: &crate::Store, input: &Map<String, Json>, actor: &str)
         }
         Err(e) => b.warnings.push(format!("Initiatives could not be read ({e}).")),
     }
-    let initiative_ids: std::collections::HashSet<String> = b.initiatives.iter().map(|i| i.id.clone()).collect();
-    for d in pages::DOCUMENTS.fetch(&http, &url, None).await? {
-        if !d["personalUser"].is_null() {
-            continue;
-        }
-        let project = d["project"]["id"].as_str().map(str::to_string).filter(|p| project_ids.contains(p));
-        let initiative = d["initiative"]["id"].as_str().map(str::to_string).filter(|i| initiative_ids.contains(i));
-        // Pages of the imported projects and initiatives; others belong to teams not imported.
-        if project.is_none() && initiative.is_none() {
-            continue;
-        }
-        let id = d["id"].as_str().unwrap_or_default().to_string();
-        let mut files = vec![];
-        let body = copy_uploads(&http, &uploads, d["content"].as_str().unwrap_or(""), actor, &mut files).await;
-        let comments = comments_of(&http, &uploads, &d["comments"], actor, &mut files).await;
-        // Earlier versions, oldest first.
-        let mut revisions = vec![];
-        if let Some(content_id) = d["documentContentId"].as_str() {
-            let title = d["title"].as_str().unwrap_or("Untitled");
-            match gql(&http, &url, DOCUMENT_HISTORY, json!({ "id": content_id })).await {
-                Ok(h) => {
-                    let versions = h["documentContentHistory"]["history"].as_array().ok_or("Linear omitted document history")?;
-                    for v in versions {
-                        if v["documentContentId"] != content_id {
-                            return Err("Linear returned history for a different document".into());
-                        }
-                        let Some(saved) = v["id"].as_str().and_then(|key| archive.get(key)) else { continue };
-                        let at = v["contentDataSnapshotAt"].as_str().and_then(model::ts).ok_or("Linear returned an invalid revision date")?;
-                        let body = saved.as_str().map(str::to_owned).unwrap_or_else(|| prosemirror_markdown(saved));
-                        let body = copy_uploads(&http, &uploads, &body, actor, &mut files).await;
-                        revisions.push(DocRevision { at, author: v["actorIds"][0].as_str().map(str::to_string), body });
-                    }
-                    revisions.sort_by(|a, c| a.at.cmp(&c.at));
-                    let missing = versions.len() - revisions.len();
-                    if missing > 0 {
-                        let noun = if missing == 1 { "version" } else { "versions" };
-                        b.warnings.push(format!("“{title}” is missing {missing} earlier {noun}. Go back and attach saved revisions to include them."));
-                    }
-                }
-                Err(e) => b.warnings.push(format!("The earlier versions of “{title}” could not be read ({e}).")),
-            }
-        }
-        b.docs.push(Doc { id, title: d["title"].as_str().unwrap_or("Untitled").to_string(), body, project, initiative, revisions, comments });
+    let binned: std::collections::BTreeSet<String> = std::iter::once(&mut b).chain(parts.iter_mut()).flat_map(|p| std::mem::take(&mut p.binned_projects)).collect();
+    if !binned.is_empty() {
+        let projects = super::count(binned.len() as i64, "project from Linear’s trash goes", "projects from Linear’s trash go");
+        b.warnings.push(format!("{projects} to the archive, so issues keep their project."));
     }
+    documents::fetch(&http, &url, &uploads, actor, &archive, &mut b, &parts, &chosen).await?;
     // Relations to issues outside the imported teams are dropped (they were not imported); the
     // ones between teams of this run are kept on the first team's bundle.
     for p in &mut parts {
         b.warnings.append(&mut p.warnings);
         b.relations.append(&mut p.relations);
+        b.left_out.append(&mut p.left_out);
         for (k, v) in &p.label_colors {
             b.label_colors.entry(k.clone()).or_insert_with(|| v.clone());
         }
     }
     let ids: std::collections::HashSet<String> = std::iter::once(&b).chain(parts.iter()).flat_map(|p| p.issues.iter().map(|i| i.id.clone())).collect();
-    b.relations.retain(|r| ids.contains(&r.from) && ids.contains(&r.to));
+    let (kept, outside): (Vec<_>, Vec<_>) = std::mem::take(&mut b.relations).into_iter().partition(|r| ids.contains(&r.from) && ids.contains(&r.to));
+    b.relations = kept;
+    for r in &outside {
+        leave(&mut b.left_out, "relations", "The other issue belongs to a team you are not importing", super::coverage::relation_id(r));
+    }
     b.more_teams = parts;
     Ok(b)
 }

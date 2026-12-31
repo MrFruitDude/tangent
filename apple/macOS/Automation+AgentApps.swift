@@ -121,14 +121,14 @@ extension Automation {
             }
             return "ok entries=\(ui.entries.count) agents=\(AgentRoster.shared.seen.count) trouble=\(ui.trouble.map { "\($0)" } ?? "none")"
         case "agent-board":
-            // The columns as text; with a grouping, in that one.
+            // The columns as text; with a grouping, in that one. In brackets: what an agent does right now.
             app.go(.agentWork)
             let ui = AgentBoardUI.shared
             if let g = AgentBoardGrouping(rawValue: arg) { ui.grouping = g } else if !arg.isEmpty { return "error usage: agent-board [status|agent|team|project]" }
             ui.refresh(app)
             try? await Task.sleep(for: .milliseconds(900))
             guard let board = ui.board else { return "error no board, trouble=\(ui.trouble.map { "\($0)" } ?? "none")" }
-            return ws.lanes(board, by: ui.grouping).map { l in "\(l.title) \(l.count): " + l.cards.map { "\(ws.agent($0.who)?.name ?? "?") (\(ws.waitsFor($0) ?? $0.state.title)) \(ws.headline($0))" }.joined(separator: " | ") }.joined(separator: "\n")
+            return ws.lanes(board, by: ui.grouping).map { l in "\(l.title) \(l.count): " + l.cards.map { "\(ws.agent($0.who)?.name ?? "?") (\(ws.waitsFor($0) ?? $0.state.title)) \(ws.headline($0))\($0.agentId.flatMap { ui.lines[$0] }.map { " [\($0.kind): \($0.text)]" } ?? "")" }.joined(separator: " | ") }.joined(separator: "\n")
         case "agent-filter":
             // `agent-filter [field=value…]` on the page that is open; values as the filter keeps them. Nothing clears it.
             let page = app.destination == .agentWork ? AgentFilterUI.work : AgentFilterUI.activity
@@ -174,14 +174,17 @@ extension Automation {
             let f = arg.components(separatedBy: "|")
             guard f.count == 2, let i = issue(f[0]) else { return "error usage: delegate <TNG-1>|<agent|none>" }
             if f[1].lowercased() == "none" { ws.setDelegate([i.id], to: nil) } else {
-                guard let a = AgentSessionRules.agents(Array(ws.users.values), team: i.teamId, me: ws.meId).first(where: { $0.name.lowercased() == f[1].lowercased() }) else { return "error the Delegate menu doesn't offer \(f[1])" }
-                ws.setDelegate([i.id], to: a.id)
+                let offered = AgentSessionRules.agents(Array(ws.users.values), team: i.teamId, me: ws.meId).map { ($0.name, $0.id) }
+                    + ws.ownAgentChoices(team: i.teamId, current: i.delegateAgentId).compactMap { a in a.agentId.map { (a.name, $0) } }
+                guard let a = offered.first(where: { $0.0.lowercased() == f[1].lowercased() }) else { return "error the Delegate menu doesn't offer \(f[1])" }
+                ws.setDelegate([i.id], to: a.1)
             }
             let r = await settle()
-            return "\(r) delegate=\(ws.issues[i.id]?.delegateId.flatMap { ws.users[$0]?.name } ?? "none") assignee=\(ws.issues[i.id]?.assigneeId.flatMap { ws.users[$0]?.name } ?? "none")"
+            return "\(r) delegate=\(ws.issues[i.id].flatMap { ws.delegate(of: $0)?.name } ?? "none") assignee=\(ws.issues[i.id]?.assigneeId.flatMap { ws.users[$0]?.name } ?? "none")"
         case "delegate-options":
             guard let i = issue(arg) else { return "error unknown issue" }
-            return AgentSessionRules.agents(Array(ws.users.values), team: i.teamId, me: ws.meId).map(\.name).joined(separator: ",").agentOrIfEmpty("-")
+            return (AgentSessionRules.agents(Array(ws.users.values), team: i.teamId, me: ws.meId).map(\.name) + ws.ownAgentChoices(team: i.teamId, current: i.delegateAgentId).map(\.name))
+                .joined(separator: ",").agentOrIfEmpty("-")
         case "agent-sessions":
             guard let i = arg.isEmpty ? openIssue() : issue(arg) else { return "error no issue" }
             let list = ws.agentSessions(issue: i.id)

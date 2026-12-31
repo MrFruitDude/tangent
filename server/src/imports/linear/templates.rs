@@ -1,7 +1,7 @@
 //! Team templates (IMP-19). Decode only known presets, with source IDs
 //! left unresolved until the destination and member mappings are settled.
 use super::{Bundle, Http, Json, copy_uploads, json, model, pages, prosemirror_markdown};
-use crate::imports::linear_views::Names;
+use crate::imports::{coverage::leave, linear_views::Names};
 use std::collections::{HashMap, HashSet};
 
 fn list<'a>(data: &'a Json, key: &str, limit: usize) -> Option<&'a [Json]> {
@@ -321,25 +321,10 @@ async fn copy_bodies(value: &mut Json, http: &Http<'_>, uploads: &str, actor: &s
     }
 }
 
-pub(super) async fn fetch(http: &Http<'_>, url: &str, uploads: &str, actor: &str, team: &str, b: &mut Bundle, names: &mut Names) -> Result<(), String> {
+pub(super) async fn fetch(http: &Http<'_>, url: &str, uploads: &str, actor: &str, team: &str, b: &mut Bundle, names: &Names, groups: HashMap<String, Vec<String>>) -> Result<(), String> {
     let rows = pages::TEMPLATES.fetch(http, url, Some(team)).await?;
     if rows.is_empty() {
         return Ok(());
-    }
-    // Templates may reference labels unused by any imported issue.
-    let mut groups: HashMap<String, Vec<String>> = HashMap::new();
-    for label in pages::LABELS.fetch(http, url, Some(team)).await? {
-        let (Some(id), Some(name)) = (label["id"].as_str(), label["name"].as_str()) else { continue };
-        if label["isGroup"] == true {
-            continue;
-        }
-        names.labels.insert(id.into(), name.into());
-        if let Some(color) = label["color"].as_str() {
-            b.label_colors.insert(name.into(), color.into());
-        }
-        if let Some(group) = label["parent"]["id"].as_str() {
-            groups.entry(group.to_string()).or_default().push(name.into());
-        }
     }
     let catalog = Catalog { team, names, groups };
     for row in rows {
@@ -348,6 +333,7 @@ pub(super) async fn fetch(http: &Http<'_>, url: &str, uploads: &str, actor: &str
         }
         let Some(mut t) = catalog.translate(&row) else {
             b.warnings.push(format!("Skipped the template “{}” because its fields aren’t supported.", row["name"].as_str().unwrap_or("Untitled")));
+            leave(&mut b.left_out, "templates", "Tangent does not support all of their fields", row["id"].as_str().unwrap_or_default());
             continue;
         };
         copy_bodies(&mut t.data, http, uploads, actor).await;

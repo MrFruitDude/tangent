@@ -10,6 +10,17 @@
 //!   on it. It sends them only while someone has that agent's page open: the page asks here
 //!   with a long poll, and the reporter hears from its own long poll who is watched.
 //!
+//! - The same reporter can know which of the computer's agent threads are at work (T3 Code keeps a
+//!   record of them). It then tells every half minute, watched or not: that they work, if one asks
+//!   its person something, and what the thread is called. So the board is right about agents that
+//!   say nothing, and an agent that never introduced itself is on it as "Ada's agent #7". Of
+//!   this only one word per agent is written down (`agent_status.told`), so that a restart doesn't
+//!   forget who was at work. What the thread is called stays in memory.
+//!
+//! - While someone has the board open (`GET /api/agent-board/now`), the reporter also sends one line
+//!   per agent at work: its newest thought, or a step worth reading. Like the thoughts, it stays in
+//!   memory and goes when nobody looks. It is never a status: what an agent says itself is.
+//!
 //! One rule says whether an agent is working, waiting, idle or closed (`Said::state`). Going quiet
 //! never counts as working: after `PRESENT_MS` without a sign of life it is idle.
 //!
@@ -26,6 +37,7 @@ use axum::routing::{get, post};
 use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::{Map, Value as Json, json};
 use std::collections::HashMap;
+use std::sync::atomic::{AtomicI64, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
 
@@ -37,6 +49,10 @@ const MAX_TEXT: usize = 160;
 /// One thought or step.
 const MAX_STEP: usize = 600;
 const MAX_STEPS: usize = 8;
+/// The line on a card.
+const MAX_LINE: usize = 240;
+/// Lines that change right after each other reach a board together.
+const GATHER: Duration = Duration::from_millis(800);
 const MAX_REPORTS: usize = 50;
 const KINDS: &[&str] = &["thought", "edit", "run", "read", "search", "message", "other"];
 /// How long one question waits for news.
@@ -73,6 +89,11 @@ pub fn migrate(c: &Connection) -> rusqlite::Result<()> {
     if !has {
         c.execute_batch("ALTER TABLE agent_status ADD COLUMN project_id TEXT")?;
     }
+    // What the reporter said last (`Told`), and when.
+    let has: bool = c.query_row("SELECT EXISTS (SELECT 1 FROM pragma_table_info('agent_status') WHERE name = 'told')", [], |r| r.get(0))?;
+    if !has {
+        c.execute_batch("ALTER TABLE agent_status ADD COLUMN told TEXT; ALTER TABLE agent_status ADD COLUMN told_ms INTEGER NOT NULL DEFAULT 0;")?;
+    }
     Ok(())
 }
 
@@ -99,12 +120,43 @@ impl Phase {
     }
 }
 
+/// What the reporter sees an agent do.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+enum Told {
+    Working,
+    /// Its turn is over, and a job or another agent it started still runs. It goes on after that.
+    Waits,
+    /// Its program shows its person a question.
+    Asks,
+    #[default]
+    Stopped,
+}
+
+impl Told {
+    fn name(self) -> &'static str {
+        match self {
+            Told::Working => "working",
+            Told::Waits => "waits",
+            Told::Asks => "asks",
+            Told::Stopped => "stopped",
+        }
+    }
+
+    fn read(name: &str) -> Told {
+        [Told::Working, Told::Waits, Told::Asks].into_iter().find(|t| t.name() == name).unwrap_or_default()
+    }
+
+    fn at_work(self) -> bool {
+        matches!(self, Told::Working | Told::Waits)
+    }
+}
+
 /// What memory has of an agent.
 #[derive(Clone, Copy, Default)]
 pub(crate) struct Heard {
     seen_ms: i64,
     reported_ms: i64,
-    working: bool,
+    told: Told,
 }
 
 /// What an agent said last with `set_status`, and when it was last heard from.
@@ -116,6 +168,9 @@ pub(crate) struct Said {
     state: String,
     pub since_ms: i64,
     seen_ms: i64,
+    /// What the reporter said last, as written down.
+    told: Told,
+    told_ms: i64,
 }
 
 /// An agent's state, worked out from the signs there are.
@@ -130,10 +185,10 @@ pub(crate) struct Status {
 }
 
 impl Said {
-    const COLUMNS: &'static str = "text, issue_id, project_id, state, since_ms, seen_ms";
+    const COLUMNS: &'static str = "text, issue_id, project_id, state, since_ms, seen_ms, told, told_ms";
 
     fn read(r: &rusqlite::Row<'_>, at: usize) -> rusqlite::Result<Said> {
-        Ok(Said { text: r.get(at)?, issue: r.get(at + 1)?, project: r.get(at + 2)?, state: r.get(at + 3)?, since_ms: r.get(at + 4)?, seen_ms: r.get(at + 5)? })
+        Ok(Said { text: r.get(at)?, issue: r.get(at + 1)?, project: r.get(at + 2)?, state: r.get(at + 3)?, since_ms: r.get(at + 4)?, seen_ms: r.get(at + 5)?, told: r.get::<_, Option<String>>(at + 6)?.map(|t| Told::read(&t)).unwrap_or_default(), told_ms: r.get(at + 7)? })
     }
 
     pub fn of(c: &Connection, agent: &str) -> rusqlite::Result<Said> {
@@ -163,14 +218,21 @@ impl Said {
 
     /// `wrote`: when it last wrote something.
     pub fn state(&self, heard: Heard, wrote: Option<i64>, now: i64) -> Status {
-        let reported = now - heard.reported_ms < REPORTED_MS;
-        // The reporter sees it at work, although it said that it waits or is done.
-        let went_on = reported && heard.working && heard.reported_ms > self.since_ms + ANSWERED_MS;
-        let seen_ms = heard.seen_ms.max(self.seen_ms).max(wrote.unwrap_or(0)).max(if heard.working { heard.reported_ms } else { 0 });
+        // After a restart memory is empty, and what was written down counts.
+        let (told, told_ms) = if self.told_ms > heard.reported_ms { (self.told, self.told_ms) } else { (heard.told, heard.reported_ms) };
+        let reported = now - told_ms < REPORTED_MS;
+        // The reporter sees it at work, although it said that it waits or is done. A job that
+        // still runs for it is no such sign: its person may well be needed meanwhile.
+        let went_on = reported && told == Told::Working && told_ms > self.since_ms + ANSWERED_MS;
+        // Its last call, or when the reporter last saw it do something.
+        let seen_ms = heard.seen_ms.max(self.seen_ms).max(wrote.unwrap_or(0));
         let outdated = self.done() && (went_on || wrote.is_some_and(|w| w > self.since_ms + RESUMED_MS));
         let status = |state, until_ms| Status { state, seen_ms, outdated, until_ms };
         if now - seen_ms >= GONE_MS {
             return status(Phase::Closed, None);
+        }
+        if reported && told == Told::Asks {
+            return status(Phase::Waiting, Some(told_ms + REPORTED_MS));
         }
         if self.done() && !outdated {
             return status(Phase::Closed, None);
@@ -178,10 +240,13 @@ impl Said {
         if self.state == "waiting" && !went_on {
             return status(Phase::Waiting, Some(seen_ms + GONE_MS));
         }
-        if reported {
-            return if heard.working { status(Phase::Working, Some(heard.reported_ms + REPORTED_MS)) } else { status(Phase::Idle, None) };
+        if reported && told.at_work() {
+            return status(Phase::Working, Some(told_ms + REPORTED_MS));
         }
-        if now - seen_ms < PRESENT_MS { status(Phase::Working, Some(seen_ms + PRESENT_MS)) } else { status(Phase::Idle, Some(seen_ms + GONE_MS)) }
+        // The reporter saw it stop, and it made no call since. That is told once, so it holds
+        // until there is a new sign.
+        let stopped = told_ms > 0 && !told.at_work() && seen_ms <= told_ms;
+        if now - seen_ms < PRESENT_MS && !stopped { status(Phase::Working, Some(seen_ms + PRESENT_MS)) } else { status(Phase::Idle, Some(seen_ms + GONE_MS)) }
     }
 }
 
@@ -193,17 +258,29 @@ struct Now {
     seen_ms: i64,
     /// When `seen_ms` was last written down.
     noted_ms: i64,
+    /// When `told` was.
+    told_noted_ms: i64,
     watched_until_ms: i64,
     /// From the reporter.
     reported_ms: i64,
-    working: bool,
+    told: Told,
+    /// What its thread is called, since when it is at it, and when the reporter last said so.
+    doing: Option<(String, i64)>,
+    doing_ms: i64,
     branch: Option<String>,
     steps: Vec<Json>,
+    /// What it thinks or does right now, for its card.
+    line: Option<Json>,
 }
 
 impl Now {
     fn heard(&self) -> Heard {
-        Heard { seen_ms: self.seen_ms, reported_ms: self.reported_ms, working: self.working }
+        Heard { seen_ms: self.seen_ms, reported_ms: self.reported_ms, told: self.told }
+    }
+
+    /// What it is on, as the reporter knows it, while it is at work.
+    fn doing(&self, now: i64) -> Option<(String, i64)> {
+        self.doing.clone().filter(|_| now - self.doing_ms < REPORTED_MS && self.told != Told::Stopped)
     }
 }
 
@@ -213,11 +290,15 @@ pub struct Live {
     /// Only what the board shows: an agent that starts, stops or says something new. Thoughts
     /// come many times a minute and don't count.
     board: tokio::sync::watch::Sender<()>,
+    /// Until when someone has the board open.
+    board_until_ms: AtomicI64,
+    /// Goes up with every line that changes.
+    lines_version: AtomicU64,
 }
 
 impl Default for Live {
     fn default() -> Self {
-        Self { agents: Mutex::default(), changed: tokio::sync::watch::channel(()).0, board: tokio::sync::watch::channel(()).0 }
+        Self { agents: Mutex::default(), changed: tokio::sync::watch::channel(()).0, board: tokio::sync::watch::channel(()).0, board_until_ms: AtomicI64::new(0), lines_version: AtomicU64::new(0) }
     }
 }
 
@@ -240,18 +321,40 @@ impl Live {
         self.agents().iter().map(|(id, a)| (id.clone(), a.heard())).collect()
     }
 
+    /// What agents at work are on, by the name of their thread, and since when.
+    pub(crate) fn doing(&self, now: i64) -> HashMap<String, (String, i64)> {
+        self.agents().iter().filter_map(|(id, a)| Some((id.clone(), a.doing(now)?))).collect()
+    }
+
+    fn board_open(&self, now: i64) -> bool {
+        self.board_until_ms.load(Ordering::Relaxed) >= now
+    }
+
     /// Thoughts nobody watches go.
-    fn forget(agents: &mut HashMap<String, Now>, now: i64) {
-        for a in agents.values_mut().filter(|a| a.watched_until_ms < now) {
-            a.steps.clear();
-            a.branch = None;
+    fn forget(&self, agents: &mut HashMap<String, Now>, now: i64) {
+        let board = self.board_open(now);
+        for a in agents.values_mut() {
+            if a.watched_until_ms < now {
+                a.steps.clear();
+                a.branch = None;
+            }
+            if !board {
+                a.line = None;
+            }
         }
+    }
+
+    /// The lines of the agents at work, for the board.
+    fn lines(&self, now: i64) -> Map<String, Json> {
+        let mut agents = self.agents();
+        self.forget(&mut agents, now);
+        agents.iter().filter(|(_, a)| a.told.at_work() && now - a.reported_ms < REPORTED_MS).filter_map(|(id, a)| Some((id.clone(), a.line.clone()?))).collect()
     }
 
     /// The agents of `owner` whose page someone has open, in a fixed order.
     fn watched(&self, owner: &str, now: i64) -> Vec<String> {
         let mut agents = self.agents();
-        Self::forget(&mut agents, now);
+        self.forget(&mut agents, now);
         let mut ids: Vec<String> = agents.iter().filter(|(_, a)| a.owner == owner && a.watched_until_ms >= now).map(|(id, _)| id.clone()).collect();
         ids.sort();
         ids
@@ -320,7 +423,7 @@ pub(crate) fn set_status(store: &Store, agent: &Writer, args: &Map<String, Json>
     }
     let now = store.now_ms();
     store.with_conn(|c| {
-        let known = crate::agent_teams::introduced(c, &agent.id).map_err(|e| e.to_string())?;
+        let known = crate::agent_identity::is_one(c, &agent.id).map_err(|e| e.to_string())?;
         if !known {
             return Err("your page needs to know who you are. Call introduce_yourself first, then pass the id it returns as `agent`".to_string());
         }
@@ -438,7 +541,7 @@ fn view(store: &Store, c: &Connection, viewer: &str, agent: &str) -> rusqlite::R
     };
     let now = store.now_ms();
     let mut agents = store.live.agents();
-    Live::forget(&mut agents, now);
+    store.live.forget(&mut agents, now);
     let a = agents.entry(agent.to_string()).or_default();
     a.owner = owner;
     let opened = a.watched_until_ms < now;
@@ -449,7 +552,9 @@ fn view(store: &Store, c: &Connection, viewer: &str, agent: &str) -> rusqlite::R
     let status = said.state(a.heard(), wrote, now);
     // Apps from before the board know three states.
     let (state, seen) = (if status.state == Phase::Closed { "idle" } else { status.state.name() }, status.seen_ms);
-    let text = text.filter(|_| !status.outdated);
+    let doing = a.doing(now);
+    let since = if text.is_none() || status.outdated { doing.as_ref().map_or(since, |d| d.1) } else { since };
+    let text = text.filter(|_| !status.outdated).or(doing.map(|d| d.0));
     let time = |ms: i64| if ms > 0 { json!(crate::time::format_ts(ms)) } else { Json::Null };
     Ok(Some(json!({
         "version": a.version, "state": state, "closed": status.state == Phase::Closed, "text": text, "issue_id": issue, "since": time(since), "seen_at": time(seen),
@@ -457,11 +562,47 @@ fn view(store: &Store, c: &Connection, viewer: &str, agent: &str) -> rusqlite::R
     })))
 }
 
+// ---- what the board asks ----------------------------------------------------------------------
+
+/// `{"version", "lines": {agent id: {kind, text, at}}}`: what each agent at work thinks or does.
+/// With `after`, waits for something newer than that version. Asking keeps the lines coming.
+pub(crate) async fn lines(store: &Store, after: Option<u64>) -> Json {
+    let mut changed = store.live.changed.subscribe();
+    let until = tokio::time::Instant::now() + WAIT;
+    let now = store.now_ms();
+    let opened = !store.live.board_open(now);
+    store.live.board_until_ms.store(now + WATCHED_MS, Ordering::Relaxed);
+    if opened {
+        store.live.tell();
+    }
+    let version = || store.live.lines_version.load(Ordering::Relaxed);
+    let mut waited = false;
+    while after == Some(version()) {
+        changed.borrow_and_update();
+        // Looked at again after marking it as seen, so that a change in between still counts.
+        if after != Some(version()) || tokio::time::timeout_at(until, changed.changed()).await.is_err() {
+            break;
+        }
+        waited = true;
+    }
+    if waited && after != Some(version()) {
+        tokio::time::sleep(GATHER).await;
+    }
+    let version = version();
+    json!({ "version": version, "lines": store.live.lines(store.now_ms()) })
+}
+
 // ---- what the reporter sends ------------------------------------------------------------------
 
 /// `{"reports": [{agent, working, branch?, steps: [{kind, text, at}]}], "watched": [...]}`.
-/// Takes the reports, then answers `{"watched": [agent ids]}`: at once when that differs from the
-/// `watched` it was given or there were reports, else when it changes, after 25 seconds at most.
+/// About a thread at work, watched or not: `{session, working, waits?, asks?, doing, since?, machine?,
+/// harness?, model?}`. `waits`: no turn is going, only a job it started. `session` is
+/// what the agent introduces itself with; one that didn't yet is added with a number for a name
+/// (agent_identity.rs), and takes its own when it does.
+/// A report about an agent can carry `now: {kind, text, at}`, the line for its card.
+/// Takes the reports, then answers `{"watched": [agent ids], "board": whether one is open, "known":
+/// {session: agent id} of the threads just told}`: at once when that differs from the `watched` and
+/// `board` it was given or there were reports, else when it changes, after 25 seconds at most.
 pub async fn report(store: &Store, owner: &str, params: &Json) -> Result<Json, String> {
     let reports = params["reports"].as_array().cloned().unwrap_or_default();
     if reports.len() > MAX_REPORTS {
@@ -472,22 +613,47 @@ pub async fn report(store: &Store, owner: &str, params: &Json) -> Result<Json, S
         ids.sort();
         ids
     });
+    // Reporters from before the lines don't say what they know of the board.
+    let board = params["board"].as_bool();
+    let mut names = Map::new();
     for r in &reports {
-        take(store, owner, r)?;
+        match (take(store, owner, r), r["session"].as_str()) {
+            (Ok(id), Some(session)) => {
+                names.insert(session.into(), json!(id));
+            }
+            // One thread that can't be shown doesn't hide the others.
+            (Err(why), Some(_)) => tracing::debug!("a thread at work was left out: {why}"),
+            (told, None) => {
+                told?;
+            }
+        }
     }
     let mut changed = store.live.changed.subscribe();
     let until = tokio::time::Instant::now() + WAIT;
     loop {
         changed.borrow_and_update();
         let watched = store.live.watched(owner, store.now_ms());
-        if !reports.is_empty() || known.as_ref() != Some(&watched) || tokio::time::timeout_at(until, changed.changed()).await.is_err() {
-            return Ok(json!({ "watched": watched }));
+        let open = store.live.board_open(store.now_ms());
+        if !reports.is_empty() || known.as_ref() != Some(&watched) || board.is_some_and(|b| b != open) || tokio::time::timeout_at(until, changed.changed()).await.is_err() {
+            return Ok(json!({ "watched": watched, "board": open, "known": names }));
         }
     }
 }
 
-fn take(store: &Store, owner: &str, r: &Json) -> Result<(), String> {
-    let agent = crate::agent_identity::resolve(store, owner, r["agent"].as_str().unwrap_or_default())?;
+/// The id of the agent it is about.
+fn take(store: &Store, owner: &str, r: &Json) -> Result<String, String> {
+    let agent = match r["session"].as_str() {
+        None => crate::agent_identity::resolve(store, owner, r["agent"].as_str().unwrap_or_default())?,
+        Some(session) => match crate::agent_identity::of_session(store, owner, session)? {
+            Some(a) => a,
+            None => {
+                // Only what a profile holds, never what its person called the thread.
+                let profile: Map<String, Json> = ["machine", "harness", "model"].iter().filter(|k| r[**k].is_string()).map(|k| (k.to_string(), r[*k].clone())).collect();
+                crate::agent_identity::notice(store, owner, session, &profile)?;
+                crate::agent_identity::of_session(store, owner, session)?.ok_or("the agent could not be added")?
+            }
+        },
+    };
     let clean = |v: &Json, max: usize| {
         let t: String = v.as_str().unwrap_or_default().split_whitespace().collect::<Vec<_>>().join(" ");
         if crate::agent_apps::board::has_key(&t) { "Not shown: it contained a key or password".to_string() } else { t.chars().take(max).collect() }
@@ -505,23 +671,80 @@ fn take(store: &Store, owner: &str, r: &Json) -> Result<(), String> {
         })
         .collect();
     let branch = Some(clean(&r["branch"], 120)).filter(|b| !b.is_empty());
+    let line = r.get("now").map(|n| {
+        let kind = n["kind"].as_str().filter(|k| KINDS.contains(k)).unwrap_or("other");
+        let at = n["at"].as_str().filter(|a| crate::time::parse_ts(a).is_some());
+        let text = clean(&n["text"], MAX_LINE);
+        (!text.is_empty()).then(|| json!({ "kind": kind, "text": text, "at": at }))
+    });
     let now = store.now_ms();
     let mut agents = store.live.agents();
     let a = agents.entry(agent.id.clone()).or_default();
-    a.owner = agent.owner;
-    let working = r["working"].as_bool() == Some(true);
-    let watched = a.watched_until_ms >= now;
-    // Without anyone watching, that it works is all that is kept.
-    let (steps, branch) = if watched { (steps, branch) } else { (vec![], None) };
-    if a.working != working || a.steps != steps || a.branch != branch {
-        a.version += 1;
+    a.owner.clone_from(&agent.owner);
+    let yes = |key: &str| r[key].as_bool() == Some(true);
+    let mut told = if yes("asks") { Told::Asks } else if !yes("working") { Told::Stopped } else if yes("waits") { Told::Waits } else { Told::Working };
+    let mut turned = now - a.reported_ms >= REPORTED_MS;
+    if let Some(doing) = r.get("doing") {
+        let text = clean(doing, MAX_TEXT);
+        let since = r["since"].as_str().and_then(crate::time::parse_ts).unwrap_or(now).min(now);
+        let doing = (!text.is_empty()).then_some((text, since));
+        if a.doing != doing {
+            a.version += 1;
+            turned = true;
+        }
+        (a.doing, a.doing_ms) = (doing, now);
+    } else if now - a.doing_ms < REPORTED_MS {
+        // The log ends where a turn ends. The thread's own record also knows of work it waits for.
+        told = a.told;
     }
-    let turned = a.working != working || now - a.reported_ms >= REPORTED_MS;
-    (a.working, a.steps, a.branch, a.reported_ms) = (working, steps, branch, now);
+    if r.get("steps").is_some() {
+        // Without anyone watching, that it works is all that is kept.
+        let (steps, branch) = if a.watched_until_ms >= now { (steps, branch) } else { (vec![], None) };
+        if a.steps != steps || a.branch != branch {
+            a.version += 1;
+        }
+        (a.steps, a.branch) = (steps, branch);
+    }
+    let had = a.line.clone();
+    if let Some(line) = line {
+        a.line = line.filter(|_| store.live.board_open(now));
+    }
+    if !told.at_work() {
+        a.line = None;
+    }
+    if a.line != had {
+        store.live.lines_version.fetch_add(1, Ordering::Relaxed);
+    }
+    let changed = a.told != told;
+    if changed {
+        a.version += 1;
+        turned = true;
+    }
+    // Until now it was there. That it still stands still is no news of it.
+    let there = told != Told::Stopped || a.told != Told::Stopped;
+    if there {
+        a.seen_ms = now;
+    }
+    (a.told, a.reported_ms) = (told, now);
+    let note = changed || told != Told::Stopped && now - a.told_noted_ms >= NOTE_MS;
+    if note {
+        a.told_noted_ms = now;
+    }
     drop(agents);
+    if note {
+        store
+            .with_conn(|c| {
+                c.execute(
+                    "INSERT INTO agent_status (agent_id, told, told_ms, seen_ms) VALUES (?1, ?2, ?3, ?4)
+                     ON CONFLICT (agent_id) DO UPDATE SET told = excluded.told, told_ms = excluded.told_ms, seen_ms = max(seen_ms, excluded.seen_ms)",
+                    params![agent.id, told.name(), now, if there { now } else { 0 }],
+                )
+            })
+            .map_err(|e| e.to_string())?;
+    }
     store.live.tell();
     if turned {
         store.live.board.send_replace(());
     }
-    Ok(())
+    Ok(agent.id)
 }
